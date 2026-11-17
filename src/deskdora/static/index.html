@@ -100,11 +100,11 @@ button{font-family:inherit}
 #pullTab.tripped{background:var(--mustard);color:#040404}
 
 /* ---------- shell / top strip ---------- */
-#shell{margin-left:var(--rail-w);margin-right:var(--tab-w);min-height:100vh;
+#shell{margin-left:var(--rail-w);margin-right:var(--tab-w);height:100vh;
   display:flex;flex-direction:column}
-#topstrip{display:flex;align-items:center;gap:18px;
+#topstrip{display:flex;align-items:center;gap:18px;flex:none;
   padding:13px 30px;border-bottom:1px solid var(--line);
-  position:sticky;top:0;background:var(--void);z-index:50}
+  background:var(--void);z-index:50}
 .ts-name{font-family:var(--disp);font-weight:600;font-size:25px;
   letter-spacing:-.01em;text-transform:uppercase;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;max-width:44vw}
@@ -127,7 +127,28 @@ button{font-family:inherit}
 .state-pill.bad{color:var(--bad);border-color:var(--bad)}
 .state-pill.bad i{background:var(--bad)}
 
-main{padding:30px 30px 56px;flex:1;width:100%;max-width:1560px;margin:0 auto}
+main{padding:30px 30px 56px;flex:1;min-height:0;width:100%;max-width:1560px;
+  margin:0 auto;overflow-y:auto;overflow-x:hidden;scroll-behavior:smooth}
+
+/* Features panel: UI animations off (complements reduced-motion) */
+html.no-motion *,html.no-motion *::before,html.no-motion *::after{
+  animation:none !important;transition:none !important;
+  scroll-behavior:auto !important}
+
+/* ---------- slim scrollbars (design system) ---------- */
+*{scrollbar-width:thin;scrollbar-color:#2b2b24 transparent}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#2b2b24;border-radius:99px;
+  border:2px solid var(--void)}
+::-webkit-scrollbar-thumb:hover{background:var(--lime-dim)}
+#feed{max-height:46vh;overflow-y:auto;scroll-behavior:smooth}
+#schedFeed{max-height:40vh;overflow-y:auto}
+
+/* ---------- view entrance ---------- */
+.view:not([hidden]){animation:viewIn .32s cubic-bezier(.22,.8,.24,1) both}
+@keyframes viewIn{from{opacity:0;transform:translateY(10px)}
+  to{opacity:1;transform:none}}
 
 /* ---------- grid + section heads ---------- */
 .grid12{display:grid;grid-template-columns:repeat(12,1fr);gap:28px}
@@ -150,11 +171,11 @@ main{padding:30px 30px 56px;flex:1;width:100%;max-width:1560px;margin:0 auto}
 .mega .lime-dot{color:var(--lime)}
 .lede{color:var(--text2);font-size:15.5px;max-width:52ch;margin:18px 0 26px}
 .cmdline{display:flex;gap:12px;align-items:stretch;flex-wrap:wrap}
-#goalInput{flex:1;min-width:280px;background:var(--panel);color:var(--text);
+#goalInput,#queueInput{flex:1;min-width:280px;background:var(--panel);color:var(--text);
   border:1px solid var(--line);border-radius:4px;padding:16px 18px;
   font-family:var(--ui);font-size:16.5px;transition:border-color .15s ease}
-#goalInput::placeholder{color:var(--text3)}
-#goalInput:focus{outline:none;border-color:var(--lime)}
+#goalInput::placeholder,#queueInput::placeholder{color:var(--text3)}
+#goalInput:focus,#queueInput:focus{outline:none;border-color:var(--lime)}
 .run-btn{background:var(--lime);color:#040404;border:none;border-radius:999px;
   padding:0 30px;font-family:var(--disp);font-weight:600;font-size:19px;
   letter-spacing:.04em;text-transform:uppercase;cursor:pointer;
@@ -261,6 +282,44 @@ select:focus{outline:none;border-color:var(--lime)}
   border-bottom:1px solid var(--line-soft)}
 .feedIn{animation:feedIn .24s ease both}
 @keyframes feedIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+.tl-row{transition:background .12s ease}
+.tl-row:not(.live):hover{background:var(--panel)}
+.segbar i{transition:background .3s ease}
+.chip:active{transform:scale(.97)}
+.pill-btn:active{transform:scale(.98)}
+.ghost-btn{transition:border-color .15s ease,color .15s ease,transform .1s ease}
+.ghost-btn:active{transform:scale(.98)}
+.mini-btn{transition:border-color .15s ease,color .15s ease,transform .1s ease}
+.mini-btn:active{transform:scale(.97)}
+.rnav:active{transform:scale(.96)}
+.rnav{transition:color .15s ease,transform .1s ease}
+.q-badge{position:absolute;top:5px;right:13px;background:var(--lime);
+  color:#040404;font-family:var(--mono);font-size:9px;font-weight:700;
+  letter-spacing:0;padding:1.5px 6px;border-radius:999px;line-height:1.35}
+
+/* ---------- history thread ---------- */
+.thread{max-height:560px;overflow-y:auto;padding-right:8px}
+.msg{margin-bottom:16px;animation:feedIn .24s ease both}
+.msg-lab{font-family:var(--mono);font-size:9.5px;font-weight:600;
+  letter-spacing:.18em;color:var(--text3);margin-bottom:6px}
+.msg.user .msg-body{background:var(--panel2);border:1px solid var(--lime-dim);
+  border-radius:4px;padding:12px 15px;font-size:15.5px;overflow-wrap:anywhere}
+.msg.agent .msg-body{font-size:14px;color:var(--text)}
+.msg.final .msg-body{font-family:var(--serif);font-style:italic;
+  font-size:18px;line-height:1.45}
+.msg.final.ok .msg-lab{color:var(--ok)}
+.msg.final.bad .msg-lab{color:var(--bad)}
+.msg-step{display:flex;gap:11px;align-items:baseline;padding:5px 0;
+  border-bottom:1px solid var(--line-soft);font-size:13px}
+.msg-step .tl-pill{flex:none}
+.msg-step .ms-text{overflow-wrap:anywhere}
+.msg-step.ok .ms-res{color:var(--ok)}
+.msg-step.err .ms-res{color:var(--bad)}
+.ms-res{font-family:var(--mono);font-size:10px;font-weight:600;
+  letter-spacing:.1em;margin-left:auto;flex:none}
+.msg.sys .msg-body{font-family:var(--mono);font-size:11px;
+  letter-spacing:.06em;color:var(--mustard)}
+.thread-empty{color:var(--text3);font-size:13.5px;padding:14px 0}
 
 /* ---------- runs list ---------- */
 .runrow{display:grid;grid-template-columns:158px 1fr auto auto 22px;gap:16px;
@@ -297,13 +356,12 @@ select:focus{outline:none;border-color:var(--lime)}
 .fromrun input{flex:1;min-width:180px;background:var(--panel);border:1px solid var(--line);
   border-radius:4px;color:var(--text);padding:10px 13px;font-size:13.5px}
 .fromrun input:focus{outline:none;border-color:var(--lime)}
-#replayFeed{max-height:560px;overflow:auto}
-#replayFeed::-webkit-scrollbar{width:8px}
-#replayFeed::-webkit-scrollbar-thumb{background:#26261f;border-radius:99px}
 
 /* ---------- routines ---------- */
 .rrow{display:grid;grid-template-columns:52px 1fr auto;gap:18px;align-items:center;
-  padding:16px 10px;border-bottom:1px solid var(--line-soft)}
+  padding:16px 10px;border-bottom:1px solid var(--line-soft);
+  transition:background .12s ease}
+.rrow:hover{background:var(--panel)}
 .rrow:first-child{border-top:1px solid var(--line)}
 .rr-idx{font-family:var(--mono);font-size:11px;color:var(--lime)}
 .rr-name{font-family:var(--disp);font-weight:500;font-size:22px;
@@ -344,7 +402,9 @@ select:focus{outline:none;border-color:var(--lime)}
 .scorebar i{display:block;height:100%;width:0;background:var(--lime);
   transition:width .8s cubic-bezier(.22,.8,.24,1)}
 .brow{display:grid;grid-template-columns:52px 1fr auto auto;gap:18px;
-  align-items:center;padding:15px 10px;border-bottom:1px solid var(--line-soft)}
+  align-items:center;padding:15px 10px;border-bottom:1px solid var(--line-soft);
+  transition:background .12s ease}
+.brow:hover{background:var(--panel)}
 .brow:first-child{border-top:1px solid var(--line)}
 .b-idx{font-family:var(--mono);font-size:11px;color:var(--text3)}
 .b-title{font-size:14.5px;font-weight:600}
@@ -435,9 +495,12 @@ select:focus{outline:none;border-color:var(--lime)}
     <button class="rnav active" data-view="run" data-name="Command">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
       <span>Run</span></button>
-    <button class="rnav" data-view="log" data-name="Action Log">
+    <button class="rnav" data-view="queue" data-name="Queue">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3z"/><path d="M3.6 12.4 12 16.6l8.4-4.2"/><path d="M3.6 16.9 12 21.1l8.4-4.2"/></svg>
+      <span>Queue</span><span class="q-badge" id="queueBadge" hidden>0</span></button>
+    <button class="rnav" data-view="log" data-name="History">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="3.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="3.5" cy="18" r="1.3" fill="currentColor" stroke="none"/></svg>
-      <span>Log</span></button>
+      <span>History</span></button>
     <button class="rnav" data-view="routines" data-name="Routines">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2.5l3.5 3.5L17 9.5"/><path d="M20.5 6H9a5 5 0 0 0-5 5"/><path d="M7 21.5L3.5 18 7 14.5"/><path d="M3.5 18H15a5 5 0 0 0 5-5"/></svg>
       <span>Routines</span></button>
@@ -472,6 +535,7 @@ select:focus{outline:none;border-color:var(--lime)}
     <div class="ts-name" id="tsName">Command</div>
     <div class="ts-right">
       <span class="ts-planner" id="plannerPill">PLANNER —</span>
+      <span class="state-pill" id="shareChip" hidden style="color:var(--bad);border-color:var(--bad)"><i style="background:var(--bad)"></i><span>SCREEN SHARED</span></span>
       <span class="ts-clock" id="clock">--:--:--</span>
       <span class="state-pill" id="statePill"><i></i><span id="statePillTxt">IDLE</span></span>
     </div>
@@ -494,6 +558,7 @@ select:focus{outline:none;border-color:var(--lime)}
             <input type="text" id="goalInput" autocomplete="off"
               placeholder="e.g. Organise folder /home/you/Downloads by type">
             <button class="run-btn" id="runBtn">Run task <span class="arr">&rarr;</span></button>
+            <button class="ghost-btn" id="queueItBtn" style="margin-top:0;min-height:56px">Queue it</button>
           </div>
           <div class="cmdmeta">
             <span class="mono-lab">Planner</span>
@@ -552,14 +617,39 @@ select:focus{outline:none;border-color:var(--lime)}
     </div>
   </section>
 
-  <!-- ======================= ACTION LOG VIEW ======================= -->
+  <!-- ======================= QUEUE VIEW ======================= -->
+  <section id="view-queue" class="view" hidden>
+    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">QUEUE</span><span class="rule"></span><span class="sec-note">ONE AT A TIME, IN ORDER</span></div>
+    <h2 class="view-head">Line it up<span class="lime-dot">.</span></h2>
+    <div class="cmdline">
+      <input type="text" id="queueInput" autocomplete="off"
+        placeholder="e.g. Organise folder /home/you/Downloads by type">
+      <select id="queuePlanner" aria-label="Planner for the queued task"></select>
+      <button class="run-btn" id="queueAddBtn">Add <span class="arr">+</span></button>
+    </div>
+    <div class="cmdmeta">
+      <button class="chip" id="queuePauseBtn">PAUSE</button>
+      <button class="chip" id="queueResumeBtn">RESUME</button>
+      <button class="chip" id="queueClearBtn">CLEAR QUEUED</button>
+      <span class="mono-lab" id="queueState">—</span>
+    </div>
+    <div id="queueList" style="margin-top:26px"><div class="skl sklrow"></div><div class="skl sklrow"></div></div>
+  </section>
+
+  <!-- ======================= HISTORY VIEW ======================= -->
   <section id="view-log" class="view" hidden>
-    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">ACTION LOG</span><span class="rule"></span><span class="sec-note">NOTHING THE AGENT DOES IS INVISIBLE</span></div>
+    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">HISTORY</span><span class="rule"></span></div>
     <h2 class="view-head">Every run,<br>every step<span class="lime-dot">.</span></h2>
+    <div class="cmdline" style="margin-bottom:20px">
+      <input type="text" id="runSearch" autocomplete="off"
+        placeholder="Search past tasks…"
+        style="flex:1;min-width:240px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:12px 16px;font-size:14.5px">
+      <span class="mono-lab" id="runCount"></span>
+    </div>
     <div id="runsList"><div class="skl sklrow"></div><div class="skl sklrow"></div><div class="skl sklrow"></div></div>
 
     <div id="replayWrap" hidden style="margin-top:38px">
-      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">REPLAY</span><span class="rule"></span><span class="sec-note" id="replayTitle">—</span></div>
+      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">THREAD</span><span class="rule"></span><span class="sec-note" id="replayTitle">—</span></div>
       <div class="replay-grid">
         <div class="replay-shot">
           <img id="replayImg" alt="Run screenshot">
@@ -569,19 +659,24 @@ select:focus{outline:none;border-color:var(--lime)}
             <button class="mini-btn" id="shotNext">NEXT &rarr;</button>
           </div>
           <div class="fromrun">
+            <button class="pill-btn lime" id="runAgainBtn2">RUN AGAIN</button>
+            <button class="pill-btn ghosty" id="runDeleteBtn">DELETE RUN</button>
+            <span class="shot-lab" id="threadMsg"></span>
+          </div>
+          <div class="fromrun">
             <input type="text" id="fromRunName" placeholder="Save this run as a routine — name it">
             <button class="mini-btn" id="fromRunSave">SAVE AS ROUTINE</button>
             <span class="shot-lab" id="fromRunMsg"></span>
           </div>
         </div>
-        <div class="timeline" id="replayFeed"></div>
+        <div class="thread" id="threadFeed"></div>
       </div>
     </div>
   </section>
 
   <!-- ======================= ROUTINES VIEW ======================= -->
   <section id="view-routines" class="view" hidden>
-    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">ROUTINES</span><span class="rule"></span><span class="sec-note">STORED ONLY ON THIS MACHINE</span></div>
+    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">ROUTINES</span><span class="rule"></span></div>
     <h2 class="view-head">Saved work,<br>one click<span class="lime-dot">.</span></h2>
     <div id="routineList"><div class="skl sklrow"></div><div class="skl sklrow"></div></div>
 
@@ -594,10 +689,10 @@ select:focus{outline:none;border-color:var(--lime)}
           <input type="text" id="routineGoal" placeholder="The task, in plain words"></div>
         <div class="frow2"><span class="mono-lab">Schedule</span>
           <input type="text" id="routineSchedule" placeholder="Cron — optional, e.g. 0 9 * * 1">
-          <span class="hint">Five-field cron. The scheduler fires it through the same confirmation rules as a manual run.</span></div>
+          <span class="hint">Five-field cron format.</span></div>
         <div class="frow2"><span class="mono-lab">Trigger</span>
           <input type="text" id="routineTriggerPath" placeholder="Watch folder — optional, fires when its contents change">
-          <span class="hint">Folder-change trigger. Leave empty for no trigger. First sighting is a baseline, not a firing.</span></div>
+          <span class="hint">Runs when this folder's contents change.</span></div>
         <div class="frow2"><span class="mono-lab"></span>
           <span><button class="pill-btn lime" id="routineSave">SAVE ROUTINE</button></span></div>
       </div>
@@ -624,13 +719,13 @@ select:focus{outline:none;border-color:var(--lime)}
     </div>
 
     <div style="margin-top:38px">
-      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">APPS &amp; HABITS</span><span class="rule"></span><span class="sec-note">LEARNED FROM SUCCESSFUL RUNS ONLY</span></div>
+      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">APPS &amp; HABITS</span><span class="rule"></span><span class="sec-note">LEARNED FROM RUNS</span></div>
       <div id="habitList"><div class="skl sklrow"></div></div>
     </div>
 
     <div style="margin-top:38px">
       <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">FORGET</span><span class="rule"></span></div>
-      <p class="set-note" style="margin:0 0 14px">Memory lives in one local file and is never sent anywhere. Delete single entries above, or wipe it all:</p>
+      <p class="set-note" style="margin:0 0 14px">Delete single entries above, or wipe it all:</p>
       <button class="pill-btn ghosty" id="memoryClear">CLEAR ALL MEMORY</button>
       <span class="shot-lab" id="memoryMsg" style="margin-left:12px"></span>
     </div>
@@ -638,7 +733,7 @@ select:focus{outline:none;border-color:var(--lime)}
 
   <!-- ======================= BENCHMARK VIEW ======================= -->
   <section id="view-benchmark" class="view" hidden>
-    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">BENCHMARK</span><span class="rule"></span><span class="sec-note">EXTERNAL END-STATE ASSERTIONS ONLY</span></div>
+    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">BENCHMARK</span><span class="rule"></span><span class="sec-note">END-STATE VERIFIED</span></div>
     <h2 class="view-head">Measured,<br>not promised<span class="lime-dot">.</span></h2>
     <div class="kpi-strip">
       <div class="kpi"><div class="kpi-num lime-n" id="kpiPass">—</div><div class="kpi-lab">Tasks passed</div></div>
@@ -664,25 +759,67 @@ select:focus{outline:none;border-color:var(--lime)}
       <div class="frow2"><span class="mono-lab">Ollama model</span>
         <input type="text" id="cfgModel" placeholder="qwen2.5:1.5b"></div>
       <div class="frow2"><span class="mono-lab">App allow-list</span>
-        <textarea id="cfgAllow" placeholder="One app per line — empty means allow all"></textarea>
-        <span class="hint">The agent may only launch apps on this list. Empty = allow all.</span></div>
+        <textarea id="cfgAllow" placeholder="One app per line — empty means allow all"></textarea></div>
       <div class="frow2"><span class="mono-lab">Sandbox / VM mode</span>
-        <label class="switch"><input type="checkbox" id="cfgSandbox"><i></i></label>
-        <span class="hint">Recommended while you evaluate DeskDora.</span></div>
+        <label class="switch"><input type="checkbox" id="cfgSandbox"><i></i></label></div>
       <div class="frow2"><span class="mono-lab">Voice updates</span>
-        <label class="switch"><input type="checkbox" id="cfgVoice"><i></i></label>
-        <span class="hint">Spoken progress updates via the offline speech engine (espeak). Off by default.</span></div>
+        <label class="switch"><input type="checkbox" id="cfgVoice"><i></i></label></div>
       <div class="frow2"><span class="mono-lab">Driver</span>
-        <span class="set-note" id="cfgDriverNote">Platform driver is chosen automatically (set “driver” in the config file to override).</span></div>
+        <span class="set-note" id="cfgDriverNote">Auto — override with “driver” in the config file.</span></div>
       <div class="frow2"><span class="mono-lab">Confirmations</span>
-        <span class="set-note">Before delete / send / submit / install — always on, cannot be disabled.</span></div>
+        <span class="set-note">Always on for delete / send / submit / install.</span></div>
       <div class="frow2"><span class="mono-lab"></span>
         <span><button class="pill-btn lime" id="cfgSave">SAVE SETTINGS</button>
         <span class="shot-lab" id="cfgMsg" style="margin-left:12px"></span></span></div>
     </div>
 
     <div style="margin-top:38px">
-      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">AUTONOMY</span><span class="rule"></span><span class="sec-note">WHAT THE AGENT MAY DO WITHOUT ASKING</span></div>
+      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">AI PROVIDERS</span><span class="rule"></span><span class="sec-note">OPT-IN — YOUR OWN KEYS</span></div>
+      <p class="set-note" style="margin:0 0 14px">When a cloud planner is active, your goal and a text summary of your screen are sent to that provider.</p>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Provider</span>
+          <span><select id="provSelect" aria-label="Provider to configure"></select></span>
+          <span class="hint" id="provState"></span></div>
+        <div class="frow2"><span class="mono-lab">Base URL</span>
+          <input type="text" id="provBase" placeholder="https://…">
+          <span class="hint">Preset default — edit to override (Azure, proxies, gateways).</span></div>
+        <div class="frow2"><span class="mono-lab">Model</span>
+          <span><select id="provModel" aria-label="Model"></select></span></div>
+        <div class="frow2"><span class="mono-lab">Custom model ID</span>
+          <input type="text" id="provModelCustom" placeholder="Optional — overrides the list above"></div>
+        <div class="frow2"><span class="mono-lab">API key</span>
+          <input type="password" id="provKey" placeholder="Paste API key" autocomplete="off">
+          <span class="hint" id="provKeyState"></span></div>
+        <div class="frow2"><span class="mono-lab"></span>
+          <span><button class="pill-btn lime" id="provSave">SAVE PROVIDER</button>
+          <button class="pill-btn ghosty" id="provTest">TEST CONNECTION</button>
+          <button class="pill-btn ghosty" id="provFetch">FETCH MODELS</button>
+          <span class="shot-lab" id="provMsg" style="margin-left:12px"></span></span></div>
+      </div>
+      <div class="form-rows" style="margin-top:26px">
+        <div class="frow2"><span class="mono-lab">Custom provider</span>
+          <span style="display:flex;gap:10px;flex-wrap:wrap">
+            <input type="text" id="custName" placeholder="Name" style="flex:1;min-width:140px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
+            <select id="custProtocol" aria-label="Custom provider protocol">
+              <option value="openai">OpenAI-compatible</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="gemini">Gemini-style</option>
+            </select>
+          </span></div>
+        <div class="frow2"><span class="mono-lab"></span>
+          <span style="display:flex;gap:10px;flex-wrap:wrap">
+            <input type="text" id="custBase" placeholder="Base URL — https://…" style="flex:2;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
+            <input type="text" id="custModel" placeholder="Model ID" style="flex:1;min-width:140px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
+            <input type="password" id="custKey" placeholder="API key (optional)" style="flex:1;min-width:140px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
+            <button class="pill-btn lime" id="custAdd">ADD CUSTOM</button>
+            <span class="shot-lab" id="custMsg"></span>
+          </span></div>
+        <div id="custList"></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">AUTONOMY</span><span class="rule"></span><span class="sec-note">WHAT THE AGENT MAY DO WITHOUT ASKING</span></div>
       <div class="form-rows" id="autonomyRows">
         <div class="frow2"><span class="mono-lab">Files</span>
           <span><select id="cfgAut-files" aria-label="Files autonomy">
@@ -693,37 +830,104 @@ select:focus{outline:none;border-color:var(--lime)}
           <span><select id="cfgAut-apps" aria-label="Apps autonomy">
             <option value="free">Free-run</option><option value="confirm">Confirm first</option><option value="never">Never</option>
           </select></span>
-          <span class="hint">Installing or removing software; launching is never gated.</span></div>
+          <span class="hint">Installing or removing software.</span></div>
         <div class="frow2"><span class="mono-lab">Web</span>
           <span><select id="cfgAut-web" aria-label="Web autonomy">
             <option value="free">Free-run</option><option value="confirm">Confirm first</option><option value="never">Never</option>
           </select></span>
-          <span class="hint">Acting inside a browser. “Never” means no browsing at all.</span></div>
+          <span class="hint">Acting inside a browser.</span></div>
         <div class="frow2"><span class="mono-lab">Messages</span>
           <span><select id="cfgAut-messages" aria-label="Messages autonomy">
             <option value="free">Free-run</option><option value="confirm">Confirm first</option><option value="never">Never</option>
           </select></span>
-          <span class="hint">Sending, submitting, posting — anything that leaves the machine.</span></div>
+          <span class="hint">Sending, submitting, posting.</span></div>
         <div class="frow2"><span class="mono-lab">Money</span>
           <span><select id="cfgAut-money" aria-label="Money autonomy">
             <option value="confirm">Confirm first</option><option value="never">Never</option>
           </select></span>
-          <span class="hint">Payments, purchases, orders. Free-run is not offered — money always needs a human yes. That floor is enforced in code, not just here.</span></div>
+          <span class="hint">Payments, purchases, orders.</span></div>
       </div>
     </div>
 
     <div style="margin-top:38px">
-      <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">PROACTIVE &amp; COMPANION</span><span class="rule"></span></div>
+      <div class="sec-head"><span class="sec-no">04</span><span class="sec-name">ACCESS</span><span class="rule"></span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">API key</span>
+          <span class="set-note" id="apiKeyState">No API key.</span></div>
+        <div class="frow2" id="apiKeyShowRow" hidden><span class="mono-lab"></span>
+          <input type="text" id="apiKeyShow" readonly>
+          <span class="hint">Shown once — copy it now.</span></div>
+        <div class="frow2"><span class="mono-lab"></span>
+          <span><button class="pill-btn lime" id="apiKeyGen">GENERATE KEY</button>
+          <button class="pill-btn ghosty" id="apiKeyRevoke">REVOKE</button>
+          <span class="shot-lab" id="apiKeyMsg" style="margin-left:12px"></span></span></div>
+        <div class="frow2"><span class="mono-lab">MCP server</span>
+          <span class="set-note">Connect an MCP client with the command <span class="mono">deskdora-mcp</span> (stdio) — setup in the README.</span></div>
+        <div class="frow2"><span class="mono-lab">Screen share</span>
+          <span><label class="switch"><input type="checkbox" id="shareToggle"><i></i></label>
+          <span class="shot-lab" id="shareState" style="margin-left:12px">OFF</span></span>
+          <span class="hint">A paired companion can watch this screen (view only).</span></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">05</span><span class="sec-name">PROACTIVE &amp; COMPANION</span><span class="rule"></span></div>
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Watch folders</span>
           <textarea id="cfgWatch" placeholder="One folder per line — DeskDora proposes an organise when one fills with loose files"></textarea>
-          <span class="hint">Proposals appear on the Run screen. With Files set to free-run, a proposal executes itself; otherwise it waits for your approval.</span></div>
+          <span class="hint">Proposals appear on the Run screen.</span></div>
         <div class="frow2"><span class="mono-lab">Companion PIN</span>
           <input type="text" id="cfgPin" placeholder="PIN for phone control over the local network" autocomplete="off">
-          <span class="hint">Open <span class="mono">/companion.html</span> on a phone browser on the same network (service must be started with a network host). Approving, stopping and starting from any non-local device requires this PIN; without one, remote control is refused.</span></div>
+          <span class="hint">Open <span class="mono">/companion.html</span> on your phone — this PIN unlocks its controls.</span></div>
+        <div class="frow2"><span class="mono-lab">Edge light</span>
+          <select id="cfgEdge">
+            <option value="off">Off</option>
+            <option value="single">Single line</option>
+            <option value="double">Double lines</option>
+            <option value="flow">Flowing gradient</option>
+          </select>
+          <span class="hint">A border of light around the screen while the agent works. Click-through — it never takes a click or the focus.</span></div>
         <div class="frow2"><span class="mono-lab"></span>
           <span><button class="pill-btn lime" id="cfgSave2">SAVE SETTINGS</button>
           <span class="shot-lab" id="cfgMsg2" style="margin-left:12px"></span></span></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">06</span><span class="sec-name">FEATURES</span><span class="rule"></span><span class="sec-note">OFF MEANS OFF — THE MACHINERY STOPS</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Floating window</span>
+          <label class="switch"><input type="checkbox" id="featOverlay"><i></i></label>
+          <span class="hint">The small control window that floats on the desktop while the agent works.</span></div>
+        <div class="frow2"><span class="mono-lab">Edge light</span>
+          <select id="featEdge">
+            <option value="off">Off</option>
+            <option value="single">Single line</option>
+            <option value="double">Double lines</option>
+            <option value="flow">Flowing gradient</option>
+          </select>
+          <span class="hint">Same setting as Proactive &amp; Companion above.</span></div>
+        <div class="frow2"><span class="mono-lab">Companion</span>
+          <label class="switch"><input type="checkbox" id="featCompanion"><i></i></label>
+          <span class="hint">The phone companion page and its endpoints. Off refuses them all.</span></div>
+        <div class="frow2"><span class="mono-lab">Screen share</span>
+          <label class="switch"><input type="checkbox" id="featShare"><i></i></label>
+          <span class="hint">Same setting as Access above — a paired companion can watch this screen.</span></div>
+        <div class="frow2"><span class="mono-lab">Voice</span>
+          <label class="switch"><input type="checkbox" id="featVoice"><i></i></label>
+          <span class="hint">Spoken announcements for confirmations and finished runs.</span></div>
+        <div class="frow2"><span class="mono-lab">Proposals</span>
+          <label class="switch"><input type="checkbox" id="featProposals"><i></i></label>
+          <span class="hint">The watcher that proposes organising watched folders. Off stops it scanning.</span></div>
+        <div class="frow2"><span class="mono-lab">MCP server</span>
+          <label class="switch"><input type="checkbox" id="featMcp"><i></i></label>
+          <span class="hint">Off refuses runs started through deskdora-mcp.</span></div>
+        <div class="frow2"><span class="mono-lab">API access</span>
+          <label class="switch"><input type="checkbox" id="featApi"><i></i></label>
+          <span class="hint">Off makes the DeskDora API key stop working everywhere.</span></div>
+        <div class="frow2"><span class="mono-lab">UI animations</span>
+          <label class="switch"><input type="checkbox" id="featAnim"><i></i></label>
+          <span class="hint">Motion in this window and the desktop overlays. Off holds everything steady.</span></div>
       </div>
     </div>
   </section>
@@ -747,7 +951,7 @@ select:focus{outline:none;border-color:var(--lime)}
       <button class="m-confirm" id="confirmYes">Confirm — do it</button>
       <button class="m-cancel" id="confirmNo">CANCEL — STOP THE RUN</button>
     </div>
-    <p class="m-note">DESKDORA PAUSES UNTIL YOU ANSWER — NO ANSWER IN 5 MINUTES MEANS NO</p>
+    <p class="m-note">NO ANSWER IN 5 MINUTES = NO</p>
   </div>
 </div>
 
@@ -771,9 +975,26 @@ const S = {
   dismissed: null,
   routinesCache: [],
 };
-const VIEW_NAMES = {run:"Command", log:"Action Log", routines:"Routines",
-                    memory:"Memory", benchmark:"Benchmark",
-                    settings:"Settings"};
+const VIEW_NAMES = {run:"Command", queue:"Queue", log:"History",
+                    routines:"Routines", memory:"Memory",
+                    benchmark:"Benchmark", settings:"Settings"};
+
+/* animated integer transitions (instrument numerals, KPIs) */
+function tweenNum(el, to, render) {
+  if (!el) return;
+  render = render || (v => { el.textContent = Math.round(v); });
+  if (REDUCED) { el.dataset.numv = to; render(to); return; }
+  const from = parseFloat(el.dataset.numv || "0");
+  if (from === to) { render(to); return; }
+  const t0 = performance.now(), dur = 420;
+  (function frame(t) {
+    const p = Math.min(1, (t - t0) / dur);
+    const e = 1 - Math.pow(1 - p, 3);
+    render(from + (to - from) * e);
+    if (p < 1) requestAnimationFrame(frame);
+    else el.dataset.numv = to;
+  })(t0);
+}
 
 /* ================= clock ================= */
 function tickClock() {
@@ -802,11 +1023,12 @@ function activate(name) {
   S.view = name;
   document.querySelectorAll(".rnav").forEach(b =>
     b.classList.toggle("active", b.dataset.view === name));
-  ["run","log","routines","memory","benchmark","settings"].forEach(v => {
+  ["run","queue","log","routines","memory","benchmark","settings"].forEach(v => {
     $("#view-" + v).hidden = v !== name;
   });
   $("#tsName").textContent = name === "run"
     ? (S.goal ? trunc(S.goal, 44) : "Command") : VIEW_NAMES[name];
+  if (name === "queue") loadQueue();
   if (name === "log") loadRuns();
   if (name === "routines") loadRoutines();
   if (name === "memory") loadMemory();
@@ -927,14 +1149,16 @@ function resetRunUI(goal) {
   $("#segPct").textContent = "";
   $("#voiceRun").innerHTML = "&ldquo;Working on it.&rdquo;";
   $("#runAgainBtn").hidden = true;
-  $("#feed").innerHTML = "";
+  $("#feed").innerHTML = "<div id='feedSkl'><div class='skl sklrow'></div>" +
+    "<div class='skl sklrow'></div><div class='skl sklrow'></div></div>";
   $("#insAction").textContent = "Planning";
   $("#insApp").textContent = "—"; $("#insWindow").textContent = "—";
   updateCapacity(); updateNext();
+  $("#nextList").innerHTML = "<li class='dim'>Building the plan…</li>";
   if (S.view === "run") $("#tsName").textContent = trunc(goal, 44);
 }
 function updateCapacity() {
-  $("#capDone").textContent = S.planDone;
+  tweenNum($("#capDone"), S.planDone);
   $("#capTotal").textContent = S.planTotal;
   $("#capFill").style.width =
     S.planTotal ? (S.planDone / S.planTotal * 100) + "%" : "0%";
@@ -986,6 +1210,8 @@ function handleEvent(ev, fromLog) {
   const feed = $("#feed");
   const addRow = (animate) => {
     if (feed.querySelector(".tl-empty")) feed.innerHTML = "";
+    const skl = feed.querySelector("#feedSkl");
+    if (skl) skl.remove();
     const el = makeRow(ev, animate && !fromLog);
     feed.appendChild(el); feed.scrollTop = feed.scrollHeight;
     return el;
@@ -1109,6 +1335,8 @@ async function pollStatus() {
     let cls = "", label = "IDLE", dotCls = "rail-dot";
     if (st.pending_confirmation) {
       cls = "wait"; label = "AWAITING CONFIRMATION"; dotCls += " wait";
+    } else if (running && st.progress && st.progress.paused) {
+      cls = "wait"; label = "PAUSED"; dotCls += " wait";
     } else if (running) {
       cls = "run"; label = "RUNNING"; dotCls += " run";
     } else if (st.state.result && !dismissed) {
@@ -1123,13 +1351,29 @@ async function pollStatus() {
     dot.className = dotCls;
     railState.innerHTML = "AGENT<br>" +
       (label === "AWAITING CONFIRMATION" ? "WAITING" : label);
+    document.documentElement.classList.toggle(
+      "no-motion", st.config.feature_animations === false);
     $("#railKill").className = "rail-kill" + (st.kill_tripped ? " tripped" : "");
     $("#railKill").innerHTML = st.kill_tripped ? "KILL<br>TRIPPED" : "KILL<br>READY";
     $("#pullTab").classList.toggle("tripped", !!st.kill_tripped);
+    const share = st.screen_share || { enabled: false, viewers: 0 };
+    $("#shareChip").hidden = !(share.enabled && share.viewers > 0);
+    const shareSw = $("#shareToggle");
+    if (shareSw && document.activeElement !== shareSw) {
+      shareSw.checked = !!share.enabled;
+      $("#shareState").textContent = share.enabled
+        ? "ON" + (share.viewers ? " · " + share.viewers + " WATCHING" : "")
+        : "OFF";
+    }
 
-    const suffix = st.config.planner !== "builtin"
-      ? (st.ollama_available ? " · OLLAMA UP" : " · OLLAMA DOWN") : "";
     const pm = (st.state.planner_mode || st.config.planner || "").toUpperCase();
+    const provId = pm.split(":")[0];
+    let suffix = "";
+    if (window.__cloudIds && window.__cloudIds.has(provId)) suffix = " · CLOUD";
+    else if (window.__customIds && window.__customIds.has(provId)) suffix = " · CUSTOM";
+    else if (provId === "LMSTUDIO") suffix = " · LOCAL";
+    else if (provId && provId !== "BUILTIN")
+      suffix = st.ollama_available ? " · OLLAMA UP" : " · OLLAMA DOWN";
     $("#plannerPill").textContent = "PLANNER " + pm + suffix;
     $("#insPlanner").textContent = pm + suffix;
     S.plannerMode = st.state.planner_mode || st.config.planner;
@@ -1195,7 +1439,8 @@ async function startGoal(goal, planner) {
   const body = { goal };
   if (planner) body.planner = planner;
   const res = await fetch("/api/run", { method: "POST",
-    headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
+    headers: {"Content-Type": "application/json",
+              "X-DeskDora-Client": "ui"}, body: JSON.stringify(body) });
   if (!res.ok) { alert("Could not start: " + (await res.text())); return; }
   S.backfilledFor = null;
   resetRunUI(goal);
@@ -1235,8 +1480,9 @@ async function answerConfirm(approved) {
   $("#confirmModal").classList.remove("open");
 }
 
-/* ================= action log / replay ================= */
+/* ================= history: runs list + thread ================= */
 let replayShots = [], replayIdx = 0, replayRunId = "";
+let runsCache = [], threadGoal = "", threadPlanner = "";
 function runStamp(id) {
   const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(id || "");
   return m ? `${m[1]}-${m[2]}-${m[3]}<br>${m[4]}:${m[5]}:${m[6]}` : esc(id);
@@ -1244,9 +1490,24 @@ function runStamp(id) {
 async function loadRuns() {
   const el = $("#runsList");
   el.innerHTML = "<div class='skl sklrow'></div><div class='skl sklrow'></div><div class='skl sklrow'></div>";
-  const runs = await (await fetch("/api/runs")).json();
-  if (!runs.length) {
+  runsCache = await (await fetch("/api/runs")).json();
+  renderRuns();
+}
+function renderRuns() {
+  const el = $("#runsList");
+  const q = ($("#runSearch").value || "").trim().toLowerCase();
+  const runs = q ? runsCache.filter(r =>
+    (r.goal || "").toLowerCase().includes(q) ||
+    (r.planner_mode || "").toLowerCase().includes(q) ||
+    (r.status || "").toLowerCase().includes(q)) : runsCache;
+  $("#runCount").textContent = runsCache.length
+    ? runs.length + " / " + runsCache.length + " RUNS" : "";
+  if (!runsCache.length) {
     el.innerHTML = "<div class='tl-empty' style='border-top:1px solid var(--line)'>No runs yet.</div>";
+    return;
+  }
+  if (!runs.length) {
+    el.innerHTML = "<div class='tl-empty' style='border-top:1px solid var(--line)'>No runs match that search.</div>";
     return;
   }
   el.innerHTML = runs.map(r => `
@@ -1258,19 +1519,93 @@ async function loadRuns() {
       <span class="rr-arrow">&rarr;</span>
     </button>`).join("");
 }
+$("#runSearch").addEventListener("input", renderRuns);
+
+function renderThread(data) {
+  const evs = data.events || [];
+  const start = evs.find(e => e.kind === "run_start");
+  const end = [...evs].reverse().find(e => e.kind === "run_end");
+  threadGoal = start ? (start.goal || "") : "";
+  threadPlanner = start ? (start.planner_mode || "") : "";
+  let html = "";
+  if (start)
+    html += `<div class="msg user"><div class="msg-lab">YOU · ` +
+      `${esc(start.planner_mode || "").toUpperCase()}</div>` +
+      `<div class="msg-body">${esc(threadGoal)}</div></div>`;
+  let steps = "";
+  for (const ev of evs) {
+    if (ev.kind === "plan") {
+      html += `<div class="msg agent"><div class="msg-lab">DESKDORA</div>` +
+        `<div class="msg-body">Plan ready — ` +
+        `${countable(ev.steps).length} steps.</div></div>`;
+    } else if (ev.kind === "step_result") {
+      const r = eventRow(ev);
+      steps += `<div class="msg-step ${ev.ok ? "ok" : "err"}">` +
+        `<span class="tl-pill">${esc(r.pill)}</span>` +
+        `<span class="ms-text">${esc(r.text)}</span>` +
+        `<span class="ms-res">${esc(r.res)}</span></div>`;
+    } else if (ev.kind === "confirmation" || ev.kind === "replan" ||
+               ev.kind === "plan_failed" ||
+               (ev.kind === "autonomy" && ev.decision === "deny")) {
+      const r = eventRow(ev);
+      html += steps; steps = "";
+      html += `<div class="msg sys"><div class="msg-body">` +
+        `${esc(r.pill)} — ${esc(r.text)}</div></div>`;
+    }
+  }
+  html += steps;
+  if (end) {
+    const ok = end.status === "success";
+    const tail = end.answer || end.reason || "";
+    html += `<div class="msg agent final ${ok ? "ok" : "bad"}">` +
+      `<div class="msg-lab">DESKDORA · ${esc((end.status || "").toUpperCase())}</div>` +
+      `<div class="msg-body">&ldquo;${esc(ok ? "Done" : "Stopped")}` +
+      `${tail ? " — " + esc(tail) : ""}.&rdquo;</div></div>`;
+  } else if (start) {
+    html += `<div class="msg sys"><div class="msg-body">` +
+      `NO END RECORDED — RUN INTERRUPTED</div></div>`;
+  }
+  $("#threadFeed").innerHTML = html ||
+    "<div class='thread-empty'>Nothing in this thread.</div>";
+}
+
 async function openReplay(id) {
   replayRunId = id;
   const data = await (await fetch("/api/runs/" + id)).json();
   replayShots = data.screenshots || []; replayIdx = 0;
   $("#replayWrap").hidden = false;
   $("#replayTitle").textContent = id.toUpperCase();
-  $("#replayFeed").innerHTML = (data.events || []).map(ev => {
-    const el = makeRow(ev, false);
-    return el.outerHTML;
-  }).join("");
+  $("#threadMsg").textContent = "";
+  renderThread(data);
   showShot();
   $("#replayWrap").scrollIntoView({ behavior: REDUCED ? "auto" : "smooth" });
 }
+function mapPlannerLabel(label) {
+  if (!label) return "";
+  if (label === "builtin") return "builtin";
+  if (label.startsWith("ollama")) return "ollama";
+  const head = label.split(":")[0];
+  const sel = $("#plannerSelect");
+  if (sel && [...sel.options].some(o => o.value === head)) return head;
+  return "";
+}
+$("#runAgainBtn2").addEventListener("click", () => {
+  if (!threadGoal) return;
+  switchView("run");
+  startGoal(threadGoal, mapPlannerLabel(threadPlanner));
+});
+$("#runDeleteBtn").addEventListener("click", async () => {
+  if (!replayRunId) return;
+  const res = await fetch("/api/runs/" + replayRunId, { method: "DELETE" });
+  if (res.ok) {
+    $("#replayWrap").hidden = true;
+    replayRunId = "";
+    loadRuns();
+  } else {
+    $("#threadMsg").textContent = "DELETE FAILED — " +
+      (await res.text()).slice(0, 60);
+  }
+});
 function showShot() {
   if (!replayShots.length) {
     $("#replayImg").removeAttribute("src");
@@ -1293,6 +1628,102 @@ $("#fromRunSave").addEventListener("click", async () => {
     "FAILED — " + (await res.text()).slice(0, 60);
   if (res.ok) $("#fromRunName").value = "";
 });
+
+/* ================= task queue ================= */
+let queueJSON = "";
+function queueStatusPill(it) {
+  if (it.status === "queued") return `<span class="pill">QUEUED</span>`;
+  if (it.status === "running") return `<span class="pill st-running">RUNNING</span>`;
+  return `<span class="pill st-${esc(it.status)}">${esc(it.status.toUpperCase())}</span>`;
+}
+function renderQueue(q) {
+  const badge = $("#queueBadge");
+  const waiting = q.queued + (q.running_id ? 1 : 0);
+  badge.hidden = waiting === 0;
+  badge.textContent = waiting;
+  $("#queueState").textContent = q.halted ? "HALTED — KILL SWITCH" :
+    q.paused ? "PAUSED" : q.running_id ? "WORKING" : "IDLE";
+  if (S.view !== "queue") return;
+  const el = $("#queueList");
+  if (!q.items.length) {
+    el.innerHTML = "<div class='tl-empty' style='border-top:1px solid var(--line)'>Queue is empty — add a task above.</div>";
+    return;
+  }
+  el.innerHTML = q.items.map((it, i) => `
+    <div class="rrow">
+      <span class="rr-idx">Q—${pad2(i + 1)}</span>
+      <div>
+        <div class="rr-goal" style="font-family:var(--ui);font-size:14.5px;text-transform:none">${esc(it.goal)}</div>
+        <div class="rr-meta">${esc((it.planner || "auto").toUpperCase())} · QUEUED ${it.queued_at ? new Date(it.queued_at * 1000).toLocaleTimeString("en-GB") : "—"}</div>
+      </div>
+      <div class="rr-actions">
+        ${queueStatusPill(it)}
+        ${it.status === "queued" ? `
+          <button class="mini-btn" onclick="queueMove('${it.id}','up')" aria-label="Move up">&uarr;</button>
+          <button class="mini-btn" onclick="queueMove('${it.id}','down')" aria-label="Move down">&darr;</button>
+          <button class="mini-btn" onclick="queueRemove('${it.id}')" aria-label="Remove">&times;</button>` : ""}
+      </div>
+    </div>`).join("");
+}
+async function syncQueue() {
+  try {
+    const q = await (await fetch("/api/queue")).json();
+    const key = JSON.stringify(q);
+    if (key === queueJSON) return;
+    queueJSON = key;
+    renderQueue(q);
+  } catch (e) { /* older server; queue appears when available */ }
+}
+async function loadQueue() { queueJSON = ""; await syncQueue(); }
+async function queueAddFrom(inputEl, plannerEl) {
+  const goal = inputEl.value.trim();
+  if (!goal) return;
+  const res = await fetch("/api/queue", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ goal, planner: plannerEl.value || null }) });
+  if (res.ok) { inputEl.value = ""; queueJSON = ""; syncQueue(); }
+}
+async function queueMove(id, direction) {
+  await fetch("/api/queue/" + id + "/move", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ direction }) });
+  queueJSON = ""; syncQueue();
+}
+async function queueRemove(id) {
+  await fetch("/api/queue/" + id, { method: "DELETE" });
+  queueJSON = ""; syncQueue();
+}
+$("#queueAddBtn").addEventListener("click", () =>
+  queueAddFrom($("#queueInput"), $("#queuePlanner")));
+$("#queueInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("#queueAddBtn").click();
+});
+$("#queuePauseBtn").addEventListener("click", async () => {
+  await fetch("/api/queue/pause", { method: "POST" });
+  queueJSON = ""; syncQueue();
+});
+$("#queueResumeBtn").addEventListener("click", async () => {
+  await fetch("/api/queue/resume", { method: "POST" });
+  queueJSON = ""; syncQueue();
+});
+$("#queueClearBtn").addEventListener("click", async () => {
+  await fetch("/api/queue/clear", { method: "POST" });
+  queueJSON = ""; syncQueue();
+});
+$("#queueItBtn").addEventListener("click", async () => {
+  const goal = $("#goalInput").value.trim();
+  if (!goal) return;
+  const res = await fetch("/api/queue", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ goal, planner: $("#plannerSelect").value || null }) });
+  if (res.ok) {
+    $("#goalInput").value = "";
+    queueJSON = "";
+    switchView("queue");
+    syncQueue();
+  }
+});
+setInterval(syncQueue, 2500);
 
 /* ================= routines ================= */
 async function loadRoutines() {
@@ -1449,9 +1880,13 @@ async function loadBenchmark() {
   }
   const passed = data.filter(r => r.verdict === "PASS").length;
   const failed = data.length - passed;
-  $("#kpiPass").innerHTML = passed + "<span class='kpi-den'>/" + data.length + "</span>";
-  $("#kpiFail").innerHTML = failed + "<span class='kpi-den'>/" + data.length + "</span>";
-  $("#kpiVerified").innerHTML = data.length + "<span class='kpi-den'>/" + data.length + "</span>";
+  const den = "<span class='kpi-den'>/" + data.length + "</span>";
+  tweenNum($("#kpiPass"), passed,
+    v => { $("#kpiPass").innerHTML = Math.round(v) + den; });
+  tweenNum($("#kpiFail"), failed,
+    v => { $("#kpiFail").innerHTML = Math.round(v) + den; });
+  tweenNum($("#kpiVerified"), data.length,
+    v => { $("#kpiVerified").innerHTML = Math.round(v) + den; });
   $("#benchNote").textContent = "REFERENCE RIG — EVERY VERDICT FROM AN EXTERNAL END-STATE ASSERTION";
   el.innerHTML = data.map((r, i) => `
     <div class="brow">
@@ -1483,6 +1918,19 @@ async function loadConfig() {
   AUT_CATS.forEach(c => { $("#cfgAut-" + c).value = aut[c] || "confirm"; });
   $("#cfgWatch").value = (cfg.watch_folders || []).join("\n");
   $("#cfgPin").value = cfg.companion_pin || "";
+  $("#cfgEdge").value = cfg.edge_light || "single";
+  // Features panel (same keys as their home sections)
+  $("#featOverlay").checked = cfg.feature_overlay !== false;
+  $("#featEdge").value = cfg.edge_light || "single";
+  $("#featCompanion").checked = cfg.feature_companion !== false;
+  $("#featShare").checked = !!cfg.screen_share;
+  $("#featVoice").checked = !!cfg.voice_updates;
+  $("#featProposals").checked = cfg.proposals_enabled !== false;
+  $("#featMcp").checked = cfg.feature_mcp !== false;
+  $("#featApi").checked = cfg.feature_api !== false;
+  $("#featAnim").checked = cfg.feature_animations !== false;
+  loadProviders();
+  loadAccess();
 }
 async function saveConfig(msgEl) {
   const autonomy = {};
@@ -1502,6 +1950,261 @@ async function saveConfig(msgEl) {
 }
 $("#cfgSave").addEventListener("click", () => saveConfig($("#cfgMsg")));
 $("#cfgSave2").addEventListener("click", () => saveConfig($("#cfgMsg2")));
+
+/* ================= AI providers & access (v3.1) ================= */
+let PROV = null;
+const provFetched = {};
+const PROTOCOL_LABEL = { openai: "OpenAI-compatible protocol",
+  gemini: "Gemini protocol", anthropic: "Anthropic protocol",
+  ollama: "Local Ollama server" };
+
+function fillPlannerSelect(el, autoValue) {
+  if (!el || !PROV) return;
+  const current = el.value;
+  const groups = [["Local", [[autoValue, "Auto"], ["builtin", "Built-in"]]],
+                  ["Cloud", []], ["Custom", []]];
+  PROV.registry.forEach(p => groups[p.local ? 0 : 1][1].push(
+    [p.id, p.label.replace(/ \(local\)$/, "")]));
+  PROV.customs.forEach(c => groups[2][1].push([c.id, c.name]));
+  el.innerHTML = "";
+  groups.forEach(([label, opts]) => {
+    if (!opts.length) return;
+    const g = document.createElement("optgroup");
+    g.label = label;
+    opts.forEach(([v, l]) => {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = l; g.appendChild(o);
+    });
+    el.appendChild(g);
+  });
+  if ([...el.options].some(o => o.value === current)) el.value = current;
+}
+
+async function loadProviders() {
+  try { PROV = await (await fetch("/api/providers")).json(); }
+  catch (e) { return; }
+  window.__cloudIds = new Set(
+    PROV.registry.filter(p => !p.local).map(p => p.id.toUpperCase()));
+  window.__customIds = new Set(PROV.customs.map(c => c.id.toUpperCase()));
+  fillPlannerSelect($("#plannerSelect"), "");
+  fillPlannerSelect($("#queuePlanner"), "");
+  fillPlannerSelect($("#cfgPlanner"), "auto");
+  const sel = $("#provSelect");
+  const cur = sel.value;
+  sel.innerHTML = "";
+  PROV.registry.forEach(p => {
+    const o = document.createElement("option");
+    o.value = p.id; o.textContent = p.label; sel.appendChild(o);
+  });
+  PROV.customs.forEach(c => {
+    const o = document.createElement("option");
+    o.value = c.id; o.textContent = c.name + " (custom)";
+    sel.appendChild(o);
+  });
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  fillProviderForm(sel.value);
+  renderCustoms();
+}
+
+function fillProviderForm(pid) {
+  if (!PROV || !pid) return;
+  const spec = PROV.registry.find(p => p.id === pid);
+  const custom = PROV.customs.find(c => c.id === pid);
+  let model, base, hasKey, last4, keyOptional, models;
+  if (spec) {
+    const st = PROV.state[pid] || {};
+    model = st.model || spec.default_model;
+    base = st.base_url || spec.base_url;
+    hasKey = !!st.has_key; last4 = st.key_last4 || "";
+    keyOptional = !!spec.key_optional;
+    models = provFetched[pid] || spec.models;
+    $("#provState").textContent = (spec.local ? "Local · " : "") +
+      (PROTOCOL_LABEL[spec.protocol] || spec.protocol);
+  } else if (custom) {
+    model = custom.model; base = custom.base_url;
+    hasKey = !!custom.has_key; last4 = custom.key_last4 || "";
+    keyOptional = true; models = [custom.model];
+    $("#provState").textContent = "Custom · " +
+      (PROTOCOL_LABEL[custom.protocol] || custom.protocol);
+  } else return;
+  $("#provBase").value = base;
+  const sel = $("#provModel");
+  sel.innerHTML = "";
+  models.forEach(m => {
+    const o = document.createElement("option");
+    o.value = m; o.textContent = m; sel.appendChild(o);
+  });
+  if (models.includes(model)) {
+    sel.value = model; $("#provModelCustom").value = "";
+  } else {
+    $("#provModelCustom").value = model;
+  }
+  $("#provKey").value = "";
+  $("#provKeyState").textContent = hasKey ? "Saved ····" + last4 :
+    (keyOptional ? "No key needed" : "No key saved");
+  $("#provMsg").textContent = "";
+}
+
+function effectiveModel() {
+  return $("#provModelCustom").value.trim() || $("#provModel").value;
+}
+
+async function saveProvider() {
+  const pid = $("#provSelect").value;
+  if (!pid) return;
+  const body = { model: effectiveModel(),
+                 base_url: $("#provBase").value.trim() };
+  const key = $("#provKey").value;
+  if (key) body.api_key = key;
+  const url = pid.startsWith("custom-") ?
+    "/api/custom-providers/" + pid : "/api/providers/" + pid;
+  const res = await fetch(url, { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body) });
+  $("#provMsg").textContent = res.ok ? "SAVED" :
+    "REFUSED — " + (await res.text()).slice(0, 80);
+  if (res.ok) { $("#provKey").value = ""; await loadProviders(); }
+}
+
+async function testProvider() {
+  const pid = $("#provSelect").value;
+  if (!pid) return;
+  $("#provMsg").textContent = "TESTING…";
+  try {
+    const res = await fetch("/api/providers/" + pid + "/test",
+                             { method: "POST" });
+    const body = await res.json();
+    $("#provMsg").textContent = body.ok ? "CONNECTED" :
+      "FAILED — " + (body.detail || "").slice(0, 110);
+  } catch (e) { $("#provMsg").textContent = "FAILED — no response"; }
+}
+
+async function fetchModels() {
+  const pid = $("#provSelect").value;
+  if (!pid) return;
+  $("#provMsg").textContent = "FETCHING…";
+  try {
+    const res = await fetch("/api/providers/" + pid + "/models",
+                             { method: "POST" });
+    if (!res.ok) {
+      $("#provMsg").textContent = "FAILED — " +
+        (await res.text()).slice(0, 100);
+      return;
+    }
+    const body = await res.json();
+    if (body.models && body.models.length) {
+      provFetched[pid] = body.models;
+      fillProviderForm(pid);
+      $("#provMsg").textContent = body.models.length + " MODELS";
+    } else {
+      $("#provMsg").textContent = "NO MODELS ENDPOINT — TYPE ANY MODEL ID";
+    }
+  } catch (e) { $("#provMsg").textContent = "FAILED — no response"; }
+}
+
+function renderCustoms() {
+  const el = $("#custList");
+  if (!PROV || !PROV.customs.length) { el.innerHTML = ""; return; }
+  el.innerHTML = PROV.customs.map(c => `
+    <div class="frow2"><span class="mono-lab"></span>
+      <span style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span>${esc(c.name)}</span>
+        <span class="hint">${esc(c.protocol)} · ${esc(c.model)} · ${esc(c.base_url)}</span>
+        <button class="mini-btn" data-del-custom="${esc(c.id)}">DELETE</button>
+      </span></div>`).join("");
+  el.querySelectorAll("[data-del-custom]").forEach(btn =>
+    btn.addEventListener("click", async () => {
+      await fetch("/api/custom-providers/" + btn.dataset.delCustom,
+                  { method: "DELETE" });
+      loadProviders();
+    }));
+}
+
+async function addCustom() {
+  const body = { name: $("#custName").value.trim(),
+    protocol: $("#custProtocol").value,
+    base_url: $("#custBase").value.trim(),
+    model: $("#custModel").value.trim(),
+    api_key: $("#custKey").value };
+  const res = await fetch("/api/custom-providers", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body) });
+  if (res.ok) {
+    $("#custMsg").textContent = "ADDED";
+    ["custName", "custBase", "custModel", "custKey"].forEach(
+      id => { $("#" + id).value = ""; });
+    loadProviders();
+  } else {
+    $("#custMsg").textContent = "REFUSED — " +
+      (await res.text()).slice(0, 80);
+  }
+}
+
+async function loadAccess() {
+  try {
+    const acc = await (await fetch("/api/access")).json();
+    $("#apiKeyState").textContent = acc.api_key.configured ?
+      "Active ····" + acc.api_key.last4 : "No API key.";
+  } catch (e) { /* older server */ }
+}
+
+$("#provSelect").addEventListener("change",
+  () => fillProviderForm($("#provSelect").value));
+$("#provSave").addEventListener("click", saveProvider);
+$("#provTest").addEventListener("click", testProvider);
+$("#provFetch").addEventListener("click", fetchModels);
+$("#custAdd").addEventListener("click", addCustom);
+async function postConfig(patch) {
+  await fetch("/api/config", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(patch) });
+}
+$("#cfgEdge").addEventListener("change", async (e) => {
+  $("#featEdge").value = e.target.value;
+  await postConfig({ edge_light: e.target.value });
+});
+/* Features panel: every switch writes its key immediately; twins
+   (the same setting in its home section) are kept in step. */
+function featWire(id, key, twinId, twinProp) {
+  $(id).addEventListener("change", async (e) => {
+    const val = e.target.type === "checkbox" ? e.target.checked
+      : e.target.value;
+    if (twinId) $(twinId)[twinProp || "checked"] = val;
+    await postConfig({ [key]: val });
+    pollStatus();
+  });
+}
+featWire("#featOverlay", "feature_overlay");
+featWire("#featEdge", "edge_light", "#cfgEdge", "value");
+featWire("#featCompanion", "feature_companion");
+featWire("#featShare", "screen_share", "#shareToggle");
+featWire("#featVoice", "voice_updates", "#cfgVoice");
+featWire("#featProposals", "proposals_enabled");
+featWire("#featMcp", "feature_mcp");
+featWire("#featApi", "feature_api");
+featWire("#featAnim", "feature_animations");
+$("#shareToggle").addEventListener("change", async (e) => {
+  await fetch("/api/config", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ screen_share: e.target.checked }) });
+  pollStatus();
+});
+$("#apiKeyGen").addEventListener("click", async () => {
+  const res = await fetch("/api/access/key/generate", { method: "POST" });
+  const body = await res.json();
+  $("#apiKeyShowRow").hidden = false;
+  $("#apiKeyShow").value = body.key;
+  $("#apiKeyShow").select();
+  $("#apiKeyMsg").textContent = "GENERATED";
+  loadAccess();
+});
+$("#apiKeyRevoke").addEventListener("click", async () => {
+  await fetch("/api/access/key/revoke", { method: "POST" });
+  $("#apiKeyShowRow").hidden = true;
+  $("#apiKeyMsg").textContent = "REVOKED";
+  loadAccess();
+});
+loadProviders();
 
 /* ================= proactive proposals ================= */
 let proposalJSON = "";

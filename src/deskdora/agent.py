@@ -53,7 +53,7 @@ def parse_table(raw):
 class Agent:
     def __init__(self, planner, planner_mode, gate, kill_switch, allow_list,
                  run_log, max_steps=400, on_event=None, settle=0.45,
-                 driver=None, autonomy=None):
+                 driver=None, autonomy=None, pause_gate=None):
         self.planner = planner
         self.planner_mode = planner_mode
         self.gate = gate
@@ -66,6 +66,9 @@ class Agent:
         # Per-category autonomy policy (deskdora.autonomy) or None
         # for the legacy all-confirm behaviour.
         self.autonomy = autonomy
+        # Cooperative pause (safety.PauseGate) or None: checked at
+        # each step boundary, never mid-action.
+        self.pause_gate = pause_gate
         self.d = driver or get_driver()
         self.answers = {}
         self.executed = 0
@@ -143,6 +146,23 @@ class Agent:
                 return el
         return None
 
+    # DeskDora's own desktop furniture (v3.2): the floating control
+    # window and the edge light belong to the agent, not to the
+    # user's work.  The overlay maps when a run starts — after a
+    # launch step's snapshot — so its elements otherwise look like
+    # "the new window the launch raised", and adoption would pin
+    # the run to the overlay and then refuse to type into the real
+    # app (measured live on the organise task).  Furniture is
+    # transparent to adoption and pinning: never pinned, never
+    # adopted, never the reason a step fails.
+    FURNITURE_WINDOWS = frozenset({"DeskDora Control",
+                                   "DeskDora Edge"})
+
+    @classmethod
+    def _is_furniture(cls, element):
+        return (getattr(element, "window", None)
+                in cls.FURNITURE_WINDOWS)
+
     def _adopt_launched_window(self):
         """Try once to pin the window a pending launch meant to
         raise.  Signals, in order: the focused element if it is new
@@ -155,10 +175,14 @@ class Agent:
             return False
         hint = (self._launch_hint or "").lower()
         new = [e for e in obs.elements
-               if e.window and e.window not in self._launch_snapshot]
+               if e.window and e.window not in self._launch_snapshot
+               and not self._is_furniture(e)]
         hinted = [e for e in obs.elements
-                  if hint and e.app and hint in e.app.lower()]
+                  if hint and e.app and hint in e.app.lower()
+                  and not self._is_furniture(e)]
         focused = self._focused_element(obs)
+        if focused is not None and self._is_furniture(focused):
+            focused = None
         adopted = None
         if focused is not None and (
                 focused.window not in self._launch_snapshot
@@ -211,18 +235,20 @@ class Agent:
                 focused = self._focused_element(obs)
             except Exception:
                 focused = None
+            if focused is not None and self._is_furniture(focused):
+                focused = None
             if focused is not None:
                 self._pin_focus(focused.app, focused.window)
             else:
                 title = self.d.active_window_title()
-                if title:
+                if title and title not in self.FURNITURE_WINDOWS:
                     self._pin_focus(window=title)
             return
         # Verify.  The window manager's active window is where X11
         # keystrokes actually land; an AT-SPI "focused" element can
         # be stale — WebKitGTK keeps reporting its web view as
         # focused long after the window loses activation (measured
-        # in the rig with DeskDora's own window: the WM active
+        # with DeskDora's own window: the WM active
         # window was Thunar while AT-SPI still claimed DeskDora).
         # So when the active window belongs to the intended app,
         # focus is right, whatever a stale element says.
@@ -288,7 +314,7 @@ class Agent:
         """Raise the intended window and give the desktop a moment
         to actually move focus (AT-SPI focus state lags the window
         manager under load — a single instant recheck produced
-        false refusals in a busy rig).  True only when focus is
+        false refusals on a busy desktop).  True only when focus is
         *seen* in the intended app/window afterwards."""
         if not self.focus_window:
             return False
@@ -449,8 +475,8 @@ class Agent:
         save_as = step["save_as"]
         # Re-verify focus immediately before saving: another app can
         # raise itself during the long cell-entry phase (a browser
-        # finishing its first-run startup did exactly this in the
-        # rig, and the save keystroke opened the *browser's* save
+        # finishing its first-run startup did exactly this
+        # once, and the save keystroke opened the *browser's* save
         # dialog instead of the spreadsheet's).
         self._guard_focus()
         save_started = time.time()
@@ -469,7 +495,7 @@ class Agent:
             # type the filename, confirm.  GTK save dialogs append the
             # format extension themselves, so type the bare stem —
             # typing "name.gnumeric" produces "name.gnumeric.gnumeric"
-            # (observed with Gnumeric in the rig).
+            # (observed with Gnumeric).
             stem = save_as
             if stem.lower().endswith(".gnumeric"):
                 stem = stem[: -len(".gnumeric")]
@@ -537,6 +563,11 @@ class Agent:
             while i < len(plan):
                 step = plan[i]
                 self._check_kill()
+                if self.pause_gate is not None and self.pause_gate.paused:
+                    self._emit("run_paused", index=i)
+                    if not self.pause_gate.wait(self.kill):
+                        raise StepFailure("kill switch tripped")
+                    self._emit("run_resumed", index=i)
                 if self.executed >= self.max_steps:
                     raise StepFailure(f"step cap reached ({self.max_steps})")
                 action = step["action"]
