@@ -73,3 +73,89 @@ def test_live_view_removed():
     assert "Live view" not in ui
     assert "liveImg" not in ui
     assert "/api/live/screenshot" not in ui
+
+
+def test_memory_api(tmp_path, monkeypatch):
+    from deskdora import server
+    from deskdora.memory import MemoryStore
+    monkeypatch.setattr(server.MANAGER, "memory",
+                        MemoryStore(str(tmp_path / "memory.json")))
+    res = client.post("/api/memory/places",
+                      json={"alias": "invoices", "path": "/tmp"})
+    assert res.status_code == 200
+    assert res.json()["exists"] is True
+    body = client.get("/api/memory").json()
+    assert body["places"]["invoices"]["path"] == "/tmp"
+    res = client.post("/api/memory/forget",
+                      json={"kind": "places", "key": "invoices"})
+    assert res.status_code == 200
+    assert client.get("/api/memory").json()["places"] == {}
+    res = client.post("/api/memory/forget",
+                      json={"kind": "places", "key": "invoices"})
+    assert res.status_code == 404
+
+
+def test_voice_api():
+    body = client.get("/api/voice").json()
+    assert "tts" in body and "stt" in body
+    res = client.post("/api/voice/render",
+                      json={"text": "DeskDora test render."})
+    if res.status_code == 200:
+        assert res.json()["bytes"] > 1000
+
+
+def test_scheduler_events_api():
+    res = client.get("/api/scheduler/events")
+    assert res.status_code == 200
+    assert isinstance(res.json(), list)
+
+
+def test_routine_trigger_validation():
+    res = client.post("/api/routines", json={
+        "name": "bad-trigger", "goal": "goal",
+        "trigger": {"type": "telepathy"}})
+    assert res.status_code == 400
+    res = client.post("/api/routines", json={
+        "name": "folder-watcher", "goal": "goal",
+        "trigger": {"type": "folder_change", "path": "/tmp"}})
+    assert res.status_code == 200
+    assert res.json()["trigger"]["type"] == "folder_change"
+    client.delete("/api/routines/folder-watcher")
+
+
+def test_companion_pin_guard():
+    # Non-loopback mutating calls require the companion PIN; the
+    # TestClient can present an arbitrary client host, which is the
+    # same ASGI-level fact the middleware checks in production.
+    from fastapi.testclient import TestClient
+    from deskdora import server
+    server.save_config({**server.load_config(), "companion_pin": "2468"})
+    try:
+        remote = TestClient(server.app, client=("192.168.1.50", 50000))
+        assert remote.post("/api/kill").status_code == 401
+        assert remote.post(
+            "/api/kill",
+            headers={"X-Companion-Pin": "0000"}).status_code == 401
+        assert remote.post(
+            "/api/kill",
+            headers={"X-Companion-Pin": "2468"}).status_code == 200
+        # reads stay open for the companion's status view
+        assert remote.get("/api/status").status_code == 200
+        # loopback (the owner at the machine) is never challenged
+        local = TestClient(server.app, client=("127.0.0.1", 50000))
+        assert local.post("/api/kill").status_code == 200
+    finally:
+        cfg = server.load_config()
+        cfg["companion_pin"] = ""
+        server.save_config(cfg)
+
+
+def test_config_rejects_money_free():
+    res = client.post("/api/config", json={"autonomy": {"money": "free"}})
+    assert res.status_code == 400
+    res = client.post("/api/config", json={"autonomy": {"money": "never"}})
+    assert res.status_code == 200
+    res = client.post("/api/config", json={"autonomy": {
+        "files": "confirm", "apps": "confirm", "web": "confirm",
+        "messages": "confirm", "money": "confirm"}})
+    assert res.status_code == 200
