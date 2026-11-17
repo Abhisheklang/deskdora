@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="DeskDora logo">
+  <!-- Control-room lime identity: one lime tile, black instrument marks.
+       Flat by rule — no gradients, no shadows (BRAND.md, round 3). -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#CEDE62"/>
+  <g transform="translate(-14 -4)">
+    <path d="M224 158 L224 362 L285 303 L311 391 L348 377 L322 289 L388 289 Z"
+          fill="#040404"/>
+    <circle cx="224" cy="158" r="40" fill="none" stroke="#040404" stroke-width="17"/>
+  </g>
+  <rect x="118" y="412" width="276" height="27" rx="13.5" fill="#040404"/>
+</svg>

@@ -1,3 +1,5 @@
+<p align="center"><img src="src/deskdora/static/logo.svg" width="120" alt="DeskDora logo"></p>
+
 # DeskDora
 
 **Local-first desktop agent for Linux (Ubuntu/GNOME): accessibility-tree grounding with vision fallback, Ollama-powered planning, a mandatory-confirmation safety layer, and a complete audit log of every action.**
@@ -11,7 +13,7 @@ It is **local-first**: planning runs on your machine (a local model via
 Ollama, or a built-in deterministic planner that needs no model at all).
 Your screen never streams to a cloud service, because there isn't one.
 
-![DeskDora web UI](docs/screenshots/ui-run.png)
+![DeskDora app window](docs/screenshots/ui-run.png)
 
 ## Why it works (and when it doesn't)
 
@@ -44,10 +46,25 @@ An agent that can operate your whole PC can also delete your files. So:
 
 ## Quick start (Ubuntu 22.04 / 24.04, GNOME, Xorg session)
 
+**Easiest — the installable app (Ubuntu 24.04):**
+
+```bash
+sudo apt install ./deskdora_1.0.0_amd64.deb
+```
+
+Then launch **DeskDora** from your applications menu: it starts the local
+service and opens the DeskDora application window (a native GTK window —
+no browser involved). The package is self-contained — its Python
+dependencies are bundled and installed into a private virtualenv, no
+network needed beyond apt's own archives.
+(Build it yourself with `packaging/build-deb.sh`.)
+
+**From source:**
+
 ```bash
 # System dependencies
 sudo apt install python3-pyatspi python3-gi at-spi2-core xdotool scrot \
-                 gir1.2-atspi-2.0
+                 gir1.2-atspi-2.0 gir1.2-gtk-3.0 gir1.2-webkit2-4.1
 
 # DeskDora itself
 pip install deskdora        # or: pip install .  from a source checkout
@@ -80,8 +97,8 @@ are refused honestly rather than improvised.
 
 ## Features (v1.0)
 
-- Chat-style web UI with **live view**: watch the desktop, with the
-  target element highlighted before each click
+- Chat-style web UI: give the agent a task and follow every step in
+  the activity feed while it works
 - Whole-desktop control: file manager, settings, browser, office apps,
   terminal — anything exposing an accessibility tree
 - Hybrid grounding: accessibility tree first, vision fallback
