@@ -6,6 +6,16 @@
 <title>DeskDora — Desktop Agent</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
+<script>
+/* Appearance (v3.5): set data-theme before first paint so the
+   window never flashes the wrong theme.  The server config is the
+   source of truth (applied again from /api/status and Settings);
+   localStorage only caches the last-applied value as a paint
+   hint.  No hint yet -> the product default, light. */
+try { document.documentElement.dataset.theme =
+  localStorage.getItem("deskdora-theme") || "light"; }
+catch (e) { document.documentElement.dataset.theme = "light"; }
+</script>
 <style>
 /* =====================================================================
    DESKDORA — "CONTROL ROOM" (BRAND.md round 3)
@@ -32,6 +42,11 @@
   --line:rgba(92,92,91,.28); --line-soft:rgba(92,92,91,.14);
   --text:#F4F4F4; --text2:#9E9F9F; --text3:#5C5C5B;
   --lime:#CEDE62; --lime-live:#DAF64C; --lime-dim:#A4AF45;
+  /* "-ink" tokens: the accent used AS text/icon/border on a
+     surface (fills keep the bright values above).  Identical to
+     the fills in dark mode, so dark rendering is unchanged; the
+     light theme deepens them to readable olives (BRAND.md). */
+  --lime-ink:#CEDE62; --mustard-ink:#ECD06F;
   --mustard:#ECD06F; --ok:#06D6A0; --bad:#EF476F;
   --disp:"Oswald","Arial Narrow",sans-serif;
   --serif:"Newsreader",Georgia,serif;
@@ -39,6 +54,27 @@
   --mono:"JetBrains Mono",ui-monospace,monospace;
   --rail-w:76px; --tab-w:36px;
 }
+/* ---------- light theme (v3.5) — "Control Room, daylight" ----------
+   The same system on paper-white surfaces (BRAND.md documents both
+   palettes).  Layout, type, hairlines and structure are untouched;
+   only the surface/text tokens change.  The accent FILLS stay the
+   bright brand values (--lime, --lime-live, --mustard — always
+   paired with #040404 ink, 13.9:1), while the accent used as text,
+   icon or border deepens: --lime-ink #5C6B1C (>=4.7:1 on every
+   light surface), --mustard-ink #7D6318, --ok #067A5C, --bad
+   #C2254F, --lime-dim #66731F.  Bright #CEDE62 as text on white
+   would be 1.5:1 — it never appears as text in this theme. */
+:root[data-theme="light"]{
+  color-scheme:light;
+  --void:#F2F2EC; --rail:#E7E7DD; --panel:#FFFFFF; --panel2:#F5F5EF; --panel3:#E3E3D8;
+  --line:rgba(92,92,91,.38); --line-soft:rgba(92,92,91,.20);
+  --text:#191A14; --text2:#54554C; --text3:#7E7E72;
+  --lime-dim:#66731F;
+  --lime-ink:#5C6B1C; --mustard-ink:#7D6318;
+  --ok:#067A5C; --bad:#C2254F;
+}
+:root[data-theme="light"] *{scrollbar-color:#C6C6B8 transparent}
+:root[data-theme="light"] ::-webkit-scrollbar-thumb{background:#C6C6B8}
 *{box-sizing:border-box}
 [hidden]{display:none !important}
 html,body{margin:0;padding:0}
@@ -47,7 +83,7 @@ body{background:var(--void);color:var(--text);font-family:var(--ui);
   min-height:100vh;overflow-x:hidden}
 ::selection{background:var(--lime);color:#040404}
 button{font-family:inherit}
-:focus-visible{outline:1.5px solid var(--lime);outline-offset:2px}
+:focus-visible{outline:1.5px solid var(--lime-ink);outline-offset:2px}
 .mono{font-family:var(--mono)}
 
 /* ---------- lime wipe (view transitions) ---------- */
@@ -72,7 +108,7 @@ button{font-family:inherit}
 .rnav.active{color:var(--text)}
 .rnav.active::before{content:"";position:absolute;left:0;top:18%;bottom:18%;
   width:3px;background:var(--lime)}
-.rnav.active svg{color:var(--lime)}
+.rnav.active svg{color:var(--lime-ink)}
 .rail-foot{margin-top:auto;border-top:1px solid var(--line-soft);
   padding:12px 6px 14px;display:flex;flex-direction:column;align-items:center;gap:9px}
 .rail-dot{width:11px;height:11px;border-radius:50%;background:var(--text3)}
@@ -84,12 +120,12 @@ button{font-family:inherit}
   letter-spacing:.12em;color:var(--text2);text-align:center;line-height:1.5}
 .rail-kill{font-family:var(--mono);font-size:8.5px;font-weight:600;
   letter-spacing:.12em;color:var(--text3);text-align:center;line-height:1.5}
-.rail-kill.tripped{color:var(--mustard)}
+.rail-kill.tripped{color:var(--mustard-ink)}
 
 /* ---------- pull-tab kill switch (breaks the grid, once) ---------- */
 #pullTab{position:fixed;right:0;top:0;bottom:0;width:var(--tab-w);z-index:60;
-  background:var(--rail);border:none;border-left:1.5px solid var(--mustard);
-  color:var(--mustard);cursor:pointer;display:flex;flex-direction:column;
+  background:var(--rail);border:none;border-left:1.5px solid var(--mustard-ink);
+  color:var(--mustard-ink);cursor:pointer;display:flex;flex-direction:column;
   align-items:center;justify-content:center;gap:14px;padding:0;
   transition:background .18s ease,color .18s ease}
 #pullTab .pt-text{writing-mode:vertical-rl;font-family:var(--mono);
@@ -154,7 +190,7 @@ html.no-motion *,html.no-motion *::before,html.no-motion *::after{
 .grid12{display:grid;grid-template-columns:repeat(12,1fr);gap:28px}
 .col5{grid-column:span 5}.col7{grid-column:span 7}.col12{grid-column:span 12}
 .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:18px}
-.sec-no{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--lime);
+.sec-no{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--lime-ink);
   letter-spacing:.1em}
 .sec-name{font-family:var(--mono);font-size:11px;font-weight:600;
   letter-spacing:.22em;color:var(--text)}
@@ -163,19 +199,19 @@ html.no-motion *,html.no-motion *::before,html.no-motion *::after{
 .view-head{font-family:var(--disp);font-weight:600;text-transform:uppercase;
   font-size:clamp(38px,4.4vw,58px);line-height:.98;letter-spacing:-.025em;
   margin:2px 0 26px}
-.view-head .lime-dot{color:var(--lime)}
+.view-head .lime-dot{color:var(--lime-ink)}
 
 /* ---------- run: idle composition ---------- */
 .mega{font-family:var(--disp);font-weight:600;text-transform:uppercase;
   font-size:clamp(46px,4.9vw,70px);line-height:.96;letter-spacing:-.03em;margin:0}
-.mega .lime-dot{color:var(--lime)}
+.mega .lime-dot{color:var(--lime-ink)}
 .lede{color:var(--text2);font-size:15.5px;max-width:52ch;margin:18px 0 26px}
 .cmdline{display:flex;gap:12px;align-items:stretch;flex-wrap:wrap}
 #goalInput,#queueInput{flex:1;min-width:280px;background:var(--panel);color:var(--text);
   border:1px solid var(--line);border-radius:4px;padding:16px 18px;
   font-family:var(--ui);font-size:16.5px;transition:border-color .15s ease}
 #goalInput::placeholder,#queueInput::placeholder{color:var(--text3)}
-#goalInput:focus,#queueInput:focus{outline:none;border-color:var(--lime)}
+#goalInput:focus,#queueInput:focus{outline:none;border-color:var(--lime-ink)}
 .run-btn{background:var(--lime);color:#040404;border:none;border-radius:999px;
   padding:0 30px;font-family:var(--disp);font-weight:600;font-size:19px;
   letter-spacing:.04em;text-transform:uppercase;cursor:pointer;
@@ -192,18 +228,18 @@ select,input[type=text],textarea{font-family:var(--ui)}
 select{background:var(--panel);color:var(--text);border:1px solid var(--line);
   border-radius:999px;padding:8px 14px;font-family:var(--mono);font-size:11px;
   letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
-select:focus{outline:none;border-color:var(--lime)}
+select:focus{outline:none;border-color:var(--lime-ink)}
 .chip{background:none;border:1px solid var(--line);color:var(--text2);
   border-radius:999px;padding:8px 15px;font-family:var(--mono);font-size:10.5px;
   font-weight:600;letter-spacing:.12em;cursor:pointer;transition:all .15s ease}
-.chip:hover{border-color:var(--lime);color:var(--lime)}
+.chip:hover{border-color:var(--lime-ink);color:var(--lime-ink)}
 .voice{font-family:var(--serif);font-style:italic;font-size:20px;
   color:var(--text);margin:26px 0 0;max-width:56ch;line-height:1.45}
 .voice::before{content:"";display:block;width:34px;height:1px;
-  background:var(--lime);margin-bottom:12px}
+  background:var(--lime-ink);margin-bottom:12px}
 
 /* ---------- run: running composition ---------- */
-#runKicker{color:var(--lime);margin-bottom:10px}
+#runKicker{color:var(--lime-ink);margin-bottom:10px}
 .goal-head{font-size:clamp(32px,3.5vw,56px);overflow-wrap:anywhere}
 .step-pill-row{margin:20px 0 14px}
 .step-pill{display:inline-block;background:var(--lime-live);color:#040404;
@@ -213,7 +249,7 @@ select:focus{outline:none;border-color:var(--lime)}
   vertical-align:top}
 .step-pill.done{background:var(--panel2);color:var(--ok);border:1px solid var(--ok)}
 .step-pill.failed{background:var(--panel2);color:var(--bad);border:1px solid var(--bad)}
-.step-pill.blocked{background:var(--panel2);color:var(--mustard);border:1px solid var(--mustard)}
+.step-pill.blocked{background:var(--panel2);color:var(--mustard-ink);border:1px solid var(--mustard-ink)}
 .segbar{display:flex;gap:2px;height:14px;margin-top:6px}
 .segbar i{flex:1;border-radius:999px;background:var(--panel3);
   box-shadow:inset 0 0 0 1px var(--line-soft);min-width:2px}
@@ -226,7 +262,7 @@ select:focus{outline:none;border-color:var(--lime)}
   border-radius:999px;padding:11px 22px;font-family:var(--mono);font-size:11px;
   font-weight:600;letter-spacing:.14em;cursor:pointer;margin-top:22px;
   transition:border-color .15s ease,color .15s ease}
-.ghost-btn:hover{border-color:var(--lime);color:var(--lime)}
+.ghost-btn:hover{border-color:var(--lime-ink);color:var(--lime-ink)}
 
 /* ---------- instrument panel ---------- */
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:4px}
@@ -252,7 +288,7 @@ select:focus{outline:none;border-color:var(--lime)}
 .nextlist li{display:flex;gap:13px;padding:6.5px 0;font-size:13.5px;
   color:var(--text);align-items:baseline}
 .nextlist li::before{counter-increment:nx;content:counter(nx,decimal-leading-zero);
-  font-family:var(--mono);font-size:10.5px;color:var(--lime);flex:none}
+  font-family:var(--mono);font-size:10.5px;color:var(--lime-ink);flex:none}
 .nextlist li.dim{color:var(--text3)}
 .nextlist li.dim::before{color:var(--text3)}
 
@@ -272,8 +308,8 @@ select:focus{outline:none;border-color:var(--lime)}
 .tl-row.ok .tl-res{color:var(--ok)}
 .tl-row.err .tl-pill{border-color:var(--bad);color:var(--bad)}
 .tl-row.err .tl-res{color:var(--bad)}
-.tl-row.warn .tl-pill{border-color:var(--mustard);color:var(--mustard)}
-.tl-row.warn .tl-res{color:var(--mustard)}
+.tl-row.warn .tl-pill{border-color:var(--mustard-ink);color:var(--mustard-ink)}
+.tl-row.warn .tl-res{color:var(--mustard-ink)}
 .tl-row.quiet{opacity:.55}
 .tl-row.live{background:var(--lime-live);color:#040404}
 .tl-row.live .tl-time,.tl-row.live .tl-res{color:#040404}
@@ -318,7 +354,7 @@ select:focus{outline:none;border-color:var(--lime)}
 .ms-res{font-family:var(--mono);font-size:10px;font-weight:600;
   letter-spacing:.1em;margin-left:auto;flex:none}
 .msg.sys .msg-body{font-family:var(--mono);font-size:11px;
-  letter-spacing:.06em;color:var(--mustard)}
+  letter-spacing:.06em;color:var(--mustard-ink)}
 .thread-empty{color:var(--text3);font-size:13.5px;padding:14px 0}
 
 /* ---------- runs list ---------- */
@@ -339,8 +375,8 @@ select:focus{outline:none;border-color:var(--lime)}
   border:1px solid var(--line);color:var(--text2);white-space:nowrap}
 .pill.st-success,.pill.st-pass{border-color:var(--ok);color:var(--ok)}
 .pill.st-failed,.pill.st-fail{border-color:var(--bad);color:var(--bad)}
-.pill.st-running{border-color:var(--lime);color:var(--lime)}
-.pill.st-blocked,.pill.st-killed{border-color:var(--mustard);color:var(--mustard)}
+.pill.st-running{border-color:var(--lime-ink);color:var(--lime-ink)}
+.pill.st-blocked,.pill.st-killed{border-color:var(--mustard-ink);color:var(--mustard-ink)}
 
 /* ---------- replay ---------- */
 .replay-grid{display:grid;grid-template-columns:1.15fr 1fr;gap:28px;align-items:start}
@@ -351,11 +387,11 @@ select:focus{outline:none;border-color:var(--lime)}
 .mini-btn{background:none;border:1px solid var(--line);color:var(--text);
   border-radius:999px;padding:7px 15px;font-family:var(--mono);font-size:10.5px;
   font-weight:600;letter-spacing:.1em;cursor:pointer}
-.mini-btn:hover{border-color:var(--lime);color:var(--lime)}
+.mini-btn:hover{border-color:var(--lime-ink);color:var(--lime-ink)}
 .fromrun{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
 .fromrun input{flex:1;min-width:180px;background:var(--panel);border:1px solid var(--line);
   border-radius:4px;color:var(--text);padding:10px 13px;font-size:13.5px}
-.fromrun input:focus{outline:none;border-color:var(--lime)}
+.fromrun input:focus{outline:none;border-color:var(--lime-ink)}
 
 /* ---------- routines ---------- */
 .rrow{display:grid;grid-template-columns:52px 1fr auto;gap:18px;align-items:center;
@@ -363,7 +399,7 @@ select:focus{outline:none;border-color:var(--lime)}
   transition:background .12s ease}
 .rrow:hover{background:var(--panel)}
 .rrow:first-child{border-top:1px solid var(--line)}
-.rr-idx{font-family:var(--mono);font-size:11px;color:var(--lime)}
+.rr-idx{font-family:var(--mono);font-size:11px;color:var(--lime-ink)}
 .rr-name{font-family:var(--disp);font-weight:500;font-size:22px;
   text-transform:uppercase;letter-spacing:.005em}
 .rr-goal{color:var(--text2);font-size:13.5px;margin-top:2px;overflow-wrap:anywhere}
@@ -383,7 +419,7 @@ select:focus{outline:none;border-color:var(--lime)}
 .frow2 input[type=text],.frow2 textarea{background:var(--panel);
   border:1px solid var(--line);border-radius:4px;color:var(--text);
   padding:11px 14px;font-size:14px;width:100%}
-.frow2 input[type=text]:focus,.frow2 textarea:focus{outline:none;border-color:var(--lime)}
+.frow2 input[type=text]:focus,.frow2 textarea:focus{outline:none;border-color:var(--lime-ink)}
 .frow2 textarea{min-height:64px;resize:vertical}
 .frow2 .hint{grid-column:2;color:var(--text3);font-size:12px;margin-top:-4px}
 
@@ -394,7 +430,7 @@ select:focus{outline:none;border-color:var(--lime)}
 .kpi-num{font-family:var(--disp);font-weight:600;font-size:clamp(48px,5vw,64px);
   line-height:1;letter-spacing:-.02em}
 .kpi-num .kpi-den{color:var(--text3);font-size:.55em}
-.kpi-num.lime-n{color:var(--lime)}
+.kpi-num.lime-n{color:var(--lime-ink)}
 .kpi-lab{font-family:var(--mono);font-size:10px;font-weight:600;
   letter-spacing:.2em;color:var(--text2);margin-top:8px;text-transform:uppercase}
 .scorebar{height:18px;border-radius:999px;background:var(--panel3);
@@ -427,12 +463,22 @@ select:focus{outline:none;border-color:var(--lime)}
   border-radius:50%;background:var(--text2);transition:all .15s ease}
 .switch input:checked + i{background:var(--lime)}
 .switch input:checked + i::after{left:24px;background:#040404}
+/* Appearance segmented control (v3.5): capsule of mono options;
+   the active one is the sanctioned lime fill with dark ink. */
+.seg{display:inline-flex;gap:3px;padding:3px;border:1px solid var(--line);
+  border-radius:999px;background:var(--panel)}
+.seg button{border:none;background:none;color:var(--text2);cursor:pointer;
+  font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.14em;
+  text-transform:uppercase;padding:7px 18px;border-radius:999px;
+  transition:background .15s ease,color .15s ease}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--lime);color:#040404}
 
 /* ---------- loader ---------- */
 #loader{position:fixed;inset:0;z-index:150;background:var(--void);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
 .ld-word{font-family:var(--mono);font-size:11px;font-weight:600;
-  letter-spacing:.34em;color:var(--lime)}
+  letter-spacing:.34em;color:var(--lime-ink)}
 .ld-num{font-family:var(--disp);font-weight:600;font-size:130px;line-height:1;
   letter-spacing:-.03em}
 .ld-sub{font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:var(--text3)}
@@ -446,7 +492,7 @@ select:focus{outline:none;border-color:var(--lime)}
 .modal.open .modal-panel{animation:modalIn .26s cubic-bezier(.22,.8,.24,1) both}
 @keyframes modalIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .m-eyebrow{font-family:var(--mono);font-size:10.5px;font-weight:600;
-  letter-spacing:.26em;color:var(--mustard);margin-bottom:16px}
+  letter-spacing:.26em;color:var(--mustard-ink);margin-bottom:16px}
 .m-question{font-family:var(--serif);font-size:32px;line-height:1.28;
   margin:0 0 18px;font-weight:500}
 .m-step{background:var(--panel);border:1px solid var(--line-soft);border-radius:4px;
@@ -463,6 +509,73 @@ select:focus{outline:none;border-color:var(--lime)}
 .m-cancel:hover{border-color:var(--bad);color:var(--bad)}
 .m-note{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;
   color:var(--text3);margin:16px 0 0;text-align:center}
+
+/* ---------- first-run setup wizard (v3.6) ----------
+   A full-window takeover in the same Control Room system:
+   numbered section head, Oswald headline, hairlines, one lime
+   primary per screen.  Every colour is a theme token, so the
+   wizard is correct in light and dark — and re-skins live when
+   the theme step flips the document theme. */
+#wizard{position:fixed;inset:0;z-index:145;background:var(--void);
+  overflow:auto;padding:38px 22px 52px}
+.wiz-wrap{max-width:760px;margin:0 auto}
+.wiz-title{font-family:var(--disp);font-weight:600;font-size:46px;
+  line-height:1.03;text-transform:uppercase;margin:20px 0 12px}
+.wiz-lede{color:var(--text2);font-size:15.5px;line-height:1.6;
+  max-width:56ch;margin:0}
+.wiz-panel{border-top:1px solid var(--line);padding:24px 0 8px;
+  margin-top:24px}
+.wiz-panel p{color:var(--text2);font-size:15px;line-height:1.65;
+  max-width:60ch}
+.wiz-panel p strong{color:var(--text)}
+.wiz-input{width:100%;background:var(--panel);border:1px solid var(--line);
+  border-radius:4px;color:var(--text);padding:11px 14px;
+  font-family:var(--ui);font-size:14.5px}
+.wiz-input:focus{outline:none;border-color:var(--lime-ink)}
+.wiz-err{display:none;border:1px solid var(--bad);color:var(--bad);
+  border-radius:4px;padding:11px 14px;margin-top:16px;font-size:13.5px;
+  line-height:1.5}
+.wiz-err.show{display:block}
+.wiz-prog{height:10px;border-radius:99px;background:var(--panel3);
+  overflow:hidden;margin-top:16px}
+.wiz-prog i{display:block;height:100%;width:0;background:var(--lime);
+  transition:width .25s ease}
+.wiz-foot{display:flex;align-items:center;gap:12px;margin-top:34px;
+  border-top:1px solid var(--line);padding-top:22px;flex-wrap:wrap}
+.wiz-foot .spacer{flex:1}
+.wiz-dots{display:flex;gap:6px;align-items:center}
+.wiz-dots i{width:22px;height:4px;border-radius:99px;background:var(--panel3)}
+.wiz-dots i.on{background:var(--lime)}
+.wiz-btn{border-radius:999px;padding:11px 22px;font-family:var(--mono);
+  font-size:11.5px;font-weight:600;letter-spacing:.12em;cursor:pointer;
+  background:none;border:1px solid var(--line);color:var(--text2)}
+.wiz-btn:hover{border-color:var(--text2);color:var(--text)}
+.wiz-btn.primary{background:var(--lime);border-color:var(--lime);
+  color:#040404}
+.wiz-btn.primary:hover{background:var(--lime-live);color:#040404}
+.wiz-btn[disabled]{opacity:.45;cursor:default}
+
+/* ---------- planner error page (v3.7) ----------
+   A full-window takeover in the same pattern as the wizard:
+   a definitive planner setup problem (unknown provider/model,
+   model not installed, missing or rejected key) is a PAGE,
+   not a pop-up — the run cannot start until it is fixed, and
+   the fixes live on the page.  Unreachable stays the v3.3
+   modal.  Theme tokens only, so the page is correct in light
+   and dark; buttons/progress reuse the wizard classes. */
+#plannerError{position:fixed;inset:0;z-index:140;background:var(--void);
+  overflow:auto;padding:38px 22px 52px}
+.perr-wrap{max-width:760px;margin:0 auto}
+.perr-title{font-family:var(--disp);font-weight:600;font-size:46px;
+  line-height:1.03;text-transform:uppercase;margin:20px 0 12px}
+.perr-lede{color:var(--text2);font-size:15.5px;line-height:1.6;
+  max-width:56ch;margin:0;white-space:pre-wrap}
+.perr-panel{border-top:1px solid var(--line);padding:24px 0 8px;
+  margin-top:24px}
+.perr-class{color:var(--bad);font-weight:600}
+.perr-foot{display:flex;align-items:center;gap:12px;margin-top:34px;
+  border-top:1px solid var(--line);padding-top:22px;flex-wrap:wrap}
+.perr-foot .spacer{flex:1}
 
 /* ---------- skeletons ---------- */
 .skl{border-radius:4px;background:linear-gradient(100deg,var(--panel) 40%,
@@ -510,6 +623,12 @@ select:focus{outline:none;border-color:var(--lime)}
     <button class="rnav" data-view="benchmark" data-name="Benchmark">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>
       <span>Bench</span></button>
+    <button class="rnav" data-view="templates" data-name="Templates">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
+      <span>Templates</span></button>
+    <button class="rnav" data-view="diagnostics" data-name="Diagnostics">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
+      <span>Diagnose</span></button>
     <button class="rnav" data-view="settings" data-name="Settings">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01A1.7 1.7 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09c0 .68.4 1.3 1 1.55.61.26 1.31.13 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01c.26.6.87 1 1.55 1H21a2 2 0 1 1 0 4h-.09c-.68 0-1.3.4-1.51 1z"/></svg>
       <span>Settings</span></button>
@@ -560,6 +679,7 @@ select:focus{outline:none;border-color:var(--lime)}
             <button class="run-btn" id="runBtn">Run task <span class="arr">&rarr;</span></button>
             <button class="ghost-btn" id="queueItBtn" style="margin-top:0;min-height:56px">Queue it</button>
           </div>
+          <p class="hint" id="estLine" style="margin-top:8px"></p>
           <div class="cmdmeta">
             <span class="mono-lab">Planner</span>
             <select id="plannerSelect" aria-label="Planner">
@@ -567,6 +687,7 @@ select:focus{outline:none;border-color:var(--lime)}
               <option value="builtin">Built-in</option>
               <option value="ollama">Ollama (local LLM)</option>
             </select>
+            <label class="mono-lab" style="margin-left:10px;cursor:pointer"><input type="checkbox" id="dryRunChk" style="accent-color:var(--lime)"> Review plan first</label>
             <span class="mono-lab" style="margin-left:10px">Try</span>
             <button class="chip" data-goal="Organise folder ~/Downloads by type">Tidy a folder</button>
             <button class="chip" data-goal="Fill the form: name=Ada Lovelace, email=ada@example.org, city=Pune and submit">Fill a form</button>
@@ -583,6 +704,17 @@ select:focus{outline:none;border-color:var(--lime)}
           <div class="seg-meta"><span id="segText">STEPS 0 / 0</span><span id="segPct"></span></div>
           <p class="voice" id="voiceRun">&ldquo;Working on it.&rdquo;</p>
           <button class="ghost-btn" id="runAgainBtn" hidden>Run another task</button>
+        </div>
+
+        <div id="planCard" hidden style="margin-top:26px">
+          <div class="sec-head"><span class="sec-no">P</span><span class="sec-name">PLAN — REVIEW BEFORE IT RUNS</span><span class="rule"></span></div>
+          <p class="hint" id="planMeta" style="margin:8px 0"></p>
+          <div id="planSteps"></div>
+          <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+            <button class="pill-btn lime" id="planApprove">RUN THE TICKED STEPS</button>
+            <button class="pill-btn ghosty" id="planDiscard">DISCARD PLAN</button>
+          </div>
+          <p class="hint">Unticked steps are skipped by the engine and logged as skipped by you.</p>
         </div>
       </div>
 
@@ -608,6 +740,16 @@ select:focus{outline:none;border-color:var(--lime)}
       <div class="col12">
         <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">LIVE LOG</span><span class="rule"></span><span class="sec-note">EVERY STEP, AS IT HAPPENS</span></div>
         <div class="timeline" id="feed"><div class="tl-empty">No run yet — give DeskDora a task above.</div></div>
+      </div>
+
+      <div class="col12" id="askSection">
+        <div class="sec-head"><span class="sec-no">05</span><span class="sec-name">ASK ABOUT MY SCREEN</span><span class="rule"></span><span class="sec-note">READ-ONLY — NO ACTIONS</span></div>
+        <div class="cmdline">
+          <input type="text" id="askInput" autocomplete="off"
+            placeholder="e.g. What windows are open?">
+          <button class="ghost-btn" id="askBtn" style="margin-top:0;min-height:56px">Ask</button>
+        </div>
+        <div id="askAnswer" style="margin-top:12px"></div>
       </div>
 
       <div class="col12" id="proposalSection" hidden>
@@ -664,9 +806,19 @@ select:focus{outline:none;border-color:var(--lime)}
             <span class="shot-lab" id="threadMsg"></span>
           </div>
           <div class="fromrun">
+            <button class="mini-btn" id="runUndoBtn">UNDO FILE CHANGES</button>
+            <a class="mini-btn" id="runReportLink" href="#" target="_blank" style="text-decoration:none;display:inline-block">EXPORT REPORT</a>
+            <span class="shot-lab" id="undoMsg"></span>
+          </div>
+          <div class="fromrun">
             <input type="text" id="fromRunName" placeholder="Save this run as a routine — name it">
             <button class="mini-btn" id="fromRunSave">SAVE AS ROUTINE</button>
             <span class="shot-lab" id="fromRunMsg"></span>
+          </div>
+          <div class="fromrun">
+            <input type="text" id="fromTplName" placeholder="…or as a template — name it">
+            <button class="mini-btn" id="fromTplSave">SAVE AS TEMPLATE</button>
+            <span class="shot-lab" id="fromTplMsg"></span>
           </div>
         </div>
         <div class="thread" id="threadFeed"></div>
@@ -683,6 +835,20 @@ select:focus{outline:none;border-color:var(--lime)}
     <div style="margin-top:38px">
       <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">NEW ROUTINE</span><span class="rule"></span></div>
       <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Describe it</span>
+          <input type="text" id="describeInput" placeholder="e.g. every morning organise my Downloads">
+          <span><button class="pill-btn" id="describeBtn">DRAFT IT</button></span></div>
+        <div class="frow2" id="describeDraft" hidden><span class="mono-lab">Draft</span>
+          <span>
+            <span class="shot-lab" id="describeMeta"></span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+              <input type="text" id="draftName" placeholder="Routine name" style="flex:1;min-width:140px">
+              <input type="text" id="draftGoal" placeholder="Goal" style="flex:2;min-width:220px">
+              <input type="text" id="draftSchedule" placeholder="Cron — optional" style="flex:1;min-width:130px">
+              <button class="pill-btn lime" id="draftSave">SAVE DRAFT</button>
+            </div>
+            <span class="shot-lab" id="describeMsg"></span>
+          </span></div>
         <div class="frow2"><span class="mono-lab">Name</span>
           <input type="text" id="routineName" placeholder="e.g. Morning tidy"></div>
         <div class="frow2"><span class="mono-lab">Goal</span>
@@ -746,6 +912,29 @@ select:focus{outline:none;border-color:var(--lime)}
   </section>
 
   <!-- ======================= SETTINGS VIEW ======================= -->
+  <!-- ======================= TEMPLATES VIEW (v3.4) ======================= -->
+  <section id="view-templates" class="view" hidden>
+    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">TEMPLATES</span><span class="rule"></span><span class="sec-note">READY TASKS — LOADED AS EDITABLE GOALS</span></div>
+    <h2 class="view-head">Start from<br>a template<span class="lime-dot">.</span></h2>
+    <div id="templateList"><div class="skl sklrow"></div><div class="skl sklrow"></div></div>
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">YOUR TEMPLATES</span><span class="rule"></span></div>
+      <div id="personalTemplateList"><div class="tl-empty" style="border-top:1px solid var(--line)">None yet — open a run in History and save it as a template.</div></div>
+    </div>
+  </section>
+
+  <!-- ======================= DIAGNOSTICS VIEW (v3.4) ======================= -->
+  <section id="view-diagnostics" class="view" hidden>
+    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">DIAGNOSTICS</span><span class="rule"></span><span class="sec-note">MEASURED LIVE ON THIS MACHINE</span></div>
+    <h2 class="view-head">What this<br>machine says<span class="lime-dot">.</span></h2>
+    <div style="margin-bottom:16px">
+      <button class="pill-btn lime" id="diagRefresh">RE-MEASURE</button>
+      <button class="pill-btn ghosty" id="diagCopy">COPY SUMMARY</button>
+      <span class="shot-lab" id="diagMsg"></span>
+    </div>
+    <div id="diagBody"><div class="skl sklrow"></div><div class="skl sklrow"></div><div class="skl sklrow"></div></div>
+  </section>
+
   <section id="view-settings" class="view" hidden>
     <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">SETTINGS</span><span class="rule"></span></div>
     <h2 class="view-head">Configuration<span class="lime-dot">.</span></h2>
@@ -764,6 +953,15 @@ select:focus{outline:none;border-color:var(--lime)}
         <label class="switch"><input type="checkbox" id="cfgSandbox"><i></i></label></div>
       <div class="frow2"><span class="mono-lab">Voice updates</span>
         <label class="switch"><input type="checkbox" id="cfgVoice"><i></i></label></div>
+      <div class="frow2"><span class="mono-lab">Appearance</span>
+        <span class="seg" id="cfgTheme" role="group" aria-label="Appearance theme">
+          <button type="button" data-theme-val="light">Light</button>
+          <button type="button" data-theme-val="dark">Dark</button>
+        </span>
+        <span class="hint">Applies immediately and is remembered. Light is the default — it reads better in screen recordings.</span></div>
+      <div class="frow2"><span class="mono-lab">Your name</span>
+        <input type="text" id="cfgName" placeholder="e.g. Ada" autocomplete="name" maxlength="80">
+        <span class="hint">From the setup wizard — used only to greet you there. Saved with SAVE SETTINGS.</span></div>
       <div class="frow2"><span class="mono-lab">Driver</span>
         <span class="set-note" id="cfgDriverNote">Auto — override with “driver” in the config file.</span></div>
       <div class="frow2"><span class="mono-lab">Confirmations</span>
@@ -771,9 +969,12 @@ select:focus{outline:none;border-color:var(--lime)}
       <div class="frow2"><span class="mono-lab"></span>
         <span><button class="pill-btn lime" id="cfgSave">SAVE SETTINGS</button>
         <span class="shot-lab" id="cfgMsg" style="margin-left:12px"></span></span></div>
+      <div class="frow2"><span class="mono-lab">Setup wizard</span>
+        <span><button class="pill-btn ghosty" id="cfgRunSetup">RUN SETUP AGAIN</button>
+        <span class="hint">Re-opens the first-run setup: name, appearance, AI provider.</span></span></div>
     </div>
 
-    <div style="margin-top:38px">
+    <div style="margin-top:38px" id="settingsProviders">
       <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">AI PROVIDERS</span><span class="rule"></span><span class="sec-note">OPT-IN — YOUR OWN KEYS</span></div>
       <p class="set-note" style="margin:0 0 14px">When a cloud planner is active, your goal and a text summary of your screen are sent to that provider.</p>
       <div class="form-rows">
@@ -928,7 +1129,64 @@ select:focus{outline:none;border-color:var(--lime)}
         <div class="frow2"><span class="mono-lab">UI animations</span>
           <label class="switch"><input type="checkbox" id="featAnim"><i></i></label>
           <span class="hint">Motion in this window and the desktop overlays. Off holds everything steady.</span></div>
+        <div class="frow2"><span class="mono-lab">Plan review</span>
+          <label class="switch"><input type="checkbox" id="featDryRun"><i></i></label>
+          <span class="hint">Review and untick plan steps before every run (dry-run by default).</span></div>
+        <div class="frow2"><span class="mono-lab">Self-recovery</span>
+          <label class="switch"><input type="checkbox" id="featRecovery"><i></i></label>
+          <span class="hint">One alternative attempt when a step fails, logged in the run.</span></div>
+        <div class="frow2"><span class="mono-lab">Ask about screen</span>
+          <label class="switch"><input type="checkbox" id="featAsk"><i></i></label>
+          <span class="hint">The read-only screen Q&amp;A box on the Run view.</span></div>
+        <div class="frow2"><span class="mono-lab">App permissions</span>
+          <label class="switch"><input type="checkbox" id="featAppPerms"><i></i></label>
+          <span class="hint">The per-app deny list below. Off means the list is not enforced.</span></div>
+        <div class="frow2"><span class="mono-lab">Undo</span>
+          <label class="switch"><input type="checkbox" id="featUndo"><i></i></label>
+          <span class="hint">Undo for a run's file changes, in History.</span></div>
+        <div class="frow2"><span class="mono-lab">Notifications</span>
+          <label class="switch"><input type="checkbox" id="featNotify"><i></i></label>
+          <span class="hint">Desktop notifications. Per-event toggles in Notifications below.</span></div>
+        <div class="frow2"><span class="mono-lab">Time estimates</span>
+          <label class="switch"><input type="checkbox" id="featEstimates"><i></i></label>
+          <span class="hint">History-based time estimates before and during runs.</span></div>
       </div>
+    </div>
+
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">07</span><span class="sec-name">APP PERMISSIONS</span><span class="rule"></span><span class="sec-note">DENIED APPS ARE UNTOUCHABLE</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Deny list</span>
+          <textarea id="cfgDenyApps" rows="3" placeholder="One app name per line — matched against the app's identity in the accessibility tree"></textarea>
+          <span class="hint">The agent refuses any step targeting a denied app, with the reason stated in the log.</span></div>
+        <div class="frow2"><span class="mono-lab">Suggestions</span>
+          <span>
+            <button class="chip" data-deny-suggest="1Password">+ 1Password</button>
+            <button class="chip" data-deny-suggest="KeePassXC">+ KeePassXC</button>
+            <button class="chip" data-deny-suggest="Bitwarden">+ Bitwarden</button>
+            <button class="chip" data-deny-suggest="GNOME Keyring">+ GNOME Keyring</button>
+          </span>
+          <span class="hint">Password managers, offered — not imposed. Saved with SAVE SETTINGS.</span></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">08</span><span class="sec-name">SOUNDS</span><span class="rule"></span><span class="sec-note">SHORT TONES, MADE LOCALLY</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Sound tones</span>
+          <label class="switch"><input type="checkbox" id="sndMaster"><i></i></label>
+          <span class="hint">Master switch for the event tones below.</span></div>
+        <div class="frow2"><span class="mono-lab">Volume</span>
+          <input type="range" id="sndVolume" min="0" max="100" step="5" style="max-width:220px">
+          <span class="hint">Saved with SAVE SETTINGS.</span></div>
+        <div id="sndRows"></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">09</span><span class="sec-name">NOTIFICATIONS</span><span class="rule"></span><span class="sec-note">DESKTOP — ONE PER EVENT</span></div>
+      <div class="form-rows" id="ntfRows"></div>
+      <p class="hint" style="margin-top:10px">Saved with SAVE SETTINGS. The master switch is Features → Notifications above.</p>
     </div>
   </section>
   </main>
@@ -939,6 +1197,55 @@ select:focus{outline:none;border-color:var(--lime)}
   <div class="ld-word">PREPARING</div>
   <div class="ld-num" id="ldNum">00</div>
   <div class="ld-sub">READING THE DESKTOP — BUILDING THE PLAN</div>
+</div>
+
+<!-- ======================= CONNECTION MODAL (v3.3) ======================= -->
+<div class="modal" id="connModal" role="dialog" aria-modal="true">
+  <div class="modal-panel">
+    <div class="m-eyebrow">CONNECTION PROBLEM</div>
+    <p class="m-question" id="connTitle">Couldn&rsquo;t connect</p>
+    <p class="m-step" id="connBody" style="white-space:pre-wrap"></p>
+    <div class="m-actions" style="flex-wrap:wrap">
+      <button class="m-confirm" id="connRetry">Retry</button>
+      <button class="pill-btn ghosty" id="connBuiltin">Use the built-in planner instead</button>
+      <button class="pill-btn ghosty" id="connSettings">Open provider settings</button>
+      <button class="pill-btn ghosty" id="connDismiss">Dismiss</button>
+    </div>
+    <p class="m-note">THE PLANNER BADGE ALWAYS NAMES THE PLANNER THAT DID THE WORK</p>
+  </div>
+</div>
+
+<!-- ======================= PLANNER ERROR PAGE (v3.7) ======================= -->
+<div id="plannerError" hidden role="alertdialog" aria-modal="true" aria-labelledby="perrTitle">
+  <div class="perr-wrap">
+    <div class="sec-head"><span class="sec-no">!!</span><span class="sec-name">PLANNER PROBLEM</span><span class="rule"></span><span class="sec-note">THE RUN DID NOT START</span></div>
+    <h2 class="perr-title" id="perrTitle">Planner problem</h2>
+    <p class="perr-lede" id="perrBody"></p>
+    <div class="perr-panel">
+      <div class="frow2"><span class="mono-lab">Configured planner</span>
+        <span id="perrConfig"></span></div>
+      <div class="frow2"><span class="mono-lab">Problem</span>
+        <span class="perr-class" id="perrClass"></span></div>
+      <div class="frow2" id="perrModelRow" hidden><span class="mono-lab">Use a working model</span>
+        <span><select id="perrModel" class="wiz-input" aria-label="Working model"></select></span>
+        <span><button type="button" class="pill-btn lime" id="perrUseModel">USE THIS MODEL</button></span></div>
+      <div id="perrDownloadBlock" hidden>
+        <div class="frow2"><span class="mono-lab">Download</span>
+          <span><button type="button" class="pill-btn lime" id="perrDownload">DOWNLOAD THIS MODEL</button></span>
+          <span class="hint">Runs on this machine; can be several GB.</span></div>
+        <div class="wiz-prog" id="perrProgWrap" hidden><i id="perrProg"></i></div>
+        <p class="hint" id="perrPullMsg"></p>
+      </div>
+      <div class="wiz-err" id="perrFixMsg" role="alert"></div>
+    </div>
+    <div class="perr-foot">
+      <button type="button" class="wiz-btn" id="perrDismiss">NOT NOW</button>
+      <span class="spacer"></span>
+      <button type="button" class="wiz-btn" id="perrSettings">OPEN PROVIDER SETTINGS</button>
+      <button type="button" class="wiz-btn primary" id="perrCheck">CHECK AGAIN</button>
+    </div>
+    <p class="m-note">DESKDORA NEVER SWITCHES THE PLANNER OR MODEL BEHIND YOUR BACK — WHAT YOU CONFIGURED IS STILL WHAT&rsquo;S CONFIGURED</p>
+  </div>
 </div>
 
 <!-- ======================= CONFIRMATION MODAL ======================= -->
@@ -952,6 +1259,85 @@ select:focus{outline:none;border-color:var(--lime)}
       <button class="m-cancel" id="confirmNo">CANCEL — STOP THE RUN</button>
     </div>
     <p class="m-note">NO ANSWER IN 5 MINUTES = NO</p>
+  </div>
+</div>
+
+<!-- ======================= FIRST-RUN SETUP WIZARD (v3.6) ======================= -->
+<div id="wizard" hidden role="dialog" aria-modal="true" aria-label="First-run setup">
+  <div class="wiz-wrap">
+    <div class="sec-head"><span class="sec-no" id="wizStepNo">01</span><span class="sec-name" id="wizStepName">WELCOME</span><span class="rule"></span><span class="sec-note">FIRST-RUN SETUP</span></div>
+
+    <section class="wiz-step" data-wiz-step="0">
+      <h2 class="wiz-title">Welcome to<br>DeskDora<span class="lime-dot">.</span></h2>
+      <p class="wiz-lede">Four quick things and you&rsquo;re running: your name,
+        how it should look, which AI does the thinking, and how the safety
+        net works. Every step is optional &mdash; skip and the defaults stand.</p>
+      <div class="wiz-panel">
+        <div class="frow2"><span class="mono-lab">Your name</span>
+          <input type="text" id="wizName" placeholder="e.g. Ada" autocomplete="name" maxlength="80"></div>
+        <p class="hint">Only used to greet you, here and on the last page of
+          this setup. Leave it blank if you prefer.</p>
+      </div>
+    </section>
+
+    <section class="wiz-step" data-wiz-step="1" hidden>
+      <h2 class="wiz-title">Pick a<br>look<span class="lime-dot">.</span></h2>
+      <p class="wiz-lede">The whole app re-skins the moment you choose &mdash;
+        this page included, so you see the result before you commit.
+        Light is the default; it reads better in screen recordings.</p>
+      <div class="wiz-panel">
+        <span class="seg" id="wizTheme" role="group" aria-label="Appearance theme">
+          <button type="button" data-wiz-theme="light">Light</button>
+          <button type="button" data-wiz-theme="dark">Dark</button>
+        </span>
+      </div>
+    </section>
+
+    <section class="wiz-step" data-wiz-step="2" hidden>
+      <h2 class="wiz-title">Choose the<br>brain<span class="lime-dot">.</span></h2>
+      <p class="wiz-lede">DeskDora plans with a local model by default &mdash;
+        nothing leaves this machine. Cloud providers are opt-in and use
+        your own API key.</p>
+      <div class="wiz-panel">
+        <div class="frow2"><span class="mono-lab">Provider</span>
+          <span><select id="wizProvider" class="wiz-input" aria-label="AI provider"></select></span></div>
+        <div id="wizAiBody"></div>
+        <div class="wiz-err" id="wizAiError" role="alert"></div>
+      </div>
+    </section>
+
+    <section class="wiz-step" data-wiz-step="3" hidden>
+      <h2 class="wiz-title">How the safety<br>net works<span class="lime-dot">.</span></h2>
+      <div class="wiz-panel">
+        <p><strong>DeskDora asks before it acts.</strong> Before anything
+          risky &mdash; deleting, sending, submitting, installing &mdash; it
+          stops and shows you the exact step. Nothing happens until you say
+          yes, and no answer means no.</p>
+        <p><strong>Money always asks.</strong> Payments and purchases can
+          never be set to run on their own; a person approves every one,
+          every time.</p>
+        <p><strong>Every action is on the record.</strong> Each step is
+          written to an audit log with a screenshot, so you can replay
+          exactly what happened &mdash; and the stop control is always on
+          screen if you want it halted now.</p>
+        <p class="hint">There is no switch that turns the asking off. You can
+          loosen or tighten it per kind of task later, in Settings.</p>
+      </div>
+    </section>
+
+    <section class="wiz-step" data-wiz-step="4" hidden>
+      <h2 class="wiz-title" id="wizGreeting">You&rsquo;re set<span class="lime-dot">.</span></h2>
+      <p class="wiz-lede" id="wizSummary"></p>
+      <p class="voice">&ldquo;Ready when you are.&rdquo;</p>
+    </section>
+
+    <div class="wiz-foot">
+      <button type="button" class="wiz-btn" id="wizSkip">SKIP SETUP</button>
+      <span class="wiz-dots" id="wizDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="spacer"></span>
+      <button type="button" class="wiz-btn" id="wizBack" hidden>BACK</button>
+      <button type="button" class="wiz-btn primary" id="wizNext">CONTINUE</button>
+    </div>
   </div>
 </div>
 
@@ -977,7 +1363,8 @@ const S = {
 };
 const VIEW_NAMES = {run:"Command", queue:"Queue", log:"History",
                     routines:"Routines", memory:"Memory",
-                    benchmark:"Benchmark", settings:"Settings"};
+                    benchmark:"Benchmark", settings:"Settings",
+                    templates:"Templates", diagnostics:"Diagnostics"};
 
 /* animated integer transitions (instrument numerals, KPIs) */
 function tweenNum(el, to, render) {
@@ -1023,7 +1410,7 @@ function activate(name) {
   S.view = name;
   document.querySelectorAll(".rnav").forEach(b =>
     b.classList.toggle("active", b.dataset.view === name));
-  ["run","queue","log","routines","memory","benchmark","settings"].forEach(v => {
+  ["run","queue","log","routines","memory","benchmark","settings","templates","diagnostics"].forEach(v => {
     $("#view-" + v).hidden = v !== name;
   });
   $("#tsName").textContent = name === "run"
@@ -1034,6 +1421,8 @@ function activate(name) {
   if (name === "memory") loadMemory();
   if (name === "benchmark") loadBenchmark();
   if (name === "settings") loadConfig();
+  if (name === "templates") loadTemplates();
+  if (name === "diagnostics") loadDiagnostics();
 }
 document.querySelectorAll(".rnav").forEach(btn =>
   btn.addEventListener("click", () => switchView(btn.dataset.view)));
@@ -1353,9 +1742,41 @@ async function pollStatus() {
       (label === "AWAITING CONFIRMATION" ? "WAITING" : label);
     document.documentElement.classList.toggle(
       "no-motion", st.config.feature_animations === false);
+    applyTheme(st.config.theme);
     $("#railKill").className = "rail-kill" + (st.kill_tripped ? " tripped" : "");
     $("#railKill").innerHTML = st.kill_tripped ? "KILL<br>TRIPPED" : "KILL<br>READY";
     $("#pullTab").classList.toggle("tripped", !!st.kill_tripped);
+    // Connection-failure pop-up (v3.3): shown once per failure;
+    // the companion mirrors the same state.
+    const ce = st.state.connection_error;
+    const ceKey = ce ? ce.provider + "|" + ce.cause + "|" + (ce.goal || "") : "";
+    if (ce && S.connShown !== ceKey) {
+      S.connShown = ceKey; S.connPayload = ce;
+      $("#connTitle").textContent =
+        "Couldn’t connect to " + (ce.provider_display || ce.provider);
+      $("#connBody").textContent = (ce.detail || "") + "\n" + (ce.suggestion || "");
+      $("#connModal").classList.add("open");
+    }
+    if (!ce) { $("#connModal").classList.remove("open"); S.connShown = ""; }
+    // Planner error page (v3.7): a definitive setup problem —
+    // full page, raised while state carries it.  Dismissal is
+    // local and per-problem: a different problem, or a fresh
+    // run attempt, raises it again; a pass clears it server-side.
+    const pe = st.state.planner_error;
+    if (pe) {
+      if (perrKey(pe) !== PERR.dismissedKey) renderPlannerError(pe);
+    } else {
+      PERR.dismissedKey = ""; PERR.payload = null;
+      hidePlannerError();
+    }
+    // Dry-run plan card (v3.3)
+    const pp = st.state.pending_plan;
+    if (pp && S.planShown !== pp.goal + "|" + pp.count) {
+      S.planShown = pp.goal + "|" + pp.count;
+      renderPlanCard(pp);
+    }
+    if (!pp) { $("#planCard").hidden = true; S.planShown = ""; }
+
     const share = st.screen_share || { enabled: false, viewers: 0 };
     $("#shareChip").hidden = !(share.enabled && share.viewers > 0);
     const shareSw = $("#shareToggle");
@@ -1438,10 +1859,14 @@ function playLoader() {
 async function startGoal(goal, planner) {
   const body = { goal };
   if (planner) body.planner = planner;
+  const chk = $("#dryRunChk");
+  if (chk) body.dry_run = chk.checked;
   const res = await fetch("/api/run", { method: "POST",
     headers: {"Content-Type": "application/json",
               "X-DeskDora-Client": "ui"}, body: JSON.stringify(body) });
   if (!res.ok) { alert("Could not start: " + (await res.text())); return; }
+  const data = await res.json().catch(() => ({}));
+  if (data && data.ok === false) { pollStatus(); return; }  // pop-up explains
   S.backfilledFor = null;
   resetRunUI(goal);
   playLoader();
@@ -1573,6 +1998,10 @@ async function openReplay(id) {
   replayRunId = id;
   const data = await (await fetch("/api/runs/" + id)).json();
   replayShots = data.screenshots || []; replayIdx = 0;
+  $("#runReportLink").href = "/api/runs/" + id + "/report";
+  $("#undoMsg").textContent = "";
+  $("#runUndoBtn").disabled =
+    !(data.events || []).some(e => e.kind === "file_op");
   $("#replayWrap").hidden = false;
   $("#replayTitle").textContent = id.toUpperCase();
   $("#threadMsg").textContent = "";
@@ -1621,12 +2050,453 @@ $("#shotNext").addEventListener("click", () => { replayIdx++; showShot(); });
 $("#fromRunSave").addEventListener("click", async () => {
   const name = $("#fromRunName").value.trim();
   if (!name || !replayRunId) return;
-  const res = await fetch("/api/routines/from-run", { method: "POST",
+  const res = await fetch("/api/routines/from-run-parameterized", { method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({ name, run_id: replayRunId }) });
   $("#fromRunMsg").textContent = res.ok ? "SAVED" :
     "FAILED — " + (await res.text()).slice(0, 60);
   if (res.ok) $("#fromRunName").value = "";
+});
+
+/* ================= v3.3: plan review, connection pop-up, ask,
+   undo, sounds, plain-words routines ================= */
+function renderPlanCard(pp) {
+  $("#planCard").hidden = false;
+  $("#planMeta").textContent =
+    `${pp.count} steps · planned by ${pp.planner} · untick any step to skip it`;
+  $("#planSteps").innerHTML = pp.steps.map((s, i) => `
+    <label style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer">
+      <input type="checkbox" class="plan-step" data-idx="${i}" checked style="accent-color:var(--lime);margin-top:3px">
+      <span style="font-size:14px">${esc(s)}</span>
+    </label>`).join("");
+  switchView("run");
+}
+async function decidePlan(approved) {
+  const skip = [...document.querySelectorAll(".plan-step")]
+    .filter(c => !c.checked).map(c => Number(c.dataset.idx));
+  await fetch("/api/runs/approve-plan", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ approved, skip }) });
+  $("#planCard").hidden = true;
+  pollStatus();
+}
+$("#planApprove").addEventListener("click", () => decidePlan(true));
+$("#planDiscard").addEventListener("click", () => decidePlan(false));
+
+$("#connDismiss").addEventListener("click", () =>
+  $("#connModal").classList.remove("open"));
+$("#connRetry").addEventListener("click", () => {
+  const ce = S.connPayload; if (!ce) return;
+  $("#connModal").classList.remove("open");
+  startGoal(ce.goal, ce.planner);
+});
+$("#connBuiltin").addEventListener("click", () => {
+  const ce = S.connPayload; if (!ce) return;
+  $("#connModal").classList.remove("open");
+  startGoal(ce.goal, "builtin");
+});
+$("#connSettings").addEventListener("click", () => {
+  $("#connModal").classList.remove("open");
+  switchView("settings");
+});
+
+/* ================= planner error page (v3.7) =================
+   Raised by pre-run validation (server: validation.py) when the
+   configured planner has a DEFINITIVE setup problem.  The run
+   never started; this page is where it gets fixed — download
+   the missing model, pick a working one, or open provider
+   settings — and CHECK AGAIN re-runs the same validation.
+   Nothing here changes the configured planner on its own:
+   every fix is an explicit user action, and switching to a
+   different provider is never offered (no silent fallback). */
+const PERR = { payload: null, dismissedKey: "", pulling: false };
+const PERR_CLASSES = {
+  provider_unsupported: "Provider not supported",
+  model_unsupported: "Model not supported by this provider",
+  model_not_installed: "Model not installed",
+  key_missing: "API key missing",
+  key_rejected: "API key rejected",
+};
+function perrKey(pe) {
+  return (pe.provider || "") + "|" + (pe.class || "") + "|" +
+    (pe.model || "") + "|" + (pe.goal || "");
+}
+function perrFixMsg(text) {
+  const el = $("#perrFixMsg");
+  el.textContent = text || "";
+  el.classList.toggle("show", !!text);
+}
+function hidePlannerError() { $("#plannerError").hidden = true; }
+function renderPlannerError(pe) {
+  PERR.payload = pe;
+  perrFixMsg("");
+  $("#perrTitle").textContent = pe.headline || "Planner problem";
+  $("#perrBody").textContent = ((pe.detail || "") + "\n" +
+    (pe.suggestion || "")).trim();
+  $("#perrConfig").textContent = pe.provider_display || pe.provider || "";
+  $("#perrClass").textContent =
+    PERR_CLASSES[pe.class] || pe.class || "";
+  const models = Array.isArray(pe.models) ? pe.models : [];
+  $("#perrModelRow").hidden = !models.length;
+  if (models.length) {
+    $("#perrModel").innerHTML = models.map(m =>
+      `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+  }
+  $("#perrDownloadBlock").hidden = !pe.can_download;
+  $("#perrProgWrap").hidden = true;
+  $("#perrPullMsg").textContent = "";
+  $("#plannerError").hidden = false;
+  $("#plannerError").scrollTop = 0;
+}
+async function perrCheckAgain() {
+  const pe = PERR.payload; if (!pe || PERR.pulling) return;
+  perrFixMsg("");
+  let data;
+  try {
+    const res = await fetch("/api/planner/validate", { method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ planner: pe.planner || pe.provider }) });
+    data = await res.json();
+  } catch (e) {
+    perrFixMsg("Couldn't reach DeskDora to re-check — try again.");
+    return;
+  }
+  if (data.ok) {
+    PERR.payload = null; PERR.dismissedKey = "";
+    hidePlannerError(); pollStatus();
+    return;
+  }
+  if (data.planner_error) renderPlannerError(data.planner_error);
+  pollStatus();
+}
+$("#perrCheck").addEventListener("click", perrCheckAgain);
+$("#perrDismiss").addEventListener("click", () => {
+  if (PERR.payload) PERR.dismissedKey = perrKey(PERR.payload);
+  hidePlannerError();
+});
+$("#perrSettings").addEventListener("click", () => {
+  if (PERR.payload) PERR.dismissedKey = perrKey(PERR.payload);
+  hidePlannerError();
+  switchView("settings");
+  setTimeout(() => {
+    const el = $("#settingsProviders");
+    if (el) el.scrollIntoView({ block: "start" });
+  }, 400);
+});
+$("#perrUseModel").addEventListener("click", async () => {
+  const pe = PERR.payload; if (!pe) return;
+  const model = $("#perrModel").value;
+  if (!model) return;
+  perrFixMsg("");
+  try {
+    const url = pe.provider.startsWith("custom-")
+      ? "/api/custom-providers/" + pe.provider
+      : "/api/providers/" + pe.provider;
+    const res = await fetch(url, { method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ model }) });
+    if (!res.ok)
+      throw new Error("the save failed (HTTP " + res.status + ")");
+  } catch (e) {
+    perrFixMsg("Couldn't save that model choice — " + e.message +
+      " Fix it in provider settings instead.");
+    return;
+  }
+  perrCheckAgain();
+});
+/* The download reuses the wizard's pull endpoint: NDJSON progress
+   from Ollama, streamed into this page's own progress bar.  On
+   success the page re-validates itself. */
+async function perrPullModel() {
+  const pe = PERR.payload; if (!pe || PERR.pulling) return;
+  const btn = $("#perrDownload"), msg = $("#perrPullMsg");
+  perrFixMsg("");
+  PERR.pulling = true;
+  btn.disabled = true;
+  $("#perrProgWrap").hidden = false;
+  $("#perrProg").style.width = "0%";
+  msg.textContent = "Contacting Ollama…";
+  try {
+    const res = await fetch("/api/providers/ollama/pull", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ model: pe.model }) });
+    if (!res.ok || !res.body)
+      throw new Error("The download failed to start (HTTP "
+        + res.status + ").");
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "", failure = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let ev;
+        try { ev = JSON.parse(line); } catch (e) { continue; }
+        if (ev.error) { failure = ev.error; continue; }
+        if (ev.total)
+          $("#perrProg").style.width = Math.min(100,
+            Math.round((ev.completed || 0) / ev.total * 100)) + "%";
+        if (ev.status === "success")
+          $("#perrProg").style.width = "100%";
+        if (ev.status)
+          msg.textContent = ev.status + (ev.total
+            ? " — " + wizBytes(ev.completed || 0)
+              + " of " + wizBytes(ev.total) : "");
+      }
+    }
+    if (failure) {
+      perrFixMsg(failure + " Fix the problem and retry, or pick "
+        + "a model that is already installed.");
+      msg.textContent = "";
+    } else {
+      msg.textContent = "Downloaded — " + pe.model + " is ready.";
+      perrCheckAgain();
+    }
+  } catch (e) {
+    perrFixMsg(String(e.message || e) + " Retry, or pick a model "
+      + "that is already installed.");
+  } finally {
+    PERR.pulling = false;
+    btn.disabled = false;
+  }
+}
+$("#perrDownload").addEventListener("click", perrPullModel);
+
+$("#askBtn").addEventListener("click", async () => {
+  const q = $("#askInput").value.trim();
+  if (!q) return;
+  const box = $("#askAnswer");
+  box.innerHTML = "<div class='tl-empty'>Reading the screen…</div>";
+  const res = await fetch("/api/ask", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ question: q }) });
+  if (!res.ok) {
+    box.innerHTML = `<div class='tl-empty'>${esc((await res.text()).slice(0, 120))}</div>`;
+    return;
+  }
+  const data = await res.json();
+  box.innerHTML = `<div class="panel" style="padding:16px 18px">
+    <div class="mono-lab" style="margin-bottom:8px">ANSWER · ${esc(data.provider || "")}</div>
+    <div style="white-space:pre-wrap;font-size:15px">${esc(data.answer || "")}</div></div>`;
+});
+$("#askInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("#askBtn").click();
+});
+
+$("#runUndoBtn").addEventListener("click", async () => {
+  if (!replayRunId) return;
+  const res = await fetch(`/api/runs/${replayRunId}/undo`, { method: "POST" });
+  const msg = $("#undoMsg");
+  if (!res.ok) { msg.textContent = "UNDO REFUSED — " + (await res.text()).slice(0, 60); return; }
+  const r = await res.json();
+  msg.textContent = `UNDONE ${r.undone.length}/${r.total}` +
+    (r.conflicts.length ? ` · ${r.conflicts.length} CONFLICTS` : "") +
+    (r.missing.length ? ` · ${r.missing.length} MISSING` : "");
+});
+
+/* sounds settings */
+const SOUND_EVENTS_UI = [
+  ["app_opened", "App opened"], ["run_completed", "Run completed"],
+  ["run_failed", "Run failed"], ["confirmation_waiting", "Confirmation waiting"],
+  ["companion_connected", "Companion connected"],
+  ["command_received", "Command from phone"],
+  ["command_sent", "Command sent from desktop"],
+  ["queue_finished", "Queue finished"]];
+function buildSoundRows(snd) {
+  $("#sndMaster").checked = snd.enabled !== false;
+  $("#sndVolume").value = snd.volume ?? 70;
+  const events = snd.events || {};
+  $("#sndRows").innerHTML = SOUND_EVENTS_UI.map(([ev, label]) => `
+    <div class="frow2"><span class="mono-lab">${label}</span>
+      <span><label class="switch"><input type="checkbox" class="snd-ev" data-ev="${ev}" ${events[ev] ? "checked" : ""}><i></i></label>
+      <button class="mini-btn snd-test" data-ev="${ev}" style="margin-left:10px">PLAY</button></span>
+      <span class="hint"></span></div>`).join("");
+}
+function collectSounds() {
+  const events = {};
+  document.querySelectorAll(".snd-ev").forEach(c => { events[c.dataset.ev] = c.checked; });
+  return { enabled: $("#sndMaster").checked,
+           volume: Number($("#sndVolume").value || 70), events };
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest(".snd-test");
+  if (t) fetch("/api/sound", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ event: t.dataset.ev }) });
+  const chip = e.target.closest("[data-deny-suggest]");
+  if (chip) {
+    const ta = $("#cfgDenyApps");
+    const lines = ta.value.split("\n").map(s => s.trim()).filter(Boolean);
+    if (!lines.includes(chip.dataset.denySuggest)) {
+      lines.push(chip.dataset.denySuggest);
+      ta.value = lines.join("\n");
+    }
+  }
+});
+
+/* routines in plain words */
+let draftTrigger = null;
+$("#describeBtn").addEventListener("click", async () => {
+  const text = $("#describeInput").value.trim();
+  if (!text) return;
+  const msg = $("#describeMsg");
+  msg.textContent = "DRAFTING…";
+  const res = await fetch("/api/routines/describe", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ text }) });
+  if (!res.ok) {
+    msg.textContent = "COULDN'T — " + (await res.text()).slice(0, 140);
+    $("#describeDraft").hidden = true;
+    return;
+  }
+  const data = await res.json();
+  draftTrigger = data.draft.trigger || null;
+  $("#draftGoal").value = data.draft.goal || "";
+  $("#draftSchedule").value = data.draft.schedule || "";
+  $("#describeMeta").textContent = "DRAFT VIA " + (data.via || "").toUpperCase() +
+    (draftTrigger ? " · TRIGGER: FILES IN " + (draftTrigger.folder || draftTrigger.path || "") : "");
+  $("#describeDraft").hidden = false;
+  msg.textContent = "";
+});
+$("#draftSave").addEventListener("click", async () => {
+  const name = $("#draftName").value.trim();
+  const goal = $("#draftGoal").value.trim();
+  if (!name || !goal) { $("#describeMsg").textContent = "NAME AND GOAL NEEDED"; return; }
+  const body = { name, goal, planner_mode: "",
+    schedule: $("#draftSchedule").value.trim() || null };
+  if (draftTrigger) {
+    const path = draftTrigger.folder || draftTrigger.path;
+    if (path) body.trigger = { type: "folder_change", path };
+  }
+  const res = await fetch("/api/routines", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body) });
+  $("#describeMsg").textContent = res.ok ? "SAVED" :
+    "FAILED — " + (await res.text()).slice(0, 80);
+  if (res.ok) { $("#describeDraft").hidden = true; loadRoutines(); }
+});
+
+/* ================= v3.4: templates, diagnostics, estimates,
+   notifications settings ================= */
+const NOTIFY_EVENTS_UI = [
+  ["run_completed", "Run completed"], ["run_failed", "Run failed"],
+  ["confirmation_waiting", "Confirmation waiting"],
+  ["queue_finished", "Queue finished"],
+  ["connection_failed", "Connection failed"]];
+function buildNotifyRows(ntf) {
+  const events = (ntf && ntf.events) || {};
+  $("#ntfRows").innerHTML = NOTIFY_EVENTS_UI.map(([ev, label]) => `
+    <div class="frow2"><span class="mono-lab">${label}</span>
+      <label class="switch"><input type="checkbox" class="ntf-ev" data-ev="${ev}" ${events[ev] !== false ? "checked" : ""}><i></i></label>
+      <span class="hint"></span></div>`).join("");
+}
+function collectNotifyEvents() {
+  const events = {};
+  document.querySelectorAll(".ntf-ev").forEach(c => { events[c.dataset.ev] = c.checked; });
+  return events;
+}
+
+async function loadTemplates() {
+  const data = await (await fetch("/api/templates")).json();
+  const card = (t, personal) => `
+    <div class="rrow">
+      <span class="rr-idx">${personal ? "YOURS" : "READY"}</span>
+      <div>
+        <div class="rr-name">${esc(t.name)}</div>
+        <div class="rr-goal">${esc(t.goal)}</div>
+        <div class="rr-meta">${esc(t.note || "")}</div>
+      </div>
+      <div class="rr-actions">
+        <button class="pill-btn lime" onclick="useTemplate('${esc(t.id)}')">USE</button>
+        ${personal ? `<button class="pill-btn ghosty" onclick="deleteTemplate('${esc(t.id)}')">DELETE</button>` : ""}
+      </div>
+    </div>`;
+  S.templatesCache = [...(data.builtin || []), ...(data.personal || [])];
+  $("#templateList").innerHTML = (data.builtin || []).map(t => card(t, false)).join("")
+    || "<div class='tl-empty'>No built-in templates.</div>";
+  $("#personalTemplateList").innerHTML = (data.personal || []).length
+    ? (data.personal || []).map(t => card(t, true)).join("")
+    : "<div class='tl-empty' style='border-top:1px solid var(--line)'>None yet — open a run in History and save it as a template.</div>";
+}
+function useTemplate(id) {
+  const t = (S.templatesCache || []).find(x => x.id === id);
+  if (!t) return;
+  switchView("run");
+  $("#goalInput").value = t.goal;
+  $("#goalInput").focus();
+  updateEstimate();
+}
+async function deleteTemplate(id) {
+  await fetch("/api/templates/" + encodeURIComponent(id), { method: "DELETE" });
+  loadTemplates();
+}
+$("#fromTplSave").addEventListener("click", async () => {
+  const name = $("#fromTplName").value.trim();
+  if (!name || !replayRunId) return;
+  const res = await fetch("/api/templates/from-run", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ name, run_id: replayRunId }) });
+  $("#fromTplMsg").textContent = res.ok ? "SAVED" :
+    "FAILED — " + (await res.text()).slice(0, 60);
+  if (res.ok) $("#fromTplName").value = "";
+});
+
+async function loadDiagnostics() {
+  const body = $("#diagBody");
+  body.innerHTML = "<div class='skl sklrow'></div><div class='skl sklrow'></div>";
+  $("#diagMsg").textContent = "MEASURING…";
+  const d = await (await fetch("/api/diagnostics")).json();
+  S.diagSummary = d.summary || "";
+  const row = (k, v) => `<div class="irow"><span class="ilab">${esc(k)}</span><span class="ival">${esc(v)}</span></div>`;
+  const healthPill = h => h === "rich" ? "RICH" : h === "sparse" ? "SPARSE" : "EMPTY";
+  body.innerHTML = `
+    <div class="panel instrument" style="margin-bottom:18px">
+      ${row("Session", d.session.type + (d.session.declared ? " (" + d.session.declared + ")" : "") + " · " + (d.session.desktop || "—"))}
+      ${row("Compositor", (d.compositor.name || "none found") + " — " + (d.compositor.present ? "present" : "absent"))}
+      ${row("Portals", (d.portals.responding ? "service responding" : "service not responding") + " · screenshot " + (d.portals.interfaces.screenshot ? "yes" : "no") + " · remotedesktop " + (d.portals.interfaces.remotedesktop ? "yes" : "no"))}
+      ${row("Edge light", "setting " + d.overlay.edge_light_setting + " · capable " + (d.overlay.capable ? "yes" : "no"))}
+    </div>
+    <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">ACCESSIBILITY TREE</span><span class="rule"></span><span class="sec-note">${d.atspi.reachable ? d.atspi.total_elements + " ELEMENTS · " + d.atspi.windows.length + " WINDOWS" : "NOT REACHABLE"}</span></div>
+    <div class="panel instrument" style="margin-bottom:18px">
+      ${(d.atspi.apps || []).map(a => row(a.app, a.elements + " elements · " + healthPill(a.health))).join("") || row("Apps", "none visible")}
+    </div>
+    <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">PROVIDERS</span><span class="rule"></span></div>
+    <div class="panel instrument">
+      ${(d.providers || []).map(p => row(p.display, (p.ok ? "OK" : "FAIL") + " — " + p.detail)).join("")}
+    </div>`;
+  $("#diagMsg").textContent = "MEASURED JUST NOW";
+}
+$("#diagRefresh").addEventListener("click", loadDiagnostics);
+$("#diagCopy").addEventListener("click", async () => {
+  if (!S.diagSummary) await loadDiagnostics();
+  try {
+    await navigator.clipboard.writeText(S.diagSummary);
+    $("#diagMsg").textContent = "SUMMARY COPIED";
+  } catch (e) {
+    $("#diagMsg").textContent = "COPY FAILED — " + e.message;
+  }
+});
+
+/* time estimates on the Run view */
+let estTimer = null;
+async function updateEstimate() {
+  const goal = $("#goalInput").value.trim();
+  const line = $("#estLine");
+  if (!goal) { line.textContent = ""; return; }
+  try {
+    const data = await (await fetch(
+      "/api/estimate?goal=" + encodeURIComponent(goal))).json();
+    line.textContent = data.text || (data.estimate ? "" : "no estimate yet");
+  } catch (e) { line.textContent = ""; }
+}
+$("#goalInput").addEventListener("input", () => {
+  clearTimeout(estTimer);
+  estTimer = setTimeout(updateEstimate, 450);
 });
 
 /* ================= task queue ================= */
@@ -1715,7 +2585,8 @@ $("#queueItBtn").addEventListener("click", async () => {
   if (!goal) return;
   const res = await fetch("/api/queue", { method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ goal, planner: $("#plannerSelect").value || null }) });
+    body: JSON.stringify({ goal, planner: $("#plannerSelect").value || null,
+      dry_run: $("#dryRunChk") ? $("#dryRunChk").checked : null }) });
   if (res.ok) {
     $("#goalInput").value = "";
     queueJSON = "";
@@ -1736,8 +2607,11 @@ async function loadRoutines() {
       <span class="rr-idx">R—${pad2(i + 1)}</span>
       <div>
         <div class="rr-name">${esc(r.name)}</div>
-        <div class="rr-goal">${esc(r.goal)}</div>
+        <div class="rr-goal">${esc(r.goal_template || r.goal)}</div>
         <div class="rr-meta">${r.schedule ? "CRON " + esc(r.schedule) + " · " : ""}${r.trigger ? "WATCHES " + esc(r.trigger.path) + " · " : ""}RAN ${r.run_count || 0}&times;</div>
+        ${(r.params || []).map(p => `
+          <div style="margin-top:6px"><span class="mono-lab">${esc(p.name)}</span>
+          <input type="text" class="rparam" data-routine="${esc(r.name)}" data-param="${esc(p.name)}" value="${esc(p.default)}" style="width:100%;margin-top:4px"></div>`).join("")}
       </div>
       <div class="rr-actions">
         <button class="pill-btn lime" onclick="runRoutine('${esc(r.name)}')">RUN NOW</button>
@@ -1767,7 +2641,12 @@ async function loadSchedulerEvents() {
   } catch (e) { /* scheduler not started in this process */ }
 }
 async function runRoutine(name) {
-  const res = await fetch(`/api/routines/${encodeURIComponent(name)}/run`, { method: "POST" });
+  const params = {};
+  document.querySelectorAll(`.rparam[data-routine="${CSS.escape(name)}"]`)
+    .forEach(inp => { params[inp.dataset.param] = inp.value; });
+  const res = await fetch(`/api/routines/${encodeURIComponent(name)}/run`, { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ params }) });
   if (!res.ok) { alert("Could not start routine: " + (await res.text())); return; }
   const r = S.routinesCache.find(x => x.name === name);
   S.backfilledFor = null;
@@ -1905,6 +2784,20 @@ async function loadBenchmark() {
   }));
 }
 
+/* ================= appearance (v3.5) ================= */
+/* The server config is the source of truth; this applies it to
+   the document, refreshes the localStorage paint hint (read by
+   the head script before first paint), and syncs the Settings
+   segmented control.  Anything that is not exactly "dark" is
+   light — the product default. */
+function applyTheme(theme) {
+  const t = theme === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("deskdora-theme", t); } catch (e) {}
+  document.querySelectorAll("#cfgTheme button").forEach(b =>
+    b.classList.toggle("on", b.dataset.themeVal === t));
+}
+
 /* ================= settings ================= */
 const AUT_CATS = ["files", "apps", "web", "messages", "money"];
 async function loadConfig() {
@@ -1914,11 +2807,13 @@ async function loadConfig() {
   $("#cfgAllow").value = (cfg.allow_apps || []).join("\n");
   $("#cfgSandbox").checked = !!cfg.sandbox_mode;
   $("#cfgVoice").checked = !!cfg.voice_updates;
+  $("#cfgName").value = cfg.user_name || "";
   const aut = cfg.autonomy || {};
   AUT_CATS.forEach(c => { $("#cfgAut-" + c).value = aut[c] || "confirm"; });
   $("#cfgWatch").value = (cfg.watch_folders || []).join("\n");
   $("#cfgPin").value = cfg.companion_pin || "";
   $("#cfgEdge").value = cfg.edge_light || "single";
+  applyTheme(cfg.theme);
   // Features panel (same keys as their home sections)
   $("#featOverlay").checked = cfg.feature_overlay !== false;
   $("#featEdge").value = cfg.edge_light || "single";
@@ -1929,6 +2824,18 @@ async function loadConfig() {
   $("#featMcp").checked = cfg.feature_mcp !== false;
   $("#featApi").checked = cfg.feature_api !== false;
   $("#featAnim").checked = cfg.feature_animations !== false;
+  // v3.3 settings
+  $("#featDryRun").checked = !!cfg.dry_run_default;
+  $("#featRecovery").checked = cfg.self_recovery !== false;
+  $("#featAsk").checked = cfg.feature_ask_screen !== false;
+  $("#featAppPerms").checked = cfg.feature_app_permissions !== false;
+  $("#featUndo").checked = cfg.feature_undo !== false;
+  $("#cfgDenyApps").value = (cfg.app_deny_list || []).join("\n");
+  $("#featNotify").checked = cfg.feature_notifications !== false;
+  $("#featEstimates").checked = cfg.feature_estimates !== false;
+  buildNotifyRows(cfg.notifications || {});
+  buildSoundRows(cfg.sounds || {});
+  $("#askSection").hidden = cfg.feature_ask_screen === false;
   loadProviders();
   loadAccess();
 }
@@ -1939,8 +2846,12 @@ async function saveConfig(msgEl) {
     allow_apps: $("#cfgAllow").value.split("\n").map(s => s.trim()).filter(Boolean),
     sandbox_mode: $("#cfgSandbox").checked,
     voice_updates: $("#cfgVoice").checked,
+    user_name: $("#cfgName").value.trim(),
     autonomy,
     watch_folders: $("#cfgWatch").value.split("\n").map(s => s.trim()).filter(Boolean),
+    app_deny_list: $("#cfgDenyApps").value.split("\n").map(s => s.trim()).filter(Boolean),
+    notifications: { events: collectNotifyEvents() },
+    sounds: collectSounds(),
     companion_pin: $("#cfgPin").value.trim() };
   const res = await fetch("/api/config", { method: "POST",
     headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
@@ -2163,6 +3074,14 @@ $("#cfgEdge").addEventListener("change", async (e) => {
   $("#featEdge").value = e.target.value;
   await postConfig({ edge_light: e.target.value });
 });
+/* Appearance: applies the moment it is tapped (the document
+   restyles with no reload), then persists through the config. */
+document.querySelectorAll("#cfgTheme button").forEach(b =>
+  b.addEventListener("click", async () => {
+    applyTheme(b.dataset.themeVal);
+    await postConfig({ theme: b.dataset.themeVal });
+    pollStatus();
+  }));
 /* Features panel: every switch writes its key immediately; twins
    (the same setting in its home section) are kept in step. */
 function featWire(id, key, twinId, twinProp) {
@@ -2183,6 +3102,13 @@ featWire("#featProposals", "proposals_enabled");
 featWire("#featMcp", "feature_mcp");
 featWire("#featApi", "feature_api");
 featWire("#featAnim", "feature_animations");
+featWire("#featDryRun", "dry_run_default");
+featWire("#featRecovery", "self_recovery");
+featWire("#featAsk", "feature_ask_screen");
+featWire("#featAppPerms", "feature_app_permissions");
+featWire("#featUndo", "feature_undo");
+featWire("#featNotify", "feature_notifications");
+featWire("#featEstimates", "feature_estimates");
 $("#shareToggle").addEventListener("change", async (e) => {
   await fetch("/api/config", { method: "POST",
     headers: {"Content-Type": "application/json"},
@@ -2243,6 +3169,312 @@ async function proposalAct(id, verb) {
   pollStatus();
 }
 setInterval(loadProposals, 5000);
+
+/* ================= first-run setup wizard (v3.6) =================
+   Required while the config has no completed-setup marker; the
+   server config is the source of truth (setup_complete rides
+   /api/config and /api/status).  Finishing or skipping writes
+   setup_complete once, and the wizard never auto-appears again;
+   Settings → RUN SETUP AGAIN re-opens it on demand.  Choices
+   persist as they are made (theme applies and saves the moment
+   it is tapped, like Settings), so a skip keeps whatever was
+   already chosen and defaults fill the rest. */
+const WIZ = { step: 0, providerDirty: false, pulling: false,
+              plannerChosen: "", cfgAtOpen: null };
+const WIZ_NAMES = ["WELCOME", "APPEARANCE", "AI PLANNER", "SAFETY",
+                   "ALL SET"];
+let WIZPROV = null;
+
+async function openWizard() {
+  WIZ.step = 0; WIZ.providerDirty = false; WIZ.plannerChosen = "";
+  try {
+    WIZ.cfgAtOpen = await (await fetch("/api/config")).json();
+    $("#wizName").value = WIZ.cfgAtOpen.user_name || "";
+    wizSyncThemeSeg(WIZ.cfgAtOpen.theme);
+  } catch (e) { WIZ.cfgAtOpen = null; }
+  try { WIZPROV = await (await fetch("/api/providers")).json(); }
+  catch (e) { WIZPROV = null; }
+  fillWizardProviders();
+  wizShow(0);
+  $("#wizard").hidden = false;
+}
+
+function closeWizard() { $("#wizard").hidden = true; }
+
+function wizShow(n) {
+  WIZ.step = n;
+  document.querySelectorAll(".wiz-step").forEach(s =>
+    s.hidden = Number(s.dataset.wizStep) !== n);
+  $("#wizStepNo").textContent = pad2(n + 1);
+  $("#wizStepName").textContent = WIZ_NAMES[n];
+  document.querySelectorAll("#wizDots i").forEach((d, i) =>
+    d.classList.toggle("on", i <= n));
+  $("#wizBack").hidden = n === 0 || n === 4;
+  $("#wizSkip").hidden = n === 4;
+  $("#wizNext").textContent = n === 3 ? "FINISH"
+    : (n === 4 ? "START USING DESKDORA" : "CONTINUE");
+  if (n === 4) wizFinishSummary();
+  $("#wizard").scrollTop = 0;
+}
+
+function wizFinishSummary() {
+  const name = $("#wizName").value.trim();
+  $("#wizGreeting").innerHTML = name
+    ? "You&rsquo;re set, " + esc(name) + "<span class=\"lime-dot\">.</span>"
+    : "You&rsquo;re set<span class=\"lime-dot\">.</span>";
+  const theme = document.documentElement.dataset.theme === "dark"
+    ? "Dark" : "Light";
+  const pid = WIZ.plannerChosen
+    || (WIZ.cfgAtOpen || {}).planner || "auto";
+  let planner = "Auto (Ollama if available, else built-in)";
+  if (pid === "builtin") planner = "Built-in planner";
+  else if (WIZPROV) {
+    const spec = WIZPROV.registry.find(p => p.id === pid);
+    if (spec) planner = spec.label.replace(/ \(local\)$/, "")
+      + " · " + wizModelValue();
+  }
+  $("#wizSummary").textContent = "Appearance: " + theme
+    + ". Planner: " + planner
+    + ". Change any of it any time in Settings.";
+}
+
+/* Persist what the wizard has collected.  The provider's own
+   settings (model / API key) go through the providers endpoint —
+   the same path Settings uses, with the same key masking — and
+   choosing a provider in the wizard makes it the planner. */
+async function wizFlush(done) {
+  const sel = $("#wizProvider");
+  const pid = sel ? sel.value : "";
+  if (WIZ.providerDirty && pid) {
+    const body = { model: wizModelValue() };
+    const keyEl = $("#wizKey");
+    if (keyEl && keyEl.value) body.api_key = keyEl.value;
+    try {
+      await fetch("/api/providers/" + pid, { method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body) });
+      WIZ.plannerChosen = pid;
+    } catch (e) { /* the provider can be fixed later in Settings;
+                    a failed save must not strand the setup */ }
+    WIZ.providerDirty = false;
+  }
+  const patch = { user_name: $("#wizName").value.trim() };
+  if (WIZ.plannerChosen) patch.planner = WIZ.plannerChosen;
+  if (done) patch.setup_complete = true;
+  await postConfig(patch);
+}
+
+async function wizNext() {
+  if (WIZ.pulling) return;
+  const n = WIZ.step;
+  if (n === 4) { closeWizard(); pollStatus(); return; }
+  if (n === 0 || n === 2) await wizFlush(false);
+  if (n === 3) await wizFlush(true);
+  wizShow(n + 1);
+}
+
+async function wizSkip() {
+  if (WIZ.pulling) return;
+  await wizFlush(true);
+  closeWizard();
+  pollStatus();
+}
+
+$("#wizNext").addEventListener("click", wizNext);
+$("#wizSkip").addEventListener("click", wizSkip);
+$("#wizBack").addEventListener("click", () => {
+  if (WIZ.step > 0) wizShow(WIZ.step - 1);
+});
+$("#cfgRunSetup").addEventListener("click", openWizard);
+
+/* --- step 2: theme — re-skins the whole app (this wizard
+   included) the moment it is tapped, and persists at once,
+   exactly like the Settings control. --- */
+function wizSyncThemeSeg(theme) {
+  const t = theme === "dark" ? "dark" : "light";
+  document.querySelectorAll("#wizTheme button").forEach(b =>
+    b.classList.toggle("on", b.dataset.wizTheme === t));
+}
+document.querySelectorAll("#wizTheme button").forEach(b =>
+  b.addEventListener("click", async () => {
+    applyTheme(b.dataset.wizTheme);
+    wizSyncThemeSeg(b.dataset.wizTheme);
+    await postConfig({ theme: b.dataset.wizTheme });
+  }));
+
+/* --- step 3: AI provider --- */
+function fillWizardProviders() {
+  const sel = $("#wizProvider");
+  sel.innerHTML = "";
+  if (!WIZPROV) { sel.disabled = true; wizRenderAi(); return; }
+  sel.disabled = false;
+  WIZPROV.registry.forEach(p => {
+    const o = document.createElement("option");
+    o.value = p.id; o.textContent = p.label; sel.appendChild(o);
+  });
+  const cur = (WIZ.cfgAtOpen || {}).planner;
+  sel.value = WIZPROV.registry.some(p => p.id === cur) ? cur : "ollama";
+  wizRenderAi();
+}
+
+function wizModelValue() {
+  const custom = $("#wizModelCustom");
+  if (custom && custom.value.trim()) return custom.value.trim();
+  const sel = $("#wizModel");
+  return sel ? sel.value : "";
+}
+
+function wizAiError(text) {
+  const el = $("#wizAiError");
+  el.textContent = text || "";
+  el.classList.toggle("show", !!text);
+}
+
+function wizRenderAi() {
+  const body = $("#wizAiBody");
+  wizAiError("");
+  const pid = $("#wizProvider").value;
+  const spec = WIZPROV
+    ? WIZPROV.registry.find(p => p.id === pid) : null;
+  if (!spec) {
+    body.innerHTML = "<p class=\"hint\">Provider list unavailable — "
+      + "you can configure the AI later in Settings.</p>";
+    return;
+  }
+  const st = (WIZPROV.state || {})[pid] || {};
+  const cur = st.model || spec.default_model;
+  const opts = (spec.models || []).map(m =>
+    `<option value="${esc(m)}"${m === cur ? " selected" : ""}>`
+    + `${esc(m)}</option>`).join("");
+  let html = `<div class="frow2"><span class="mono-lab">Model</span>
+      <span><select id="wizModel" class="wiz-input" aria-label="Model">${opts}</select></span></div>
+    <div class="frow2"><span class="mono-lab">Custom model ID</span>
+      <input type="text" id="wizModelCustom" placeholder="Optional — overrides the list above"></div>`;
+  if (spec.protocol === "ollama") {
+    html += `<div class="frow2"><span class="mono-lab">Download</span>
+      <span><button type="button" class="pill-btn lime" id="wizPull">DOWNLOAD MODEL</button></span></div>
+      <p class="hint">The model runs on this machine; downloads are
+      several GB, so this can take a while. Skip it if you like —
+      you can download later from Settings → AI Providers.</p>
+      <div class="wiz-prog" id="wizProgWrap" hidden><i id="wizProg"></i></div>
+      <p class="hint" id="wizPullMsg"></p>`;
+  } else if (spec.local) {
+    html += `<p class="hint">LM Studio serves the models it has
+      downloaded itself — pick above the one you have loaded there.
+      There is nothing to download from here.</p>`;
+  } else {
+    const keyNote = st.has_key
+      ? `A key is already saved (ends ${esc(st.key_last4 || "")}) — leave blank to keep it.`
+      : "Stored only in DeskDora's config file on this machine — "
+        + "never logged, never shown again in full.";
+    html += `<div class="frow2"><span class="mono-lab">API key</span>
+      <input type="password" id="wizKey" class="wiz-input" placeholder="Paste API key" autocomplete="off">
+      <span class="hint">${keyNote}</span></div>
+      <p class="hint">Using a cloud planner sends your goal and a text
+      summary of your screen to that provider.</p>`;
+  }
+  body.innerHTML = html;
+  const pull = $("#wizPull");
+  if (pull) pull.addEventListener("click", wizPullModel);
+  ["wizModel", "wizModelCustom", "wizKey"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("change", () => { WIZ.providerDirty = true; });
+      el.addEventListener("input", () => { WIZ.providerDirty = true; });
+    }
+  });
+}
+
+$("#wizProvider").addEventListener("change", () => {
+  WIZ.providerDirty = true;
+  wizRenderAi();
+});
+
+function wizBytes(n) {
+  if (!n && n !== 0) return "";
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + " GB";
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + " MB";
+  return Math.round(n / 1e3) + " KB";
+}
+
+/* The download streams NDJSON progress from the server (which
+   streams Ollama's own pull API).  Any failure lands in the
+   step's inline error box with the way out — retry, or continue
+   without downloading.  (The full provider error page is a
+   separate, later build.) */
+async function wizPullModel() {
+  const btn = $("#wizPull"), msg = $("#wizPullMsg");
+  const model = wizModelValue();
+  wizAiError("");
+  WIZ.pulling = true;
+  btn.disabled = true;
+  $("#wizNext").disabled = true;
+  $("#wizSkip").disabled = true;
+  $("#wizProgWrap").hidden = false;
+  $("#wizProg").style.width = "0%";
+  msg.textContent = "Contacting Ollama…";
+  try {
+    const res = await fetch("/api/providers/ollama/pull", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ model }) });
+    if (!res.ok || !res.body)
+      throw new Error("The download failed to start (HTTP "
+        + res.status + ").");
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "", failure = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let ev;
+        try { ev = JSON.parse(line); } catch (e) { continue; }
+        if (ev.error) { failure = ev.error; continue; }
+        if (ev.total)
+          $("#wizProg").style.width = Math.min(100,
+            Math.round((ev.completed || 0) / ev.total * 100)) + "%";
+        if (ev.status === "success")
+          $("#wizProg").style.width = "100%";
+        if (ev.status)
+          msg.textContent = ev.status + (ev.total
+            ? " — " + wizBytes(ev.completed || 0)
+              + " of " + wizBytes(ev.total) : "");
+      }
+    }
+    if (failure) {
+      wizAiError(failure + " Fix the problem and retry, or continue "
+        + "without downloading — the model can be fetched later.");
+      msg.textContent = "";
+    } else {
+      msg.textContent = "Downloaded — " + model + " is ready.";
+      WIZ.providerDirty = true;
+    }
+  } catch (e) {
+    wizAiError(String(e.message || e) + " Retry, or continue without "
+      + "downloading.");
+  } finally {
+    WIZ.pulling = false;
+    btn.disabled = false;
+    $("#wizNext").disabled = false;
+    $("#wizSkip").disabled = false;
+  }
+}
+
+/* First-run gate: open the wizard on load while setup is
+   incomplete.  Runs once; the wizard's own finish/skip is what
+   sets the marker, and pollStatus never re-opens it. */
+async function checkFirstRun() {
+  try {
+    const cfg = await (await fetch("/api/config")).json();
+    if (!cfg.setup_complete) openWizard();
+  } catch (e) { /* no config reachable — no gate */ }
+}
+checkFirstRun();
 </script>
 </body>
 </html>

@@ -37,7 +37,7 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, GLib, Gtk, WebKit2  # noqa: E402
 
 from deskdora.overlay import (edge_state, overlay_enabled,  # noqa: E402
-                              overlay_state)
+                              overlay_state, overlay_theme)
 
 DEFAULT_URL = "http://127.0.0.1:8765/"
 APP_TITLE = "DeskDora"
@@ -113,9 +113,10 @@ class DeskDoraWindow(Gtk.Window):
 # window manager that focuses it anyway, the agent's focus guard
 # sees an unexpected active window and fails the step safe instead
 # of typing into the wrong place — the designed behaviour.
-OVERLAY_CSS = """
-#overlay-card{background:#0A0B0A;border:1px solid rgba(206,222,98,.5);
-  border-radius:14px;padding:12px 14px}
+OVERLAY_CSS_DARK = """
+#overlay-card{background:#12140F;border:2px solid #CEDE62;
+  border-radius:14px;padding:12px 14px;
+  box-shadow:0 8px 28px rgba(0,0,0,.65), 0 0 18px rgba(206,222,98,.25)}
 #ov-brand{color:#9E9F9F;font-family:monospace;font-size:9px;
   letter-spacing:2px}
 #ov-dot{color:#CEDE62;font-size:11px}
@@ -139,6 +140,46 @@ button.ov-resume{background:#CEDE62;border-color:#CEDE62;color:#040404;
   font-weight:700}
 button.ov-resume:hover{background:#DAF64C;color:#040404}
 """
+# Light theme (v3.5): the same card on a paper-white surface —
+# off-white fill, an olive border (bright lime on a light desktop
+# would wash out), ink text, and the deepened accent inks of the
+# light palette (BRAND.md).  The resume fill stays bright lime
+# with dark ink, the sanctioned filled-accent form in both themes.
+OVERLAY_CSS_LIGHT = """
+#overlay-card{background:#FBFBF7;border:2px solid #66731F;
+  border-radius:14px;padding:12px 14px;
+  box-shadow:0 8px 28px rgba(25,26,20,.30), 0 0 18px rgba(102,115,31,.16)}
+#ov-brand{color:#7E7E72;font-family:monospace;font-size:9px;
+  letter-spacing:2px}
+#ov-dot{color:#66731F;font-size:11px}
+#ov-status{color:#191A14;font-family:monospace;font-size:9px;
+  letter-spacing:1px}
+#ov-goal{color:#191A14;font-size:13px;font-weight:600}
+#ov-planner{color:#7E7E72;font-family:monospace;font-size:9px;
+  letter-spacing:1px}
+#ov-pct{color:#191A14;font-size:24px;font-weight:700}
+#ov-steps{color:#54554C;font-family:monospace;font-size:10px;
+  letter-spacing:1px}
+#ov-bar trough{background:#E3E3D8;border-radius:99px;min-height:6px}
+#ov-bar progress{background:#66731F;border-radius:99px;min-height:6px}
+button.ov-btn{font-family:monospace;font-size:10px;letter-spacing:1px;
+  padding:6px 12px;border-radius:99px;background:none;
+  border:1px solid rgba(92,92,91,.55);color:#191A14;box-shadow:none}
+button.ov-btn:hover{border-color:#5C6B1C;color:#5C6B1C}
+button.ov-stop{border-color:#7D6318;color:#7D6318}
+button.ov-stop:hover{background:#ECD06F;color:#040404}
+button.ov-resume{background:#CEDE62;border-color:#CEDE62;color:#040404;
+  font-weight:700}
+button.ov-resume:hover{background:#DAF64C;color:#040404}
+"""
+
+
+def overlay_css(theme):
+    """The floating window's stylesheet for a normalised theme
+    name (deskdora.overlay.overlay_theme maps config values)."""
+    return OVERLAY_CSS_LIGHT if theme == "light" else OVERLAY_CSS_DARK
+
+
 OVERLAY_POS_PATH = os.path.expanduser(
     "~/.local/share/deskdora/overlay.json")
 
@@ -186,10 +227,16 @@ class ControlOverlay(Gtk.Window):
             self.set_visual(visual)
         self.set_app_paintable(True)
 
-        provider = Gtk.CssProvider()
-        provider.load_from_data(OVERLAY_CSS.encode())
+        # Appearance (v3.5): start from the default theme; _apply
+        # reloads this provider the moment the polled config says
+        # otherwise, and again on every later switch.
+        self._theme = overlay_theme(None)
+        self._css_provider = Gtk.CssProvider()
+        self._css_provider.load_from_data(
+            overlay_css(self._theme).encode())
         Gtk.StyleContext.add_provider_for_screen(
-            screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            screen, self._css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
         card.set_name("overlay-card")
@@ -281,6 +328,13 @@ class ControlOverlay(Gtk.Window):
         # Features panel: the floating window's master switch.  Off
         # means the window never appears, whatever the agent does.
         cfg = (self._hub.status or {}).get("config") or {}
+        # Appearance (v3.5): follow the config theme live — a
+        # switch in Settings restyles the card on the next tick.
+        theme = overlay_theme(cfg)
+        if theme != self._theme:
+            self._theme = theme
+            self._css_provider.load_from_data(
+                overlay_css(theme).encode())
         if not overlay_enabled(cfg):
             if self.get_visible():
                 self.hide()
@@ -367,7 +421,9 @@ class ControlOverlay(Gtk.Window):
 # --- edge light (v3.2) ------------------------------------------------------
 # A neon border around the screen edges while the agent works, in
 # the spirit of phone edge-notification lighting.  The window is
-# fullscreen, transparent and CLICK-THROUGH: its X11 input shape is
+# full-screen-sized, override-redirect (v3.4.3: placed by raw X
+# geometry, outside window-manager policy — see _place),
+# transparent and CLICK-THROUGH: its X11 input shape is
 # set to an empty region (XShape), so it can never intercept a
 # click or a key, never takes focus, and the agent's own work is
 # unaffected by it.
@@ -414,8 +470,8 @@ class EdgeLight(Gtk.Window):
     strip (the bright line at the very edge) plus a glow strip whose
     gradient fades inward.  Styles restyle the same widgets."""
 
-    BAND = 14      # glow band thickness, px
-    CORE = 3       # bright line thickness, px
+    BAND = 18      # glow band thickness, px
+    CORE = 5       # bright line thickness, px
 
     def __init__(self, hub):
         super().__init__(title="DeskDora Edge")
@@ -435,7 +491,8 @@ class EdgeLight(Gtk.Window):
         self.set_focus_on_map(False)
         self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
         screen = self.get_screen()
-        self.set_default_size(screen.get_width(), screen.get_height())
+        self._geo = self._monitor_geometry(screen)
+        self.set_default_size(self._geo.width, self._geo.height)
         visual = screen.get_rgba_visual()
         if visual is not None:
             self.set_visual(visual)
@@ -457,13 +514,96 @@ class EdgeLight(Gtk.Window):
             overlay.set_overlay_pass_through(assembly, True)
         self.add(overlay)
         self.connect("map-event", self._apply_click_through)
+        # The window is override-redirect: the window manager
+        # never manages it, so it cannot re-place it (see _place
+        # for the measured failures of every managed alternative).
+        # The flag can only be set while the window is unmapped,
+        # so realize now, before the first show.  The window is
+        # still what it always was — undecorated paint with an
+        # empty input shape and no focus — just placed by raw X
+        # geometry instead of by WM policy.
+        self.realize()
+        gdk_win = self.get_window()
+        if gdk_win is not None:
+            gdk_win.set_override_redirect(True)
+        self.move(self._geo.x, self._geo.y)
         GLib.timeout_add(60, self._tick)
+
+    def _monitor_geometry(self, screen):
+        """The primary monitor's full geometry, in root coordinates.
+
+        The edge window must cover the MONITOR, not the window
+        manager's work area.  Measured live on v3.4.2: xfwm4 placed
+        the 1920x1080 window at the work-area origin (0,27) — just
+        below the top panel — so the bottom strip painted at screen
+        y ≈1081–1107, off-screen, and the running screenshot had
+        lime on only 3 of 4 edges (bottom: 100 px, corners only).
+        Sizing and placing from the monitor geometry keeps all
+        four strips on the physical screen at any resolution."""
+        try:
+            display = Gdk.Display.get_default()
+            monitor = display.get_primary_monitor()
+            if monitor is None:
+                monitor = display.get_monitor(0)
+            if monitor is not None:
+                return monitor.get_geometry()
+        except Exception:
+            pass
+        # Fallback: the whole screen at the origin.
+        rect = Gdk.Rectangle()
+        rect.x, rect.y = 0, 0
+        rect.width = screen.get_width()
+        rect.height = screen.get_height()
+        return rect
+
+    def _place(self):
+        """(Re)assert the window's position, size and stacking
+        from the monitor geometry, on every tick while visible.
+
+        These are raw X operations on an override-redirect
+        window, which the window manager cannot refuse or undo —
+        unlike every managed-window mechanism, each measured live
+        on the test rig before this one was adopted:
+        - move()/resize() on the managed window: xfwm4 clamped
+          it to the work-area origin (0,27) on every request
+          (the app's own and an external xdotool windowmove
+          alike), leaving the bottom strip off-screen.
+        - the _NET_WM_STATE fullscreen state: honoured for a
+          standalone window, but with the app's main window
+          present xfwm4 dropped the request — at show time,
+          re-issued per tick, even sent as a raw client
+          message; during live runs it landed only at a pause
+          or a re-show, never during active agent work.
+        raise_() each tick keeps the border above windows the
+        agent opens after the light appears; the empty input
+        shape keeps it click-through, so sitting on top costs
+        the user nothing."""
+        geo = self._geo
+        try:
+            if self.get_position() != (geo.x, geo.y):
+                self.move(geo.x, geo.y)
+            if self.get_size() != (geo.width, geo.height):
+                self.resize(geo.width, geo.height)
+            gdk_win = self.get_window()
+            if gdk_win is not None:
+                gdk_win.raise_()
+        except Exception:
+            pass
 
     def _build_edge(self, edge):
         vertical = edge in ("left", "right")
+        # The strips stack from the screen edge INWARD, so the box
+        # orientation is the stacking axis: top/bottom edges stack
+        # VERTICALLY (core line at the edge, glow beneath it),
+        # left/right edges stack HORIZONTALLY.  This was inverted
+        # until v3.4.2: with the axis swapped, each strip collapsed
+        # to zero size along the stack and the border painted
+        # nothing at all — the window mapped, the state logic ran,
+        # and the screen showed no light (measured in the v3.2
+        # videos: run-active frames have no lime pixel on any edge).
         box = Gtk.Box(
-            orientation=(Gtk.Orientation.VERTICAL if vertical
-                         else Gtk.Orientation.HORIZONTAL))
+            orientation=(Gtk.Orientation.HORIZONTAL if vertical
+                         else Gtk.Orientation.VERTICAL))
         box.set_name(f"edge-{edge}")
         if edge == "top":
             box.set_valign(Gtk.Align.START)
@@ -483,11 +623,11 @@ class EdgeLight(Gtk.Window):
         if vertical:
             core.set_size_request(self.CORE, -1)
             glow.set_size_request(self.BAND, -1)
-            core2.set_size_request(2, -1)
+            core2.set_size_request(3, -1)
         else:
             core.set_size_request(-1, self.CORE)
             glow.set_size_request(-1, self.BAND)
-            core2.set_size_request(-1, 2)
+            core2.set_size_request(-1, 3)
         # Order from the screen edge inward depends on the edge.
         order = ((core, glow, core2) if edge in ("top", "left")
                  else (core2, glow, core))
@@ -574,7 +714,7 @@ class EdgeLight(Gtk.Window):
             return True
         if not self.get_visible():
             self.show_all()
-            self.move(0, 0)
+            self._place()
             changed = True
         if st["animated"]:
             speed = 2.3 if st["mode"] == "amber-fast" else 1.0
@@ -583,6 +723,11 @@ class EdgeLight(Gtk.Window):
             self._restyle()
         elif changed:
             self._restyle()
+        # Placement, like the input shape below, is re-asserted on
+        # every tick while visible: the window manager's initial
+        # placement cannot be trusted to keep the window on the
+        # monitor origin (see _monitor_geometry).
+        self._place()
         # LAST in the tick, after any restyle: GTK syncs its own
         # input shape over ours when the window is styled/mapped,
         # so the empty shape must be (re)asserted after styling.
@@ -598,7 +743,7 @@ class EdgeLight(Gtk.Window):
             alpha = 0.95
         elif st["animated"]:
             speed = 2.3 if st["mode"] == "amber-fast" else 1.0
-            alpha = 0.74 + 0.26 * math.sin(self._pulse_t * speed)
+            alpha = 0.85 + 0.15 * math.sin(self._pulse_t * speed)
         else:
             alpha = 0.95
         style = st["style"]
@@ -637,6 +782,21 @@ class EdgeLight(Gtk.Window):
             self.provider.load_from_data(css.encode())
 
 
+def _app_opened_tone(url):
+    """Sound tone: the app opened (v3.3).  Best-effort, off-thread;
+    the service applies the user's sound settings."""
+    def _post():
+        try:
+            req = urllib.request.Request(
+                url.rstrip("/") + "/api/sound",
+                data=json.dumps({"event": "app_opened"}).encode(),
+                headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=3).read()
+        except Exception:
+            pass
+    threading.Thread(target=_post, daemon=True).start()
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     url = argv[0] if argv else DEFAULT_URL
@@ -644,6 +804,7 @@ def main(argv=None):
     DeskDoraWindow(url)
     ControlOverlay(hub)
     EdgeLight(hub)
+    _app_opened_tone(url)
     Gtk.main()
     return 0
 

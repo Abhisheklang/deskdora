@@ -179,6 +179,23 @@ class OllamaPlanner:
         except Exception:
             return False
 
+    def complete_text(self, system, user):
+        """Free-form completion via the local model (ask/describe
+        helpers).  Raises PlanError when Ollama is unreachable."""
+        body = {"model": self.model, "stream": False,
+                "messages": [{"role": "system", "content": system},
+                             {"role": "user", "content": user}]}
+        req = urllib.request.Request(
+            self.host + "/api/chat",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.load(resp)
+            return data["message"]["content"]
+        except Exception as exc:
+            raise PlanError(f"Ollama completion failed: {exc}")
+
     def plan(self, goal, observation, history=None):
         user = _user_prompt(goal, observation, self.memory, history)
         body = {
@@ -206,6 +223,59 @@ class OllamaPlanner:
         content = data.get("message", {}).get("content", "")
         plan = _extract_json_plan(content)
         return validate_plan(plan, element_count=len(observation.elements))
+
+    def pull(self, model=None):
+        """Stream a model download (Ollama POST /api/pull).
+
+        Yields Ollama's progress events as dicts, in order: status
+        lines ("pulling manifest", "downloading", ...), layer
+        lines carrying total/completed byte counts, and a final
+        {"status": "success"}.  Raises PlanError when Ollama is
+        unreachable or answers with an error, so the caller can
+        show the failure instead of hanging on a dead stream.
+        """
+        name = (model or self.model or "").strip()
+        if not name:
+            raise PlanError("No model named for the download.")
+        body = {"model": name, "name": name, "stream": True}
+        req = urllib.request.Request(
+            self.host + "/api/pull",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"})
+        try:
+            # The timeout bounds socket inactivity, not the whole
+            # download: progress lines keep arriving while bytes
+            # flow, and a stalled server gives up within 2 minutes.
+            resp = urllib.request.urlopen(req, timeout=120)
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = json.loads(
+                    exc.read().decode("utf-8", "replace")).get(
+                        "error", "")
+            except Exception:
+                pass
+            raise PlanError(
+                f"Ollama refused the download of {name}: "
+                f"{detail or exc.reason or exc.code}") from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise PlanError(
+                f"Ollama is not reachable at {self.host} — start "
+                f"Ollama first, then retry the download. ({exc})"
+            ) from exc
+        with resp:
+            for raw in resp:
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get("error"):
+                    raise PlanError(
+                        f"Ollama download failed: {event['error']}")
+                yield event
 
 
 def _user_prompt(goal, observation, memory=None, history=None):
@@ -459,6 +529,11 @@ class _CloudPlannerBase:
 
     def _complete(self, system, user, max_tokens=1024):
         raise NotImplementedError
+
+    def complete_text(self, system, user):
+        """Free-form completion for read-only helpers (ask about
+        screen, plain-words routines).  Not used for planning."""
+        return self._complete(system, user)
 
 
 class OpenAICompatiblePlanner(_CloudPlannerBase):
@@ -726,6 +801,7 @@ class BuiltinPlanner:
         if not os.path.isdir(path):
             raise PlanError(f"folder not found: {path}")
         present = {}
+        files_for = {}
         for entry in os.listdir(path):
             full = os.path.join(path, entry)
             if os.path.isfile(full) and "." in entry:
@@ -733,6 +809,8 @@ class BuiltinPlanner:
                 for folder, exts in FILE_TYPE_GROUPS.items():
                     if ext in exts:
                         present.setdefault(folder, set()).add(ext)
+                        files_for.setdefault((folder, ext),
+                                             []).append(entry)
         if not present:
             raise PlanError(f"no organisable files found in {path}")
         steps = [{"action": "launch", "command": f"thunar {path}"},
@@ -747,6 +825,17 @@ class BuiltinPlanner:
             ]
         for folder, exts in present.items():
             for ext in sorted(exts):
+                # The paste step completes a batch of file moves;
+                # it carries file_op metadata so the agent can
+                # journal exactly which files went where (undo).
+                paste = {"action": "key", "key": "ctrl+v",
+                         "file_op": {
+                             "op": "move",
+                             "files": [
+                                 {"src": f"{path}/{name}",
+                                  "dst": f"{path}/{folder}/{name}"}
+                                 for name in
+                                 files_for.get((folder, ext), [])]}}
                 steps += [
                     {"action": "key", "key": "ctrl+s"},
                     {"action": "wait", "seconds": 0.7},
@@ -758,7 +847,7 @@ class BuiltinPlanner:
                     {"action": "type", "text": f"{path}/{folder}"},
                     {"action": "key", "key": "Return"},
                     {"action": "wait", "seconds": 0.5},
-                    {"action": "key", "key": "ctrl+v"},
+                    paste,
                     {"action": "wait", "seconds": 0.5},
                     {"action": "key", "key": "alt+Up"},
                     {"action": "wait", "seconds": 0.5},

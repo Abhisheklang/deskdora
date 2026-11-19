@@ -23,9 +23,12 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import voice
-from .agent import Agent
+from . import (connfail, diagnostics, estimates, filejournal, notify,
+               sounds, validation, voice)
+from .templates import TemplateStore, builtin_templates
+from .agent import Agent, describe_step
 from .apikey import ApiKeyStore, presented_key
+from .ask import answer_question
 from .audit import RunLog, list_runs, read_log
 from .autonomy import (DEFAULT_POLICY, AutonomyPolicy, PolicyError,
                       validate_policy)
@@ -35,7 +38,9 @@ from .planners import (PROVIDER_REGISTRY, OllamaPlanner, PlanError,
                        validate_custom_provider)
 from .proactive import ProposalStore, ProactiveWatcher
 from .queue import BusyError, TaskQueue
-from .routines import RoutineStore
+from .report import render_report
+from .routines import (RoutineStore, describe_routine,
+                       record_parameterized, render_goal)
 from .safety import AllowList, ConfirmationGate, KillSwitch, PauseGate
 from .scheduler import Scheduler
 from .tasks import base_known_apps
@@ -75,7 +80,50 @@ DEFAULT_CONFIG = {
     "feature_api": True,         # API-key authentication refused when off
     "feature_animations": True,  # UI motion (complements reduced-motion)
     "proposals_enabled": True,   # proactive watcher scanning
+    # v3.3 features
+    "sounds": json.loads(json.dumps(sounds.DEFAULT_SOUNDS)),
+    "dry_run_default": False,    # plan approval before runs, by default
+    "app_deny_list": [],         # per-app permissions: denied app names
+    "feature_app_permissions": True,  # master switch for the deny list
+    "self_recovery": True,       # one alternative attempt per failed step
+    "feature_ask_screen": True,  # ask-about-my-screen Q&A
+    "feature_undo": True,        # undo for file actions
+    # v3.4 features
+    "feature_notifications": True,  # desktop notifications master
+    "notifications": json.loads(json.dumps(
+        notify.DEFAULT_NOTIFICATIONS)),  # per-event toggles
+    "feature_estimates": True,   # time-estimate display
+    # Appearance (v3.5): "light" | "dark".  Default LIGHT (user
+    # order, 2026-11-19: light reads better in screen recordings).
+    # Existing installs have no theme key, so they pick up this
+    # default until the user switches in Settings.
+    "theme": "light",
+    # First-run setup (v3.6): the setup wizard is required until
+    # the user finishes or skips it once; setup_complete is that
+    # marker.  user_name is the optional name from wizard step 1 —
+    # used for the wizard's finish greeting and editable later in
+    # Settings.  Nothing else reads it.
+    "setup_complete": False,
+    "user_name": "",
 }
+
+THEMES = ("light", "dark")
+
+
+def theme_of(cfg):
+    """The configured theme, normalised: anything that is not
+    exactly "dark" is "light" (the default), so a missing or
+    hand-edited config value can never strand the UI themeless."""
+    return "dark" if (cfg or {}).get("theme") == "dark" else "light"
+
+
+def setup_required(cfg):
+    """True when the first-run setup wizard (v3.6) must run: the
+    config carries no completed-setup marker.  Every pre-v3.6
+    install has no marker, so it sees the wizard exactly once —
+    finishing or skipping sets setup_complete and it never
+    auto-appears again (Settings can re-open it on demand)."""
+    return not (cfg or {}).get("setup_complete")
 
 
 def planner_display(mode_label):
@@ -113,9 +161,35 @@ def load_config():
 
 
 def save_config(cfg):
+    """Persist config.json atomically (v3.4.4).
+
+    The pre-3.4.4 code truncated config.json in place: a failed
+    write (crash, full disk, write block) left an empty file, and
+    load_config's silent fallback then reset the user to defaults
+    — one bad write blanked their settings.  Write to a temp file
+    in the SAME directory as CONFIG_PATH, fsync, then os.replace()
+    onto the real path: on POSIX the replace is atomic, so
+    config.json always holds a complete old or new document,
+    never a partial one.  A temp file orphaned by a crash is
+    harmless — load_config only ever reads CONFIG_PATH.
+    """
     os.makedirs(DATA_DIR, exist_ok=True)
-    with open(CONFIG_PATH, "w") as fh:
-        json.dump(cfg, fh, indent=2)
+    config_dir = os.path.dirname(CONFIG_PATH) or "."
+    os.makedirs(config_dir, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=config_dir,
+                                    prefix="config-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as fh:
+            json.dump(cfg, fh, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, CONFIG_PATH)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 # DeskDora's own API key (v3.1) — hash-only store next to the config.
@@ -172,9 +246,20 @@ class _ManagerRunner:
             raise BusyError(str(exc.detail)) from exc
 
     def join(self):
+        # Poll the manager's running flag, not just the worker
+        # thread: after a watchdog force-clear (v3.4.1) the worker
+        # may still be stuck inside a step as a fenced zombie, and
+        # joining it directly would hang the queue forever.  The
+        # queue item is marked from the run's recorded result, so
+        # a wedged run still lands as "killed" in the queue (and
+        # in queue.json) instead of stranding both forever.
         thread = self._m.thread
-        if thread is not None:
-            thread.join()
+        while thread is not None and thread.is_alive():
+            thread.join(timeout=0.2)
+            if not self._m.state.get("running"):
+                break
+            if self._m.thread is not thread:
+                break  # a newer run has taken over the manager
         return self._m.state.get("result")
 
     def kill_tripped(self):
@@ -228,9 +313,37 @@ class RunManager:
         self.state = {
             "running": False, "goal": "", "planner_mode": "",
             "last_event": None, "run_dir": None, "result": None,
+            # Connection-failure pop-up payload (v3.3) + the dry-run
+            # plan awaiting approval.  Both ride /api/status, which
+            # is how the companion mirrors them.
+            "connection_error": None, "pending_plan": None,
+            # Planner error-page payload (v3.7): a definitive setup
+            # problem found by pre-run validation.  Rides /api/status
+            # alongside connection_error; the UI routes on which of
+            # the two is set — page for definitive, pop-up for
+            # unreachable.
+            "planner_error": None,
+            "source": "ui",
         }
         self.kill = KillSwitch()
         self.pause_gate = PauseGate()
+        # Kill-switch wedge fix (v3.4.1): the kill switch used to
+        # be checked only between steps, so a step that never
+        # returned wedged the run forever — running stayed True,
+        # reset was refused, only a server restart recovered.
+        # Now every run gets a generation number and a per-run
+        # cancel event; tripping the kill starts a watchdog that
+        # force-clears the run after a bounded grace period, and
+        # the generation bump fences the stuck worker (its events,
+        # its late result and its cleanup are all ignored, and
+        # the agent checks the cancel event before every action
+        # dispatch, so it can never act again).
+        self.kill_grace_seconds = 5.0
+        self._run_generation = 0
+        self._run_cancel = None       # cancel Event of the active run
+        self._kill_tripped_at = None
+        self._watchdog_thread = None
+        self._watchdog_generation = None
         self.progress = {"step_index": 0, "step_total": 0, "done": 0,
                          "current_action": ""}
         # Companion screen share (v3.2): live viewer count + the
@@ -241,7 +354,15 @@ class RunManager:
         self.queue = TaskQueue(
             _ManagerRunner(self),
             os.path.join(DATA_DIR, "queue.json"))
+        # Queue fully drained: sound tone + ONE summary
+        # notification for the whole queue (v3.3/v3.4).
+        self.queue.on_drained = self._queue_drained
+        self.templates = TemplateStore(
+            os.path.join(DATA_DIR, "templates.json"))
         self.pending = None          # dict with an Event + verdict
+        # Dry-run plan approval (v3.3): the pending plan + decision.
+        self._plan_event = threading.Event()
+        self._plan_decision = None   # {"approved": bool, "skip": set}
         self.routines = RoutineStore()
         self.memory = MemoryStore(os.path.join(DATA_DIR, "memory.json"))
         self.scheduler = Scheduler(
@@ -252,6 +373,22 @@ class RunManager:
         self.watcher = ProactiveWatcher(
             self.proposals, self._run_goal,
             policy=AutonomyPolicy(load_config()["autonomy"]))
+
+    def _queue_drained(self):
+        cfg = load_config()
+        sounds.play("queue_finished", cfg,
+                    os.path.join(DATA_DIR, "sounds"))
+        snap = self.queue.snapshot()
+        finished = [it for it in snap["items"]
+                    if it["status"] in ("success", "failed", "blocked",
+                                        "killed", "interrupted")]
+        if finished:
+            ok = sum(1 for it in finished
+                     if it["status"] == "success")
+            notify.notify(
+                "queue_finished", cfg,
+                body=f"{len(finished)} tasks finished "
+                     f"({ok} succeeded)")
 
     def _run_goal(self, goal):
         """Proactive/scheduler entry point: the normal run path."""
@@ -265,7 +402,7 @@ class RunManager:
     def _run_routine(self, routine):
         try:
             self.routines.mark_run(routine["name"])
-            self.start_run(routine["goal"],
+            self.start_run(render_goal(routine),
                            routine.get("planner_mode") or None,
                            routine_name=routine["name"])
             return True, "run started"
@@ -281,6 +418,11 @@ class RunManager:
                   "approved": None}
         with self.lock:
             self.pending = record
+        sounds.play("confirmation_waiting", load_config(),
+                    os.path.join(DATA_DIR, "sounds"))
+        notify.notify("confirmation_waiting", load_config(),
+                      body=(description or "DeskDora needs a "
+                            "confirmation to continue.")[:140])
         if load_config().get("voice_updates"):
             voice.speak("DeskDora needs your confirmation to continue.")
         # 300s timeout -> deny (fail closed).
@@ -300,20 +442,73 @@ class RunManager:
         return {"ok": True}
 
     def start_run(self, goal, planner_mode=None, routine_name=None,
-                  source="ui"):
+                  source="ui", dry_run=None):
+        cfg = load_config()
+        mode = planner_mode or cfg["planner"]
         with self.lock:
             if self.state["running"]:
                 raise HTTPException(409, "a run is already in progress")
+        # Planner validation (v3.7), BEFORE pre-flight: a
+        # definitive setup problem — unknown provider or model,
+        # model not installed, API key missing or rejected — is a
+        # full error page, not a pop-up, and the run never starts.
+        # Validation never changes the configured planner (no
+        # silent fallback, ever).  What it cannot decide —
+        # unreachable — returns None here and falls through to
+        # the pop-up path below, unchanged.
+        problem = validation.validate_planner(mode, cfg)
+        if problem is not None:
+            with self.lock:
+                self.state.update({
+                    "goal": goal, "source": source,
+                    "connection_error": None,
+                    "planner_error": {**problem, "goal": goal,
+                                      "planner": mode}})
+            return {"ok": False, "planner_error": problem}
+        # Connection pre-flight (v3.3): an Ollama/cloud planner that
+        # can't be reached fails HERE, in seconds, with a plain-
+        # language payload for the pop-up — never as a cryptic log
+        # line mid-task, and never via a silent planner switch.
+        failure = connfail.preflight(mode, cfg)
+        if failure is not None:
+            with self.lock:
+                self.state.update({
+                    "goal": goal, "source": source,
+                    "planner_error": None,
+                    "connection_error": {**failure, "goal": goal,
+                                         "planner": mode}})
+            notify.notify("connection_failed", cfg,
+                          body=failure["headline"])
+            return {"ok": False, "connection_error": failure}
+        with self.lock:
             self.state.update({"running": True, "goal": goal,
-                               "result": None, "source": source})
+                               "result": None, "source": source,
+                               "connection_error": None,
+                               "planner_error": None,
+                               "pending_plan": None})
             self.progress = {"step_index": 0, "step_total": 0,
-                             "done": 0, "current_action": "Planning"}
-        cfg = load_config()
-        mode = planner_mode or cfg["planner"]
+                             "done": 0, "current_action": "Planning",
+                             "started_at": time.time()}
+            self._run_generation += 1
+            generation = self._run_generation
+            cancel_event = threading.Event()
+            self._run_cancel = cancel_event
+            self._kill_tripped_at = None
         self.kill.reset()
         self.pause_gate.clear()
+        # Sound tones (v3.3): fire-and-forget, never blocking.
+        if source == "ui":
+            sounds.play("command_sent", cfg,
+                        os.path.join(DATA_DIR, "sounds"))
+        elif source == "companion":
+            sounds.play("command_received", cfg,
+                        os.path.join(DATA_DIR, "sounds"))
+        if dry_run is None:
+            dry_run = bool(cfg.get("dry_run_default"))
 
         def _on_event(kind, **fields):
+            if generation != self._run_generation:
+                return  # fenced zombie from a force-cleared run
             with self.lock:
                 self.state["last_event"] = {"ts": time.time(),
                                             "kind": kind, **fields}
@@ -344,60 +539,273 @@ class RunManager:
                     self.progress["current_action"] = "Paused"
 
         def _work():
-            planner, mode_label = get_planner(
-                mode, model=cfg["model"], known_apps=base_known_apps(),
-                memory=self.memory, providers=cfg.get("providers"),
-                customs=cfg.get("custom_providers"))
-            gate = ConfirmationGate(self.ui_policy)
-            log = RunLog(RUNS_DIR, goal, mode_label, source=source)
-            from .drivers import get_driver
-            driver = get_driver(None if cfg.get("driver", "auto") == "auto"
-                                else cfg["driver"])
+            # EVERYTHING runs inside try/finally (v3.4.1): planner
+            # init, RunLog creation and driver construction used to
+            # sit outside any cleanup, so a setup failure (e.g. a
+            # RunLog PermissionError from a failing audit disk)
+            # killed this thread and stranded running=True forever.
+            # The finally below owns the state — and only for THIS
+            # run's generation: a force-cleared zombie finishing
+            # late must not clear a newer run's state.
+            result = {"status": "failed",
+                      "reason": "run did not complete"}
+            log = None
             try:
-                policy = AutonomyPolicy(cfg.get("autonomy"))
-            except PolicyError:
-                # A hand-edited config must fail safe, never open.
-                policy = AutonomyPolicy()
-            agent = Agent(planner, mode_label, gate, self.kill,
-                          AllowList(cfg["allow_apps"]), log,
-                          on_event=_on_event, driver=driver,
-                          autonomy=policy, pause_gate=self.pause_gate)
-            with self.lock:
-                self.agent = agent
-                self.state["planner_mode"] = mode_label
-                self.state["run_dir"] = log.dir
-            try:
-                result = agent.run(goal)
-            except Exception as exc:  # agent.run already logs; be safe
-                result = {"status": "failed", "reason": str(exc)}
-            # Resident memory learns from finished runs (success only,
-            # inside learn_from_log) and habits count routine runs.
-            try:
-                learn_from_log(self.memory, log.dir,
-                               result.get("status", ""))
-                if routine_name:
-                    self.memory.note_routine(routine_name)
-                    self.memory.save()
-            except Exception:
-                pass
-            if cfg.get("voice_updates"):
-                summary = result.get("answer") or result.get("reason") or ""
-                voice.speak(f"Run finished: {result.get('status', '')}. "
+                planner, mode_label = get_planner(
+                    mode, model=cfg["model"], known_apps=base_known_apps(),
+                    memory=self.memory, providers=cfg.get("providers"),
+                    customs=cfg.get("custom_providers"))
+                gate = ConfirmationGate(self.ui_policy)
+                log = RunLog(RUNS_DIR, goal, mode_label, source=source)
+                from .drivers import get_driver
+                driver = get_driver(
+                    None if cfg.get("driver", "auto") == "auto"
+                    else cfg["driver"])
+                try:
+                    policy = AutonomyPolicy(cfg.get("autonomy"))
+                except PolicyError:
+                    # A hand-edited config must fail safe, never open.
+                    policy = AutonomyPolicy()
+                denied = (cfg.get("app_deny_list") or None) \
+                    if cfg.get("feature_app_permissions", True) else None
+                agent = Agent(planner, mode_label, gate, self.kill,
+                              AllowList(cfg["allow_apps"]), log,
+                              on_event=_on_event, driver=driver,
+                              autonomy=policy, pause_gate=self.pause_gate,
+                              denied_apps=denied,
+                              recovery_enabled=bool(
+                                  cfg.get("self_recovery", True)),
+                              cancel_event=cancel_event)
+                with self.lock:
+                    if generation == self._run_generation:
+                        self.agent = agent
+                        self.state["planner_mode"] = mode_label
+                        self.state["run_dir"] = log.dir
+                try:
+                    if dry_run:
+                        result = self._dry_run(agent, goal, log)
+                    else:
+                        result = agent.run(goal)
+                except Exception as exc:  # agent.run logs; be safe
+                    result = {"status": "failed", "reason": str(exc)}
+                # A planning/connection failure surfaces as the
+                # pop-up payload too (mid-run failures land here
+                # after the engine's one bounded replan retry).
+                # The whole side-effect block (pop-up, tones,
+                # notifications, memory learning, voice) runs only
+                # while this run is still the current generation:
+                # a force-cleared zombie finishing late stays
+                # silent and changes nothing.
+                if generation == self._run_generation:
+                    if result.get("status") == "failed" and \
+                            connfail.planner_kind(mode, cfg) != "builtin":
+                        payload = connfail.classify(
+                            result.get("reason", ""), mode, cfg)
+                        if payload["cause"] != "unknown":
+                            with self.lock:
+                                self.state["connection_error"] = {
+                                    **payload, "goal": goal,
+                                    "planner": mode}
+                            notify.notify("connection_failed", cfg,
+                                          body=payload["headline"])
+                    sounds.play(
+                        "run_completed"
+                        if result.get("status") == "success"
+                        else "run_failed"
+                        if result.get("status") == "failed"
+                        else "", cfg, os.path.join(DATA_DIR, "sounds"))
+                    if result.get("status") == "success":
+                        notify.notify(
+                            "run_completed", cfg,
+                            body=(goal[:80] + " — "
+                                  + (result.get("answer")
+                                     or ""))[:140])
+                    elif result.get("status") == "failed":
+                        notify.notify(
+                            "run_failed", cfg,
+                            body=(goal[:80] + " — "
+                                  + (result.get("reason")
+                                     or ""))[:140])
+                    # Resident memory learns from finished runs
+                    # (success only, inside learn_from_log) and
+                    # habits count routine runs.
+                    try:
+                        learn_from_log(self.memory, log.dir,
+                                       result.get("status", ""))
+                        if routine_name:
+                            self.memory.note_routine(routine_name)
+                            self.memory.save()
+                    except Exception:
+                        pass
+                    if cfg.get("voice_updates"):
+                        summary = result.get("answer") \
+                            or result.get("reason") or ""
+                        voice.speak(
+                            f"Run finished: {result.get('status', '')}. "
                             f"{summary}"[:200])
-            with self.lock:
-                self.state["running"] = False
-                self.state["result"] = result
+            except Exception as exc:
+                # Run SETUP failed (planner init, RunLog creation,
+                # audit write, driver construction): the run never
+                # started, but running=True was already published —
+                # the finally below is what keeps that from
+                # stranding the manager in "a run is in progress"
+                # forever (the RunLog PermissionError wedge).
+                result = {"status": "failed",
+                          "reason": f"run setup failed: "
+                                    f"{type(exc).__name__}: {exc}"}
+            finally:
+                with self.lock:
+                    if generation == self._run_generation:
+                        self.state["running"] = False
+                        self.state["result"] = result
+                        if self._run_cancel is cancel_event:
+                            self._run_cancel = None
 
         self.thread = threading.Thread(target=_work, daemon=True)
         self.thread.start()
         return {"ok": True, "goal": goal}
+
+    def _dry_run(self, agent, goal, log):
+        """Dry-run plan approval (v3.3): build the plan, park it in
+        state for the UI, and wait for the user's decision.  The
+        ENGINE executes with the user's skip set — unticked steps
+        are never performed, and the audit log records them as
+        skipped by the user."""
+        try:
+            plan = agent.build_plan(goal)
+        except PlanError as exc:
+            log.finish("failed", reason=f"planning failed: {exc}",
+                       steps_executed=0)
+            return {"status": "failed",
+                    "reason": f"planning failed: {exc}",
+                    "steps_executed": 0}
+        self._plan_decision = None
+        self._plan_event.clear()
+        with self.lock:
+            self.state["pending_plan"] = {
+                "goal": goal, "planner": agent.planner_mode,
+                "steps": [describe_step(s) for s in plan],
+                "count": len(plan)}
+        deadline = time.time() + 600  # fail closed, like confirmations
+        while not self._plan_event.wait(timeout=0.25):
+            if self.kill.is_tripped() or time.time() > deadline:
+                break
+        decision = self._plan_decision or {"approved": False,
+                                           "skip": set()}
+        with self.lock:
+            self.state["pending_plan"] = None
+        if self.kill.is_tripped() or not decision["approved"]:
+            log.finish("killed", reason="plan not approved",
+                       steps_executed=0)
+            return {"status": "killed",
+                    "reason": "plan not approved by user",
+                    "steps_executed": 0}
+        return agent.execute_plan(goal, plan,
+                                  skip=decision["skip"])
+
+    def approve_plan(self, approved, skip=()):
+        with self.lock:
+            pending = self.state.get("pending_plan")
+        if not pending:
+            raise HTTPException(404, "no plan is waiting for approval")
+        self._plan_decision = {"approved": bool(approved),
+                               "skip": {int(i) for i in skip}}
+        self._plan_event.set()
+        return {"ok": True}
 
     def trip_kill(self):
         self.kill.trip()
         # The kill switch also fences the queue: nothing new starts
         # until the user explicitly resumes it.
         self.queue.halt()
+        with self.lock:
+            self._kill_tripped_at = time.time()
+            running = self.state["running"]
+            generation = self._run_generation
+        if running:
+            # A healthy worker notices the kill between steps and
+            # finishes on its own; the watchdog exists for the one
+            # that cannot — a step that never returns (v3.4.1).
+            self._start_watchdog(generation)
         return {"ok": True, "tripped": True}
+
+    # -- kill watchdog (v3.4.1) --------------------------------------
+    def _start_watchdog(self, generation):
+        """One watchdog per run generation.  It force-clears the
+        run if the worker is still going kill_grace_seconds after
+        the kill was tripped."""
+        with self.lock:
+            current = self._watchdog_thread
+            if current is not None and current.is_alive() \
+                    and self._watchdog_generation == generation:
+                return
+            thread = threading.Thread(
+                target=self._watchdog_loop, args=(generation,),
+                daemon=True, name="deskdora-kill-watchdog")
+            self._watchdog_thread = thread
+            self._watchdog_generation = generation
+        thread.start()
+
+    def _watchdog_loop(self, generation):
+        deadline = time.time() + self.kill_grace_seconds
+        while time.time() < deadline:
+            with self.lock:
+                if not self.state["running"] \
+                        or self._run_generation != generation \
+                        or not self.kill.is_tripped():
+                    return  # finished in time, superseded, or reset
+            time.sleep(0.05)
+        self._force_clear(
+            generation,
+            "kill switch tripped but the current step did not "
+            f"return within {self.kill_grace_seconds:g}s — the "
+            "run was force-cleared by the kill watchdog")
+
+    def _force_clear(self, generation, reason):
+        """End a wedged run without its worker's cooperation.
+
+        The state is cleared HERE, not by the worker: running
+        becomes False, the result is recorded as killed, and the
+        generation bump fences the stuck worker — its per-run
+        cancel event is set permanently (the agent checks it
+        before every action dispatch, so when the hung call
+        eventually returns, the worker unwinds without acting),
+        its events and late cleanup are ignored, and any pending
+        confirmation or plan approval is denied so a worker
+        blocked there wakes up and exits too.  Returns True when
+        this call actually cleared the run."""
+        with self.lock:
+            if not self.state["running"] \
+                    or self._run_generation != generation:
+                return False
+            cancel = self._run_cancel
+            agent = self.agent
+            result = {"status": "killed", "reason": reason,
+                      "answers": {},
+                      "steps_executed": self.progress.get("done", 0),
+                      "force_cleared": True}
+            self.state["running"] = False
+            self.state["result"] = result
+            self.progress["current_action"] = \
+                "Killed — step did not return"
+            self._run_generation += 1
+            self._run_cancel = None
+            pending = self.pending
+            self.pending = None
+        if cancel is not None:
+            cancel.set()
+        if pending is not None:
+            pending["approved"] = False
+            pending["event"].set()
+        # Wake a dry-run plan wait so that worker can unwind too.
+        self._plan_decision = {"approved": False, "skip": set()}
+        self._plan_event.set()
+        if agent is not None:
+            try:
+                agent.log.event("force_cleared", reason=reason)
+            except Exception:
+                pass  # the audit line is a bonus, never a blocker
+        return True
 
     # -- companion / overlay controls (v3.2) --------------------------
     def pause_all(self):
@@ -416,13 +824,47 @@ class RunManager:
         return {"ok": True, "paused": False}
 
     def reset_state(self):
-        """Clear a finished/stopped run back to idle."""
+        """Clear a finished/stopped run back to idle.
+
+        A live, unkilled run still refuses (409) — reset is not a
+        second stop button.  But a KILLED run can never refuse
+        permanently (v3.4.1): if the worker has not finished, reset
+        gives it the rest of the kill grace period to die on its
+        own, then force-clears it and proceeds."""
+        with self.lock:
+            running = self.state["running"]
+            tripped = self.kill.is_tripped()
+            generation = self._run_generation
+        if running and not tripped:
+            raise HTTPException(409, "a run is in progress")
+        if running and tripped:
+            deadline = time.time() + self.kill_grace_seconds
+            while time.time() < deadline:
+                with self.lock:
+                    if not self.state["running"]:
+                        break
+                time.sleep(0.05)
+            with self.lock:
+                wedged = self.state["running"] \
+                    and self._run_generation == generation
+            if wedged:
+                self._force_clear(
+                    generation,
+                    "kill switch tripped; the run was force-cleared "
+                    "on reset after the grace period")
+            with self.lock:
+                if self.state["running"]:
+                    # A newer run took over while we waited — its
+                    # state is not ours to clear.
+                    raise HTTPException(409, "a run is in progress")
         with self.lock:
             if self.state["running"]:
                 raise HTTPException(409, "a run is in progress")
             self.state.update({"goal": "", "planner_mode": "",
                                "run_dir": None, "result": None,
-                               "last_event": None, "source": "ui"})
+                               "last_event": None, "source": "ui",
+                               "connection_error": None,
+                               "planner_error": None})
             self.progress = {"step_index": 0, "step_total": 0,
                              "done": 0, "current_action": ""}
         self.pause_gate.clear()
@@ -448,6 +890,12 @@ class RunManager:
             ids = [it["id"] for it in active]
             if q["running_id"] in ids:
                 qpos = ids.index(q["running_id"]) + 1
+        eta = None
+        started = self.progress.get("started_at")
+        if self.state["running"] and started and \
+                load_config().get("feature_estimates", True):
+            eta = estimates.eta_seconds(time.time() - started,
+                                        done, total)
         return {
             "goal": self.state["goal"],
             "planner_mode": self.state["planner_mode"],
@@ -461,6 +909,7 @@ class RunManager:
             "step_total": total,
             "steps_done": done,
             "percent": percent,
+            "eta_seconds": eta,
             "current_action": self.progress["current_action"],
             "queue_position": qpos,
             "queue_total": len(active),
@@ -563,6 +1012,28 @@ async def _companion_guard(request, call_next):
 class RunRequest(BaseModel):
     goal: str
     planner: str | None = None
+    dry_run: bool | None = None
+
+
+class SoundRequest(BaseModel):
+    event: str
+
+
+class ApprovePlanRequest(BaseModel):
+    approved: bool
+    skip: list[int] = []
+
+
+class AskRequest(BaseModel):
+    question: str
+
+
+class DescribeRequest(BaseModel):
+    text: str
+
+
+class RoutineRunRequest(BaseModel):
+    params: dict = {}
 
 
 class ConfirmRequest(BaseModel):
@@ -622,7 +1093,7 @@ def status():
 @app.post("/api/run")
 def run(req: RunRequest, request: Request):
     source = request.headers.get("x-deskdora-client", "api")
-    if source not in ("ui", "mcp", "api"):
+    if source not in ("ui", "mcp", "api", "companion"):
         source = "api"
     # Features panel: with the MCP server switched off, runs that
     # arrive through it are refused at the service — the MCP process
@@ -633,7 +1104,7 @@ def run(req: RunRequest, request: Request):
     if not req.goal.strip():
         raise HTTPException(400, "goal is empty")
     return MANAGER.start_run(req.goal.strip(), req.planner,
-                             source=source)
+                             source=source, dry_run=req.dry_run)
 
 
 @app.post("/api/kill")
@@ -708,6 +1179,206 @@ def run_delete(run_id: str):
             and MANAGER.state.get("run_dir") == path:
         raise HTTPException(409, "that run is still in progress")
     shutil.rmtree(path)
+
+
+# ---------------------------------------------------------------------------
+# v3.3 endpoints: sounds, plan approval, undo, report export, ask
+# ---------------------------------------------------------------------------
+
+@app.post("/api/sound")
+def sound_test(req: SoundRequest):
+    """Play one event tone (the Settings test buttons, and the
+    app window's app-opened tone)."""
+    cfg = load_config()
+    played = sounds.play(req.event, cfg,
+                         os.path.join(DATA_DIR, "sounds"),
+                         force=True)
+    return {"ok": played, "event": req.event}
+
+
+@app.post("/api/runs/approve-plan")
+def approve_plan(req: ApprovePlanRequest):
+    return MANAGER.approve_plan(req.approved, req.skip)
+
+
+@app.post("/api/runs/{run_id}/undo")
+def run_undo(run_id: str):
+    """Undo a run's journaled file changes (moves only).  Conflicts
+    are reported, never silently overwritten."""
+    cfg = load_config()
+    if not cfg.get("feature_undo", True):
+        raise HTTPException(403, "Undo is switched off in "
+                                 "Settings > Features")
+    name = os.path.basename(run_id)
+    path = os.path.join(RUNS_DIR, name)
+    if not name or not os.path.isdir(path):
+        raise HTTPException(404, "run not found")
+    return filejournal.undo_run(path)
+
+
+@app.get("/api/runs/{run_id}/report")
+def run_report(run_id: str):
+    """Self-contained HTML report for one run (offline-viewable)."""
+    name = os.path.basename(run_id)
+    path = os.path.join(RUNS_DIR, name)
+    if not name or not os.path.isdir(path):
+        raise HTTPException(404, "run not found")
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(render_report(path))
+
+
+@app.post("/api/ask")
+def ask(req: AskRequest):
+    """Ask about my screen: read-only Q&A over the accessibility
+    tree.  Built-in mode answers extractively and says so; an LLM
+    planner's answer is labelled with its provider/model."""
+    cfg = load_config()
+    if not cfg.get("feature_ask_screen", True):
+        raise HTTPException(403, "Ask about screen is switched off "
+                                 "in Settings > Features")
+    if not req.question.strip():
+        raise HTTPException(400, "question is empty")
+    from .drivers import get_driver
+    driver = get_driver(None if cfg.get("driver", "auto") == "auto"
+                        else cfg["driver"])
+    observation = driver.observe()
+    mode = cfg["planner"]
+    planner, mode_label = get_planner(
+        mode, model=cfg["model"], known_apps=base_known_apps(),
+        memory=MANAGER.memory, providers=cfg.get("providers"),
+        customs=cfg.get("custom_providers"))
+    completer = None
+    complete = getattr(planner, "complete_text", None)
+    if callable(complete):
+        completer = complete
+    return answer_question(req.question.strip(), observation,
+                           planner_display(mode_label),
+                           completer=completer)
+
+
+@app.post("/api/routines/describe")
+def routines_describe(req: DescribeRequest):
+    """Plain-words routine draft.  The built-in parser handles the
+    common shapes; with an LLM planner configured, its JSON draft
+    is tried first and the parser is the fallback.  Either way the
+    draft is shown for confirmation before anything is saved."""
+    cfg = load_config()
+    text = req.text.strip()
+    if not text:
+        raise HTTPException(400, "description is empty")
+    planner, mode_label = get_planner(
+        cfg["planner"], model=cfg["model"],
+        known_apps=base_known_apps(), memory=MANAGER.memory,
+        providers=cfg.get("providers"),
+        customs=cfg.get("custom_providers"))
+    complete = getattr(planner, "complete_text", None)
+    if callable(complete):
+        try:
+            raw = complete(
+                "Turn the user's sentence into a routine draft. "
+                "Reply with ONLY a JSON object: {\"goal\": str, "
+                "\"schedule\": cron string or null, \"trigger\": "
+                "{\"folder\": path} or null}.  Schedules: 'every "
+                "morning' = '0 9 * * *'.  If you cannot, reply "
+                "{\"error\": \"reason\"}.",
+                text)
+            draft = json.loads(raw)
+            if draft.get("goal") and not draft.get("error"):
+                return {"draft": {"goal": draft["goal"],
+                                  "schedule": draft.get("schedule"),
+                                  "trigger": draft.get("trigger")},
+                        "via": planner_display(mode_label)}
+        except Exception:
+            pass  # fall through to the built-in parser
+    try:
+        return {"draft": describe_routine(text), "via": "Built-in"}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+# ---------------------------------------------------------------------------
+# v3.4 endpoints: diagnostics, templates, estimates
+# ---------------------------------------------------------------------------
+
+class TemplateRequest(BaseModel):
+    name: str
+    goal: str
+
+
+@app.get("/api/diagnostics")
+def diagnostics_get():
+    """Measured live, never hard-coded (diagnostics.py)."""
+    cfg = load_config()
+    from .drivers import get_driver
+    driver = get_driver(None if cfg.get("driver", "auto") == "auto"
+                        else cfg["driver"])
+    diag = diagnostics.collect(driver, cfg)
+    return {**diag, "summary": diagnostics.summary_text(diag)}
+
+
+@app.get("/api/templates")
+def templates_list():
+    return {"builtin": builtin_templates(),
+            "personal": MANAGER.templates.list()}
+
+
+@app.post("/api/templates")
+def templates_create(req: TemplateRequest):
+    try:
+        return MANAGER.templates.add(req.name, req.goal)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/api/templates/{template_id}")
+def templates_delete(template_id: str):
+    if not MANAGER.templates.delete(template_id):
+        raise HTTPException(404, "template not found")
+    return {"ok": True}
+
+
+@app.post("/api/templates/from-run")
+def templates_from_run(req: FromRunRequest):
+    """Save a history run as a personal template (its goal,
+    verbatim — running it goes through the normal path)."""
+    run_dir = os.path.join(RUNS_DIR, req.run_id)
+    if not os.path.isdir(run_dir):
+        raise HTTPException(404, "run not found")
+    events = read_log(os.path.join(run_dir, "log.jsonl"))
+    start = next((e for e in events if e["kind"] == "run_start"),
+                 None)
+    if not start:
+        raise HTTPException(400, "run has no goal recorded")
+    try:
+        return MANAGER.templates.add(req.name, start["goal"])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/api/estimate")
+def estimate_get(goal: str = ""):
+    """History-derived estimate, or null — never invented."""
+    cfg = load_config()
+    if not cfg.get("feature_estimates", True) or not goal.strip():
+        return {"estimate": None}
+    est = estimates.estimate_for_goal(goal.strip(), RUNS_DIR)
+    return {"estimate": est,
+            "text": estimates.format_estimate(est) if est else None}
+
+
+@app.post("/api/routines/from-run-parameterized")
+def routines_from_run_parameterized(req: FromRunRequest):
+    """Teach a routine from history (v3.3): like from-run, but the
+    goal's path literals become parameters with the original
+    values as defaults."""
+    run_dir = os.path.join(RUNS_DIR, req.run_id)
+    if not os.path.isdir(run_dir):
+        raise HTTPException(404, "run not found")
+    try:
+        return record_parameterized(MANAGER.routines, req.name,
+                                    run_dir, schedule=req.schedule)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
     return {"ok": True, "deleted": name}
 
 
@@ -817,6 +1488,8 @@ def companion_auth(request: Request):
         raise HTTPException(401, "companion PIN required")
     token = secrets.token_urlsafe(24)
     MANAGER.companion_sessions[token] = time.time() + 12 * 3600
+    sounds.play("companion_connected", load_config(),
+                os.path.join(DATA_DIR, "sounds"))
     resp = JSONResponse({"ok": True})
     resp.set_cookie("dd_companion_session", token, max_age=12 * 3600,
                     httponly=True, samesite="lax")
@@ -891,12 +1564,13 @@ def routines_from_run(req: FromRunRequest):
 
 
 @app.post("/api/routines/{name}/run")
-def routines_run(name: str):
+def routines_run(name: str, req: RoutineRunRequest | None = None):
     routine = MANAGER.routines.get(name)
     if not routine:
         raise HTTPException(404, "routine not found")
     MANAGER.routines.mark_run(name)
-    return MANAGER.start_run(routine["goal"],
+    goal = render_goal(routine, (req.params if req else None))
+    return MANAGER.start_run(goal,
                              routine.get("planner_mode") or None,
                              routine_name=routine["name"])
 
@@ -1011,10 +1685,33 @@ def config_get():
 
 @app.post("/api/config")
 def config_post(cfg: dict):
+    if "theme" in cfg and cfg["theme"] not in THEMES:
+        raise HTTPException(400, "theme must be 'light' or 'dark'")
+    if "user_name" in cfg and not isinstance(cfg["user_name"], str):
+        raise HTTPException(400, "user_name must be text")
+    if "setup_complete" in cfg \
+            and not isinstance(cfg["setup_complete"], bool):
+        raise HTTPException(400, "setup_complete must be true or false")
     merged = load_config()
     for key in DEFAULT_CONFIG:
         if key in cfg:
             merged[key] = cfg[key]
+    if "user_name" in cfg:
+        # Stored trimmed and length-capped; blank is a legitimate
+        # value (the wizard's name step is optional).
+        merged["user_name"] = cfg["user_name"].strip()[:80]
+    if isinstance(cfg.get("sounds"), dict):
+        # Sounds merge field-wise so a partial update can't drop
+        # event toggles it didn't mention.
+        current = sounds.sounds_config(merged)
+        update = cfg["sounds"]
+        if "enabled" in update:
+            current["enabled"] = bool(update["enabled"])
+        if "volume" in update:
+            current["volume"] = update["volume"]
+        if isinstance(update.get("events"), dict):
+            current["events"].update(update["events"])
+        merged["sounds"] = current
     if "autonomy" in cfg:
         try:
             merged["autonomy"] = validate_policy(cfg["autonomy"])
@@ -1022,6 +1719,36 @@ def config_post(cfg: dict):
             raise HTTPException(400, str(exc))
     save_config(merged)
     return public_config(merged)
+
+
+# ---------------------------------------------------------------------------
+# Planner validation (v3.7): the error page's "Check again".
+# ---------------------------------------------------------------------------
+
+class PlannerValidateRequest(BaseModel):
+    planner: str | None = None
+
+
+@app.post("/api/planner/validate")
+def planner_validate(req: PlannerValidateRequest | None = None):
+    """Re-run pre-run planner validation and mirror the verdict
+    into state: a definitive problem (re)raises the error page, a
+    pass clears it.  Validates the configured planner unless the
+    caller names the mode the failed run used (a per-run planner
+    override).  Changes nothing else — validation is read-only,
+    and the fixes themselves go through the provider endpoints."""
+    cfg = load_config()
+    mode = (req.planner if req else None) or cfg["planner"]
+    problem = validation.validate_planner(mode, cfg)
+    with MANAGER.lock:
+        if problem is not None:
+            MANAGER.state["planner_error"] = {
+                **problem, "planner": mode,
+                "goal": MANAGER.state.get("goal", "")}
+        else:
+            MANAGER.state["planner_error"] = None
+        current = MANAGER.state["planner_error"]
+    return {"ok": problem is None, "planner_error": current}
 
 
 # ---------------------------------------------------------------------------
@@ -1135,6 +1862,40 @@ def providers_models(pid: str):
     except PlanError as exc:
         raise HTTPException(400, str(exc))
     return {"provider": pid, "models": models}
+
+
+class PullRequest(BaseModel):
+    model: str | None = None
+
+
+@app.post("/api/providers/ollama/pull")
+def providers_pull_ollama(req: PullRequest):
+    """Stream an Ollama model download as NDJSON progress events
+    (v3.6, built for the setup wizard's AI step).
+
+    Each line is one Ollama pull event (status, and total/completed
+    byte counts while a layer downloads).  A failure — Ollama down,
+    model unknown — arrives as a final {"error": ...} event rather
+    than a hung or half-dead stream, so the wizard can show it
+    inline and offer retry/skip.  Local path only: cloud providers
+    have nothing to download."""
+    cfg = load_config()
+    stored = (cfg.get("providers") or {}).get("ollama") or {}
+    model = (req.model or "").strip() \
+        or stored.get("model") or cfg["model"]
+    host = stored.get("base_url") \
+        or PROVIDER_REGISTRY["ollama"]["base_url"]
+    planner = OllamaPlanner(model=model, host=host)
+
+    def events():
+        try:
+            for event in planner.pull():
+                yield json.dumps(event) + "\n"
+        except PlanError as exc:
+            yield json.dumps({"error": str(exc)}) + "\n"
+
+    return StreamingResponse(events(),
+                             media_type="application/x-ndjson")
 
 
 @app.post("/api/custom-providers")
