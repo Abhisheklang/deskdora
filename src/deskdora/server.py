@@ -33,8 +33,14 @@ from .audit import RunLog, list_runs, read_log
 from .autonomy import (DEFAULT_POLICY, AutonomyPolicy, PolicyError,
                       validate_policy)
 from .memory import MemoryStore, learn_from_log
+from .backup import (BackupError, build_backup, parse_backup,
+                     preview_backup)
+from .gguf import (GgufError, check_model_file,
+                   model_name_from_filename, validate_model_name)
+from .hotkey import parse_combo
 from .planners import (PROVIDER_REGISTRY, OllamaPlanner, PlanError,
-                       get_planner, make_provider_planner,
+                       PullAggregator, get_planner,
+                       make_provider_planner,
                        validate_custom_provider)
 from .proactive import ProposalStore, ProactiveWatcher
 from .queue import BusyError, TaskQueue
@@ -82,6 +88,9 @@ DEFAULT_CONFIG = {
     "proposals_enabled": True,   # proactive watcher scanning
     # v3.3 features
     "sounds": json.loads(json.dumps(sounds.DEFAULT_SOUNDS)),
+    # Global hotkey (v3.7.3): bound by the window process on X11
+    # while the app runs; see hotkey.py for the platform truth.
+    "hotkey": {"enabled": True, "combo": "Ctrl+Alt+D"},
     "dry_run_default": False,    # plan approval before runs, by default
     "app_deny_list": [],         # per-app permissions: denied app names
     "feature_app_permissions": True,  # master switch for the deny list
@@ -323,8 +332,27 @@ class RunManager:
             # the two is set — page for definitive, pop-up for
             # unreachable.
             "planner_error": None,
+            # Completion payload (v3.7.2): set ONLY when a run
+            # finishes successfully — goal, steps executed and
+            # elapsed time as measured here, never guessed by the
+            # client.  The Run view's "work done" card and the
+            # floating window's DONE state render this; a failed or
+            # killed run never sets it and keeps its own end state.
+            # Cleared by the next run, by reset, and by the dismiss
+            # endpoint.
+            "completion": None,
+            # Tone dispatch queue (v3.7.2): the server resolves
+            # each sound event to its configured tone (sounds
+            # module — master switch + per-event selection) and
+            # queues it here; the app window plays what it finds
+            # via WebAudio.  Playback moved into the window
+            # because the old paplay path was silently dead
+            # wherever paplay or an audio server was missing —
+            # which included every environment the user ran in.
+            "tone_events": [],
             "source": "ui",
         }
+        self._tone_seq = 0
         self.kill = KillSwitch()
         self.pause_gate = PauseGate()
         # Kill-switch wedge fix (v3.4.1): the kill switch used to
@@ -376,8 +404,7 @@ class RunManager:
 
     def _queue_drained(self):
         cfg = load_config()
-        sounds.play("queue_finished", cfg,
-                    os.path.join(DATA_DIR, "sounds"))
+        self.emit_tone("queue_finished", cfg)
         snap = self.queue.snapshot()
         finished = [it for it in snap["items"]
                     if it["status"] in ("success", "failed", "blocked",
@@ -409,6 +436,24 @@ class RunManager:
         except HTTPException as exc:
             return False, str(exc.detail)
 
+    # -- tone dispatch (v3.7.2): resolve an event to its configured
+    # tone and queue it for the window to play.  The sounds module
+    # owns the gating (master switch, per-event selection); a
+    # silent event queues nothing at all.  The queue is capped and
+    # rides /api/status in the state payload.
+    def emit_tone(self, event, cfg=None):
+        tone = sounds.resolve_tone(
+            cfg if cfg is not None else load_config(), event)
+        if tone is None:
+            return False
+        with self.lock:
+            self._tone_seq += 1
+            entry = {"seq": self._tone_seq, "event": event,
+                     "tone": tone, "at": time.time()}
+            self.state["tone_events"] = (
+                self.state["tone_events"] + [entry])[-8:]
+        return True
+
     # -- confirmation policy: blocks the agent thread until the UI answers
     def ui_policy(self, step, description=""):
         cid = uuid.uuid4().hex[:8]
@@ -418,8 +463,7 @@ class RunManager:
                   "approved": None}
         with self.lock:
             self.pending = record
-        sounds.play("confirmation_waiting", load_config(),
-                    os.path.join(DATA_DIR, "sounds"))
+        self.emit_tone("confirmation_waiting", load_config())
         notify.notify("confirmation_waiting", load_config(),
                       body=(description or "DeskDora needs a "
                             "confirmation to continue.")[:140])
@@ -485,6 +529,7 @@ class RunManager:
                                "result": None, "source": source,
                                "connection_error": None,
                                "planner_error": None,
+                               "completion": None,
                                "pending_plan": None})
             self.progress = {"step_index": 0, "step_total": 0,
                              "done": 0, "current_action": "Planning",
@@ -496,13 +541,12 @@ class RunManager:
             self._kill_tripped_at = None
         self.kill.reset()
         self.pause_gate.clear()
-        # Sound tones (v3.3): fire-and-forget, never blocking.
+        # Sound tones: dispatched to the window's tone queue,
+        # never blocking (see emit_tone).
         if source == "ui":
-            sounds.play("command_sent", cfg,
-                        os.path.join(DATA_DIR, "sounds"))
+            self.emit_tone("command_sent", cfg)
         elif source == "companion":
-            sounds.play("command_received", cfg,
-                        os.path.join(DATA_DIR, "sounds"))
+            self.emit_tone("command_received", cfg)
         if dry_run is None:
             dry_run = bool(cfg.get("dry_run_default"))
 
@@ -608,12 +652,10 @@ class RunManager:
                                     "planner": mode}
                             notify.notify("connection_failed", cfg,
                                           body=payload["headline"])
-                    sounds.play(
-                        "run_completed"
-                        if result.get("status") == "success"
-                        else "run_failed"
-                        if result.get("status") == "failed"
-                        else "", cfg, os.path.join(DATA_DIR, "sounds"))
+                    if result.get("status") == "success":
+                        self.emit_tone("run_completed", cfg)
+                    elif result.get("status") == "failed":
+                        self.emit_tone("run_failed", cfg)
                     if result.get("status") == "success":
                         notify.notify(
                             "run_completed", cfg,
@@ -658,6 +700,28 @@ class RunManager:
                     if generation == self._run_generation:
                         self.state["running"] = False
                         self.state["result"] = result
+                        if result.get("status") == "success":
+                            # The completion moment (v3.7.2): a
+                            # successful finish is its own state,
+                            # with the numbers as measured here —
+                            # the UIs render this payload instead of
+                            # reconstructing an ending from client-
+                            # side step tracking.  Failed and killed
+                            # runs never reach this branch.
+                            started = self.progress.get("started_at")
+                            finished_at = time.time()
+                            self.state["completion"] = {
+                                "goal": goal,
+                                "steps": int(result.get(
+                                    "steps_executed",
+                                    self.progress.get("done", 0))
+                                    or 0),
+                                "elapsed_seconds": (
+                                    round(finished_at - started, 1)
+                                    if started else None),
+                                "finished_at": finished_at,
+                                "answer": result.get("answer") or "",
+                            }
                         if self._run_cancel is cancel_event:
                             self._run_cancel = None
 
@@ -864,11 +928,24 @@ class RunManager:
                                "run_dir": None, "result": None,
                                "last_event": None, "source": "ui",
                                "connection_error": None,
-                               "planner_error": None})
+                               "planner_error": None,
+                               "completion": None})
             self.progress = {"step_index": 0, "step_total": 0,
                              "done": 0, "current_action": ""}
         self.pause_gate.clear()
         self.kill.reset()
+        return {"ok": True}
+
+    def dismiss_completion(self):
+        """Dismiss the completion state (v3.7.2): the user has seen
+        the "work done" moment and moved on.  Only the completion
+        marker clears — the run's result stays for History and the
+        state pill until reset or the next run, exactly as before.
+        A live run refuses: there is nothing to dismiss yet."""
+        with self.lock:
+            if self.state["running"]:
+                raise HTTPException(409, "a run is in progress")
+            self.state["completion"] = None
         return {"ok": True}
 
     def progress_payload(self):
@@ -1132,6 +1209,13 @@ def reset():
     return MANAGER.reset_state()
 
 
+@app.post("/api/completion/dismiss")
+def completion_dismiss():
+    """Dismiss the success completion state (v3.7.2) — the user
+    has seen the "work done" moment and moved on."""
+    return MANAGER.dismiss_completion()
+
+
 @app.post("/api/confirmations/{cid}")
 def confirm(cid: str, req: ConfirmRequest):
     return MANAGER.answer_confirmation(cid, req.approved)
@@ -1187,12 +1271,13 @@ def run_delete(run_id: str):
 
 @app.post("/api/sound")
 def sound_test(req: SoundRequest):
-    """Play one event tone (the Settings test buttons, and the
-    app window's app-opened tone)."""
+    """Queue one event tone for the window to play (the app
+    window's app-opened tone, posted by the window shell at
+    launch).  Settings previews no longer come through here —
+    they play locally in the page, so a preview can audition the
+    tone currently picked, saved or not."""
     cfg = load_config()
-    played = sounds.play(req.event, cfg,
-                         os.path.join(DATA_DIR, "sounds"),
-                         force=True)
+    played = MANAGER.emit_tone(req.event, cfg)
     return {"ok": played, "event": req.event}
 
 
@@ -1488,8 +1573,7 @@ def companion_auth(request: Request):
         raise HTTPException(401, "companion PIN required")
     token = secrets.token_urlsafe(24)
     MANAGER.companion_sessions[token] = time.time() + 12 * 3600
-    sounds.play("companion_connected", load_config(),
-                os.path.join(DATA_DIR, "sounds"))
+    MANAGER.emit_tone("companion_connected", load_config())
     resp = JSONResponse({"ok": True})
     resp.set_cookie("dd_companion_session", token, max_age=12 * 3600,
                     httponly=True, samesite="lax")
@@ -1692,6 +1776,18 @@ def config_post(cfg: dict):
     if "setup_complete" in cfg \
             and not isinstance(cfg["setup_complete"], bool):
         raise HTTPException(400, "setup_complete must be true or false")
+    if "hotkey" in cfg:
+        hk = cfg["hotkey"]
+        if not isinstance(hk, dict):
+            raise HTTPException(400, "hotkey must be an object")
+        if "enabled" in hk and not isinstance(hk["enabled"], bool):
+            raise HTTPException(400, "hotkey.enabled must be "
+                                     "true or false")
+        if "combo" in hk:
+            try:
+                parse_combo(hk["combo"])
+            except ValueError as exc:
+                raise HTTPException(400, f"hotkey: {exc}")
     merged = load_config()
     for key in DEFAULT_CONFIG:
         if key in cfg:
@@ -1702,7 +1798,10 @@ def config_post(cfg: dict):
         merged["user_name"] = cfg["user_name"].strip()[:80]
     if isinstance(cfg.get("sounds"), dict):
         # Sounds merge field-wise so a partial update can't drop
-        # event toggles it didn't mention.
+        # event selections it didn't mention.  Tone selections
+        # validate strictly, like every other setting: an unknown
+        # event or a tone that doesn't exist is a 400, never a
+        # silent save of a value nothing can play.
         current = sounds.sounds_config(merged)
         update = cfg["sounds"]
         if "enabled" in update:
@@ -1710,8 +1809,21 @@ def config_post(cfg: dict):
         if "volume" in update:
             current["volume"] = update["volume"]
         if isinstance(update.get("events"), dict):
-            current["events"].update(update["events"])
+            try:
+                sounds.validate_event_tones(update["events"])
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            for event, value in update["events"].items():
+                current["events"][event] = \
+                    sounds._migrate_value(event, value)
         merged["sounds"] = current
+    if isinstance(cfg.get("hotkey"), dict):
+        # Field-wise, like sounds: a partial update (just the
+        # toggle) must not drop the recorded combo.
+        stored_hk = {"enabled": True, "combo": "Ctrl+Alt+D"}
+        stored_hk.update(load_config().get("hotkey") or {})
+        stored_hk.update(cfg["hotkey"])
+        merged["hotkey"] = stored_hk
     if "autonomy" in cfg:
         try:
             merged["autonomy"] = validate_policy(cfg["autonomy"])
@@ -1727,6 +1839,141 @@ def config_post(cfg: dict):
 
 class PlannerValidateRequest(BaseModel):
     planner: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# Settings backup: export / import (v3.7.3).  The document carries
+# setup only — config (secrets scrubbed by backup.py), routines,
+# personal templates.  Import is preview-then-confirm, and every
+# apply first snapshots the CURRENT state as a pre-import backup
+# the same section can restore.
+# ---------------------------------------------------------------------------
+
+def _backup_stores():
+    # The same stores the rest of the API reads and writes —
+    # one source of truth for routines and templates.
+    return MANAGER.routines, MANAGER.templates
+
+
+def _current_backup_doc():
+    routines, templates = _backup_stores()
+    return build_backup(load_config(), routines.list(),
+                        templates.list())
+
+
+def _read_backup_file(path):
+    path = (path or "").strip()
+    if not path:
+        raise HTTPException(400, "Enter the path to a backup file.")
+    if not os.path.isfile(path):
+        raise HTTPException(400, f"No file exists at {path}.")
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except Exception:
+        raise HTTPException(
+            400, "That file couldn't be read as a backup — it "
+                 "isn't valid JSON.")
+    try:
+        return parse_backup(data)
+    except BackupError as exc:
+        raise HTTPException(400, str(exc))
+
+
+def _apply_backup(doc):
+    """Snapshot current state, then apply the backup.  Returns
+    the pre-import snapshot's path."""
+    routines, templates = _backup_stores()
+    backup_dir = os.path.join(DATA_DIR, "backups")
+    os.makedirs(backup_dir, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    pre_path = os.path.join(backup_dir, f"pre-import-{stamp}.json")
+    with open(pre_path, "w") as fh:
+        json.dump(_current_backup_doc(), fh, indent=2)
+    # Config: the backup's config over the defaults, through the
+    # same validators the settings endpoint applies.
+    new_config = json.loads(json.dumps(DEFAULT_CONFIG))
+    new_config.update(doc["config"])
+    if "theme" in new_config and new_config["theme"] not in THEMES:
+        raise HTTPException(400, "theme must be 'light' or 'dark'")
+    if isinstance(new_config.get("sounds"), dict):
+        new_config["sounds"] = sounds.sounds_config(new_config)
+    if "hotkey" in new_config:
+        try:
+            parse_combo((new_config["hotkey"] or {}).get("combo")
+                        or "")
+        except (ValueError, AttributeError) as exc:
+            raise HTTPException(400, f"hotkey: {exc}")
+    if "autonomy" in new_config:
+        try:
+            new_config["autonomy"] = validate_policy(
+                new_config["autonomy"])
+        except PolicyError as exc:
+            raise HTTPException(400, str(exc))
+    save_config(new_config)
+    # Routines: replace the set with the backup's definitions.
+    for existing in routines.list():
+        routines.delete(existing["name"])
+    for routine in doc["routines"]:
+        routines.save(routine["name"], routine["goal"],
+                      planner_mode=routine.get("planner_mode")
+                      or "",
+                      schedule=routine.get("schedule"),
+                      trigger=routine.get("trigger"),
+                      goal_template=routine.get("goal_template"),
+                      params=routine.get("params") or [])
+    templates.replace_all(doc["templates"])
+    return pre_path
+
+
+@app.get("/api/backup/export")
+def backup_export():
+    doc = _current_backup_doc()
+    return JSONResponse(
+        doc, headers={"Content-Disposition":
+                      'attachment; filename="deskdora-backup.json"'})
+
+
+class BackupPathRequest(BaseModel):
+    path: str | None = None
+    confirm: bool = False
+
+
+@app.post("/api/backup/preview")
+def backup_preview(req: BackupPathRequest):
+    return preview_backup(_read_backup_file(req.path))
+
+
+@app.post("/api/backup/import")
+def backup_import(req: BackupPathRequest):
+    if not req.confirm:
+        raise HTTPException(
+            400, "Import needs the confirmation step — preview "
+                 "the backup and confirm before applying it.")
+    doc = _read_backup_file(req.path)
+    pre_path = _apply_backup(doc)
+    return {"ok": True, "pre_import_backup": pre_path,
+            "preview": preview_backup(doc)}
+
+
+@app.post("/api/backup/restore-preimport")
+def backup_restore_preimport():
+    backup_dir = os.path.join(DATA_DIR, "backups")
+    try:
+        candidates = sorted(
+            f for f in os.listdir(backup_dir)
+            if f.startswith("pre-import-")
+            and f.endswith(".json"))
+    except FileNotFoundError:
+        candidates = []
+    if not candidates:
+        raise HTTPException(
+            400, "There is no pre-import backup to restore yet.")
+    doc = _read_backup_file(
+        os.path.join(backup_dir, candidates[-1]))
+    pre_path = _apply_backup(doc)
+    return {"ok": True, "restored": candidates[-1],
+            "pre_import_backup": pre_path}
 
 
 @app.post("/api/planner/validate")
@@ -1868,29 +2115,104 @@ class PullRequest(BaseModel):
     model: str | None = None
 
 
+def _ollama_planner(cfg):
+    stored = (cfg.get("providers") or {}).get("ollama") or {}
+    host = stored.get("base_url") \
+        or PROVIDER_REGISTRY["ollama"]["base_url"]
+    return OllamaPlanner(model=stored.get("model") or cfg["model"],
+                         host=host)
+
+
+@app.get("/api/providers/ollama/installed")
+def providers_ollama_installed():
+    """The models Ollama has on this machine, live from /api/tags
+    (v3.7.2).  reachable=False is a 200, not an error: the picker
+    needs to say 'Ollama isn't running' in plain words, which is
+    a normal state, not a failure of this endpoint."""
+    planner = _ollama_planner(load_config())
+    try:
+        models = planner.installed_models()
+    except PlanError:
+        return {"reachable": False, "models": []}
+    return {"reachable": True, "models": models}
+
+
 @app.post("/api/providers/ollama/pull")
 def providers_pull_ollama(req: PullRequest):
     """Stream an Ollama model download as NDJSON progress events
     (v3.6, built for the setup wizard's AI step).
 
-    Each line is one Ollama pull event (status, and total/completed
-    byte counts while a layer downloads).  A failure — Ollama down,
-    model unknown — arrives as a final {"error": ...} event rather
-    than a hung or half-dead stream, so the wizard can show it
-    inline and offer retry/skip.  Local path only: cloud providers
-    have nothing to download."""
+    Each line is one Ollama pull event enriched by PullAggregator
+    (v3.7.2): Ollama reports bytes per layer, so the raw events
+    carry completed_all / total_all / percent for the WHOLE
+    model alongside the layer's own numbers — the UI renders the
+    aggregates.  A failure — Ollama down, model unknown — arrives
+    as a final {"error": ...} event rather than a hung or
+    half-dead stream, so the wizard can show it inline and offer
+    retry/skip.  Local path only: cloud providers have nothing
+    to download."""
     cfg = load_config()
     stored = (cfg.get("providers") or {}).get("ollama") or {}
     model = (req.model or "").strip() \
         or stored.get("model") or cfg["model"]
-    host = stored.get("base_url") \
-        or PROVIDER_REGISTRY["ollama"]["base_url"]
-    planner = OllamaPlanner(model=model, host=host)
+    planner = _ollama_planner(cfg)
+    planner.model = model
 
     def events():
+        agg = PullAggregator()
         try:
             for event in planner.pull():
-                yield json.dumps(event) + "\n"
+                yield json.dumps(agg.feed(event)) + "\n"
+        except PlanError as exc:
+            yield json.dumps({"error": str(exc)}) + "\n"
+
+    return StreamingResponse(events(),
+                             media_type="application/x-ndjson")
+
+
+class ImportCheckRequest(BaseModel):
+    path: str | None = None
+
+
+class ImportRequest(BaseModel):
+    path: str | None = None
+    name: str | None = None
+
+
+@app.post("/api/providers/ollama/import/check")
+def providers_ollama_import_check(req: ImportCheckRequest):
+    """Verify a .gguf file BEFORE importing (v3.7.2): existence,
+    extension, GGUF magic, and the header's declared name /
+    architecture.  Only the header is read — never the weights."""
+    try:
+        info = check_model_file(req.path or "")
+    except GgufError as exc:
+        raise HTTPException(400, str(exc))
+    return {"ok": True, **info,
+            "suggested_name": model_name_from_filename(req.path)}
+
+
+@app.post("/api/providers/ollama/import")
+def providers_ollama_import(req: ImportRequest):
+    """Import a local .gguf file into Ollama (v3.7.2), streamed
+    as NDJSON progress in the same shape as the pull endpoint so
+    one UI renderer serves both.  The file is validated first
+    (header check); Ollama's create API does the importing —
+    DeskDora never loads the model itself."""
+    try:
+        check_model_file(req.path or "")
+        name = validate_model_name(
+            req.name or model_name_from_filename(req.path or ""))
+    except GgufError as exc:
+        raise HTTPException(400, str(exc))
+    planner = _ollama_planner(load_config())
+
+    def events():
+        agg = PullAggregator()
+        try:
+            for event in planner.create_from_file(
+                    name, (req.path or "").strip()):
+                yield json.dumps(agg.feed(event)) + "\n"
         except PlanError as exc:
             yield json.dumps({"error": str(exc)}) + "\n"
 

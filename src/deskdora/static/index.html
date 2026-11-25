@@ -111,6 +111,10 @@ button{font-family:inherit}
 .rnav.active svg{color:var(--lime-ink)}
 .rail-foot{margin-top:auto;border-top:1px solid var(--line-soft);
   padding:12px 6px 14px;display:flex;flex-direction:column;align-items:center;gap:9px}
+.set-foot{margin-top:38px;border-top:1px solid var(--line-soft);padding-top:16px;display:flex;align-items:center;gap:10px;color:var(--text2);font-size:13px}
+.set-foot a{display:inline-flex;color:inherit;text-decoration:none}
+.set-foot a:hover{color:var(--lime-ink)}
+.set-foot svg{width:20px;height:20px;fill:currentColor}
 .rail-dot{width:11px;height:11px;border-radius:50%;background:var(--text3)}
 .rail-dot.run{background:var(--lime-live);animation:pulse 1.2s ease-in-out infinite}
 .rail-dot.wait{background:var(--mustard);animation:pulse 1.2s ease-in-out infinite}
@@ -704,6 +708,11 @@ select:focus{outline:none;border-color:var(--lime-ink)}
           <div class="seg-meta"><span id="segText">STEPS 0 / 0</span><span id="segPct"></span></div>
           <p class="voice" id="voiceRun">&ldquo;Working on it.&rdquo;</p>
           <button class="ghost-btn" id="runAgainBtn" hidden>Run another task</button>
+          <div id="doneCard" hidden style="margin-top:26px">
+            <div class="sec-head"><span class="sec-no">&#10003;</span><span class="sec-name">WORK DONE</span><span class="rule"></span><span class="sec-note" id="doneMeta"></span></div>
+            <p class="hint" style="margin:8px 0 0">The full story — every step, with screenshots — is in the log below.</p>
+            <div style="margin-top:12px"><button class="ghost-btn" id="doneDismissBtn">Dismiss</button></div>
+          </div>
         </div>
 
         <div id="planCard" hidden style="margin-top:26px">
@@ -899,12 +908,12 @@ select:focus{outline:none;border-color:var(--lime-ink)}
 
   <!-- ======================= BENCHMARK VIEW ======================= -->
   <section id="view-benchmark" class="view" hidden>
-    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">BENCHMARK</span><span class="rule"></span><span class="sec-note">END-STATE VERIFIED</span></div>
+    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">BENCHMARK</span><span class="rule"></span><span class="sec-note">RESULTS CHECKED</span></div>
     <h2 class="view-head">Measured,<br>not promised<span class="lime-dot">.</span></h2>
     <div class="kpi-strip">
       <div class="kpi"><div class="kpi-num lime-n" id="kpiPass">—</div><div class="kpi-lab">Tasks passed</div></div>
       <div class="kpi"><div class="kpi-num" id="kpiFail">—</div><div class="kpi-lab">Tasks failed</div></div>
-      <div class="kpi"><div class="kpi-num" id="kpiVerified">—</div><div class="kpi-lab">Assertion-verified</div></div>
+      <div class="kpi"><div class="kpi-num" id="kpiVerified">—</div><div class="kpi-lab">End states checked</div></div>
     </div>
     <div class="scorebar"><i id="scoreFill"></i></div>
     <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">TASKS</span><span class="rule"></span><span class="sec-note" id="benchNote">—</span></div>
@@ -958,7 +967,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
           <button type="button" data-theme-val="light">Light</button>
           <button type="button" data-theme-val="dark">Dark</button>
         </span>
-        <span class="hint">Applies immediately and is remembered. Light is the default — it reads better in screen recordings.</span></div>
+        <span class="hint">Applies immediately and is remembered. Light is the default.</span></div>
       <div class="frow2"><span class="mono-lab">Your name</span>
         <input type="text" id="cfgName" placeholder="e.g. Ada" autocomplete="name" maxlength="80">
         <span class="hint">From the setup wizard — used only to greet you there. Saved with SAVE SETTINGS.</span></div>
@@ -976,7 +985,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
 
     <div style="margin-top:38px" id="settingsProviders">
       <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">AI PROVIDERS</span><span class="rule"></span><span class="sec-note">OPT-IN — YOUR OWN KEYS</span></div>
-      <p class="set-note" style="margin:0 0 14px">When a cloud planner is active, your goal and a text summary of your screen are sent to that provider.</p>
+      <p class="set-note" style="margin:0 0 14px">The brain can run offline on this computer — Ollama, LM Studio, or the built-in planner — or online through a cloud provider with your own API key. When a cloud planner is active, your goal and a text summary of your screen are sent to that provider.</p>
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Provider</span>
           <span><select id="provSelect" aria-label="Provider to configure"></select></span>
@@ -1063,7 +1072,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
           <button class="pill-btn ghosty" id="apiKeyRevoke">REVOKE</button>
           <span class="shot-lab" id="apiKeyMsg" style="margin-left:12px"></span></span></div>
         <div class="frow2"><span class="mono-lab">MCP server</span>
-          <span class="set-note">Connect an MCP client with the command <span class="mono">deskdora-mcp</span> (stdio) — setup in the README.</span></div>
+          <span class="set-note">Connect an MCP client with the command <span class="mono">deskdora-mcp</span> — setup in the README.</span></div>
         <div class="frow2"><span class="mono-lab">Screen share</span>
           <span><label class="switch"><input type="checkbox" id="shareToggle"><i></i></label>
           <span class="shot-lab" id="shareState" style="margin-left:12px">OFF</span></span>
@@ -1110,7 +1119,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
           <span class="hint">Same setting as Proactive &amp; Companion above.</span></div>
         <div class="frow2"><span class="mono-lab">Companion</span>
           <label class="switch"><input type="checkbox" id="featCompanion"><i></i></label>
-          <span class="hint">The phone companion page and its endpoints. Off refuses them all.</span></div>
+          <span class="hint">The phone companion page and phone control. Off refuses them all.</span></div>
         <div class="frow2"><span class="mono-lab">Screen share</span>
           <label class="switch"><input type="checkbox" id="featShare"><i></i></label>
           <span class="hint">Same setting as Access above — a paired companion can watch this screen.</span></div>
@@ -1175,7 +1184,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Sound tones</span>
           <label class="switch"><input type="checkbox" id="sndMaster"><i></i></label>
-          <span class="hint">Master switch for the event tones below.</span></div>
+          <span class="hint">Master switch — off silences every tone below. Each event picks its own tone, or Off; PLAY previews the pick.</span></div>
         <div class="frow2"><span class="mono-lab">Volume</span>
           <input type="range" id="sndVolume" min="0" max="100" step="5" style="max-width:220px">
           <span class="hint">Saved with SAVE SETTINGS.</span></div>
@@ -1187,6 +1196,41 @@ select:focus{outline:none;border-color:var(--lime-ink)}
       <div class="sec-head"><span class="sec-no">09</span><span class="sec-name">NOTIFICATIONS</span><span class="rule"></span><span class="sec-note">DESKTOP — ONE PER EVENT</span></div>
       <div class="form-rows" id="ntfRows"></div>
       <p class="hint" style="margin-top:10px">Saved with SAVE SETTINGS. The master switch is Features → Notifications above.</p>
+    </div>
+
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">10</span><span class="sec-name">GLOBAL HOTKEY</span><span class="rule"></span><span class="sec-note">SUMMON DESKDORA FROM ANYWHERE</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Hotkey</span>
+          <label class="switch"><input type="checkbox" id="hkEnabled"><i></i></label>
+          <span class="hint">Master switch — off releases the shortcut completely.</span></div>
+        <div class="frow2"><span class="mono-lab">Shortcut</span>
+          <span><input type="text" id="hkCombo" readonly style="max-width:220px">
+          <button class="pill-btn ghosty" id="hkRecord" type="button">RECORD</button></span>
+          <span class="hint">Press RECORD, then the key combination. It raises the DeskDora window with the goal box focused. Works on X11 while DeskDora is running; under Wayland, global hotkeys are restricted by the compositor and the shortcut may not register there. Saved with SAVE SETTINGS.</span></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">11</span><span class="sec-name">BACKUP</span><span class="rule"></span><span class="sec-note">YOUR SETUP, IN ONE FILE</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Export</span>
+          <span><a class="pill-btn lime" href="/api/backup/export" download="deskdora-backup.json" style="text-decoration:none;display:inline-block">EXPORT BACKUP</a></span>
+          <span class="hint">Downloads deskdora-backup.json: your settings, provider configuration, routines and templates. API keys and the companion PIN are NOT included — you&rsquo;ll re-enter them after an import. Audit logs and run history aren&rsquo;t setup, so they aren&rsquo;t included.</span></div>
+        <div class="frow2"><span class="mono-lab">Import</span>
+          <input type="text" id="bkPath" placeholder="Path to deskdora-backup.json on this computer">
+          <span class="hint">Point at a backup file, preview what it would change, then confirm. Before anything is applied, your current setup is saved as a pre-import backup.</span></div>
+        <div class="frow2"><span class="mono-lab"></span>
+          <span><button class="pill-btn ghosty" id="bkPreviewBtn" type="button">PREVIEW IMPORT</button>
+          <button class="pill-btn lime" id="bkImportBtn" type="button" hidden>CONFIRM IMPORT</button>
+          <button class="pill-btn ghosty" id="bkRestoreBtn" type="button">RESTORE PRE-IMPORT BACKUP</button>
+          <span class="shot-lab" id="bkMsg" style="margin-left:12px"></span></span></div>
+        <div class="frow2" id="bkPreviewRow" hidden><span class="mono-lab">This backup</span>
+          <span class="set-note" id="bkPreview"></span></div>
+      </div>
+    </div>
+    <div class="set-foot">
+      <a href="https://github.com/Abhisheklang" target="_blank" rel="noreferrer" aria-label="GitHub profile of Abhisheklang"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" /></svg></a>
     </div>
   </section>
   </main>
@@ -1284,7 +1328,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
       <h2 class="wiz-title">Pick a<br>look<span class="lime-dot">.</span></h2>
       <p class="wiz-lede">The whole app re-skins the moment you choose &mdash;
         this page included, so you see the result before you commit.
-        Light is the default; it reads better in screen recordings.</p>
+        Light is the default.</p>
       <div class="wiz-panel">
         <span class="seg" id="wizTheme" role="group" aria-label="Appearance theme">
           <button type="button" data-wiz-theme="light">Light</button>
@@ -1295,14 +1339,46 @@ select:focus{outline:none;border-color:var(--lime-ink)}
 
     <section class="wiz-step" data-wiz-step="2" hidden>
       <h2 class="wiz-title">Choose the<br>brain<span class="lime-dot">.</span></h2>
-      <p class="wiz-lede">DeskDora plans with a local model by default &mdash;
-        nothing leaves this machine. Cloud providers are opt-in and use
-        your own API key.</p>
+      <p class="wiz-lede">DeskDora&rsquo;s brain can run offline on this
+        computer, or online through a cloud provider with your own API
+        key &mdash; the choice is yours, and you can change it later.
+        Offline is the default: nothing leaves this machine unless you
+        choose a cloud provider.</p>
       <div class="wiz-panel">
         <div class="frow2"><span class="mono-lab">Provider</span>
           <span><select id="wizProvider" class="wiz-input" aria-label="AI provider"></select></span></div>
+        <div id="wizAiGroups">
+          <p class="hint"><strong>Offline &mdash; on this computer:</strong>
+            runs locally, nothing leaves the machine. Ollama needs a
+            one-time model download.</p>
+          <p class="hint"><strong>Online &mdash; cloud, your API key:</strong>
+            cloud providers receive your goal and a text summary of your
+            screen. Needs internet and your own key.</p>
+        </div>
         <div id="wizAiBody"></div>
         <div class="wiz-err" id="wizAiError" role="alert"></div>
+        <div id="wizCustomBlock">
+          <p class="hint" style="margin-top:20px"><strong>Add a custom
+            provider</strong> — a provider that isn&rsquo;t in the list?
+            Add its API address and your key.</p>
+          <div class="frow2"><span class="mono-lab">Name</span>
+            <input type="text" id="wizCustName" placeholder="e.g. My gateway"></div>
+          <div class="frow2"><span class="mono-lab">Protocol</span>
+            <span><select id="wizCustProtocol" class="wiz-input" aria-label="Custom provider protocol">
+              <option value="openai">OpenAI-compatible</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="gemini">Gemini-style</option>
+            </select></span></div>
+          <div class="frow2"><span class="mono-lab">API address</span>
+            <input type="text" id="wizCustBase" placeholder="https://…"></div>
+          <div class="frow2"><span class="mono-lab">API key</span>
+            <input type="password" id="wizCustKey" placeholder="Paste API key" autocomplete="off"></div>
+          <div class="frow2"><span class="mono-lab">Model name</span>
+            <input type="text" id="wizCustModel" placeholder="Model ID"></div>
+          <div class="frow2"><span class="mono-lab"></span>
+            <span><button type="button" class="pill-btn ghosty" id="wizCustAdd">ADD PROVIDER</button>
+            <span class="hint" id="wizCustMsg"></span></span></div>
+        </div>
       </div>
     </section>
 
@@ -1358,7 +1434,7 @@ const S = {
   plan: [], planTotal: 0, planDone: 0, curIdx: -1, epoch: 0,
   lastAction: "Standby", plannerMode: "", runId: null,
   backfilledFor: null, evKeys: new Set(), liveRows: {},
-  dismissed: null,
+  dismissed: null, lastToneSeq: null,
   routinesCache: [],
 };
 const VIEW_NAMES = {run:"Command", queue:"Queue", log:"History",
@@ -1694,6 +1770,14 @@ async function syncEvents(runId) {
 }
 
 /* ================= status polling ================= */
+function fmtElapsed(s) {
+  if (s == null) return "—";
+  s = Math.round(s);
+  const m = Math.floor(s / 60), ss = s % 60;
+  if (m >= 60) return Math.floor(m / 60) + " H " + (m % 60) + " MIN";
+  return m ? m + " MIN " + ss + " SEC" : ss + " SEC";
+}
+
 async function pollStatus() {
   try {
     const st = await (await fetch("/api/status")).json();
@@ -1704,7 +1788,23 @@ async function pollStatus() {
       S.runId = st.state.run_dir.split("/").filter(Boolean).pop();
     const dismissed = !!S.dismissed && S.dismissed === S.runId;
     if (!dismissed) S.result = st.state.result || S.result;
-    if (st.state.goal && !S.goal && !dismissed) {  // page loaded mid-run
+    // Run composition sync (v3.7.1): the run panel stands for a run
+    // that exists — running now, or finished with a result.  A goal
+    // left in state by a FAILED attempt (planner / connection error)
+    // is not a run: the error page or pop-up carries it, and the
+    // entry form stays up.  Symmetrically, when the server returns
+    // to fully idle (a reset after failed attempts did exactly
+    // this), the form comes back — the panel must never strand the
+    // user on a stale "Now running" composition with no way back.
+    // A completion (v3.7.2) implies a result, so it changes nothing
+    // here — it is named anyway so the interplay stays explicit:
+    // while a completion stands, the settle-to-idle branch below
+    // cannot fire (it requires no result), and the entry form only
+    // returns when the user dismisses the completion or starts
+    // something new.
+    const hasRun = running || !!st.state.result ||
+      !!st.state.completion || !!st.state.pending_plan;
+    if (st.state.goal && hasRun && !S.goal && !dismissed) {  // page loaded mid-run
       S.goal = st.state.goal;
       $("#cmdIdle").hidden = true; $("#cmdRun").hidden = false;
       $("#goalHead").textContent = S.goal;
@@ -1716,6 +1816,15 @@ async function pollStatus() {
         $("#runAgainBtn").hidden = false;
         backfill(S.runId);
       }
+    }
+    if (!running && !st.state.goal && !st.state.result &&
+        !st.state.pending_plan && !st.pending_confirmation &&
+        !$("#cmdRun").hidden) {
+      // Server idle and empty: settle back to the entry form.
+      $("#cmdRun").hidden = true; $("#cmdIdle").hidden = false;
+      $("#runAgainBtn").hidden = true;
+      S.goal = ""; S.result = null;
+      if (S.view === "run") $("#tsName").textContent = "Command";
     }
 
     // state pill / rail
@@ -1824,6 +1933,37 @@ async function pollStatus() {
       $("#runAgainBtn").hidden = false;
       if (S.runId) { S.backfilledFor = null; backfill(S.runId); }
     }
+
+    // Tone dispatch (v3.7.2): play any tones the server queued
+    // since the last poll (completion, failure, confirmation…).
+    consumeToneEvents(st);
+    // Completion card (v3.7.2): a successful finish is a server
+    // state of its own — goal, steps and elapsed as the service
+    // measured them — and this renders exactly that payload, on
+    // every poll, so the moment survives reloads and runs started
+    // from elsewhere.  It stands until the next run starts, a
+    // reset, or Dismiss.  Failed and killed runs never set it:
+    // they keep the finished composition above, unchanged.
+    const comp = st.state.completion;
+    if (comp && !running) {
+      $("#runKicker").textContent = "Work done";
+      $("#goalHead").textContent = comp.goal || st.state.goal || "";
+      const cpill = $("#stepPill");
+      cpill.textContent = "Complete — " + comp.steps + " steps";
+      cpill.className = "step-pill done";
+      $("#segText").textContent =
+        "STEPS " + comp.steps + " / " + comp.steps;
+      setVoice("&ldquo;Done" +
+        (comp.answer ? " — " + esc(comp.answer) : "") + ".&rdquo;");
+      $("#doneMeta").textContent = comp.steps + " STEPS · TOOK " +
+        fmtElapsed(comp.elapsed_seconds) + (comp.finished_at
+          ? " · FINISHED " + new Date(comp.finished_at * 1000)
+              .toLocaleTimeString("en-GB") : "");
+      $("#doneCard").hidden = false;
+      $("#runAgainBtn").hidden = false;
+    } else {
+      $("#doneCard").hidden = true;
+    }
     if (running && S.runId) syncEvents(S.runId);
 
     // confirmation modal
@@ -1886,10 +2026,22 @@ document.querySelectorAll(".chip").forEach(chip =>
     $("#goalInput").value = chip.dataset.goal; $("#goalInput").focus();
   }));
 $("#runAgainBtn").addEventListener("click", () => {
+  // Moving on clears the completion state server-side too, so the
+  // status payload (and the floating window) agree with the view.
+  fetch("/api/completion/dismiss", { method: "POST" }).catch(() => {});
   $("#cmdRun").hidden = true; $("#cmdIdle").hidden = false;
   S.goal = ""; S.result = null; S.dismissed = S.runId;
   if (S.view === "run") $("#tsName").textContent = "Command";
   $("#goalInput").focus();
+});
+$("#doneDismissBtn").addEventListener("click", async () => {
+  try { await fetch("/api/completion/dismiss", { method: "POST" }); }
+  catch (e) { /* next poll settles it */ }
+  $("#doneCard").hidden = true;
+  $("#cmdRun").hidden = true; $("#cmdIdle").hidden = false;
+  S.goal = ""; S.result = null; S.dismissed = S.runId;
+  if (S.view === "run") $("#tsName").textContent = "Command";
+  pollStatus();
 });
 $("#pullTab").addEventListener("click", async () => {
   await fetch("/api/kill", { method: "POST" });
@@ -2135,7 +2287,7 @@ function renderPlannerError(pe) {
     (pe.suggestion || "")).trim();
   $("#perrConfig").textContent = pe.provider_display || pe.provider || "";
   $("#perrClass").textContent =
-    PERR_CLASSES[pe.class] || pe.class || "";
+    PERR_CLASSES[pe.class] || "Setup problem";
   const models = Array.isArray(pe.models) ? pe.models : [];
   $("#perrModelRow").hidden = !models.length;
   if (models.length) {
@@ -2204,62 +2356,29 @@ $("#perrUseModel").addEventListener("click", async () => {
   }
   perrCheckAgain();
 });
-/* The download reuses the wizard's pull endpoint: NDJSON progress
-   from Ollama, streamed into this page's own progress bar.  On
-   success the page re-validates itself. */
+/* The download reuses the wizard's pull endpoint and the
+   shared progress renderer: NDJSON progress from Ollama,
+   aggregated server-side into whole-model figures.  On success
+   the page re-validates itself. */
 async function perrPullModel() {
   const pe = PERR.payload; if (!pe || PERR.pulling) return;
   const btn = $("#perrDownload"), msg = $("#perrPullMsg");
   perrFixMsg("");
   PERR.pulling = true;
   btn.disabled = true;
-  $("#perrProgWrap").hidden = false;
-  $("#perrProg").style.width = "0%";
-  msg.textContent = "Contacting Ollama…";
+  const prog = makePullProgress($("#perrProgWrap"), $("#perrProg"),
+                                msg);
+  prog.start("Contacting Ollama…");
   try {
-    const res = await fetch("/api/providers/ollama/pull", {
-      method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ model: pe.model }) });
-    if (!res.ok || !res.body)
-      throw new Error("The download failed to start (HTTP "
-        + res.status + ").");
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = "", failure = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      let nl;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (!line) continue;
-        let ev;
-        try { ev = JSON.parse(line); } catch (e) { continue; }
-        if (ev.error) { failure = ev.error; continue; }
-        if (ev.total)
-          $("#perrProg").style.width = Math.min(100,
-            Math.round((ev.completed || 0) / ev.total * 100)) + "%";
-        if (ev.status === "success")
-          $("#perrProg").style.width = "100%";
-        if (ev.status)
-          msg.textContent = ev.status + (ev.total
-            ? " — " + wizBytes(ev.completed || 0)
-              + " of " + wizBytes(ev.total) : "");
-      }
-    }
-    if (failure) {
-      perrFixMsg(failure + " Fix the problem and retry, or pick "
-        + "a model that is already installed.");
-      msg.textContent = "";
-    } else {
-      msg.textContent = "Downloaded — " + pe.model + " is ready.";
-      perrCheckAgain();
-    }
+    await streamNdjson("/api/providers/ollama/pull",
+                       { model: pe.model },
+                       ev => prog.update(ev));
+    prog.done("Downloaded — " + pe.model + " is ready.");
+    perrCheckAgain();
   } catch (e) {
-    perrFixMsg(String(e.message || e) + " Retry, or pick a model "
-      + "that is already installed.");
+    perrFixMsg(String(e.message || e) + " Fix the problem and "
+      + "retry, or pick a model that is already installed.");
+    msg.textContent = "";
   } finally {
     PERR.pulling = false;
     btn.disabled = false;
@@ -2299,6 +2418,85 @@ $("#runUndoBtn").addEventListener("click", async () => {
     (r.missing.length ? ` · ${r.missing.length} MISSING` : "");
 });
 
+/* ================= tones (v3.7.2) =================
+   Playback lives here, in the window: WebAudio synthesis of the
+   sketches below — the same table the server keeps in
+   sounds.TONES (a source guard keeps the ids identical).  The
+   pre-v3.7.2 server-side paplay path was silently dead wherever
+   paplay or an audio server was missing — which was every
+   environment the app was used in — so the server now only
+   RESOLVES each event to its configured tone and queues it in
+   the status payload; this page plays what it finds there. */
+const TONES_JS = {
+  chime: [[523.25, 0, 0.13], [659.25, 0.09, 0.13], [783.99, 0.18, 0.24]],
+  harp: [[523.25, 0, 0.12], [659.25, 0.08, 0.12], [783.99, 0.16, 0.12],
+         [1046.50, 0.24, 0.28]],
+  bell: [[1318.50, 0, 0.35], [987.77, 0, 0.28]],
+  soft: [[392.00, 0, 0.18], [523.25, 0.14, 0.30]],
+  pop: [[1174.66, 0, 0.08], [880.00, 0.07, 0.14]],
+  low: [[220.00, 0, 0.20], [164.81, 0.16, 0.32]],
+};
+const TONE_OPTIONS_UI = [["chime", "Chime"], ["harp", "Harp"],
+  ["bell", "Bell"], ["soft", "Soft"], ["pop", "Pop"], ["low", "Low"],
+  ["off", "Off"]];
+const DEFAULT_TONE_JS = { run_completed: "chime", run_failed: "low",
+  confirmation_waiting: "bell", queue_finished: "harp",
+  app_opened: "off", companion_connected: "off",
+  command_received: "off", command_sent: "off" };
+let audioCtx = null;
+function toneContext() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { audioCtx = new AC(); } catch (e) { return null; }
+  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+/* A user gesture is what unlocks WebAudio; any click in the app
+   (starting a run counts) arms the context for later tones. */
+document.addEventListener("pointerdown", () => toneContext());
+function playTone(toneId, volume) {
+  const notes = TONES_JS[toneId];
+  if (!notes) return false;
+  const ctx = toneContext();
+  if (!ctx) return false;
+  const master = ctx.createGain();
+  master.gain.value =
+    Math.max(0, Math.min(100, volume ?? 70)) / 100 * 0.5;
+  master.connect(ctx.destination);
+  const t0 = ctx.currentTime + 0.01;
+  notes.forEach(([freq, start, dur]) => {
+    [[1, 1.0], [2, 0.25]].forEach(([mult, amp]) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.frequency.value = freq * mult;
+      const s = t0 + start, e = s + dur;
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, amp),
+                                          s + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, e);
+      osc.connect(g); g.connect(master);
+      osc.start(s); osc.stop(e + 0.05);
+    });
+  });
+  return true;
+}
+/* The poll side: play tone events the server queued since the
+   last poll.  Stale entries (an event from before this window
+   opened, beyond a few seconds) are marked seen, not played —
+   opening the app must not replay history. */
+function consumeToneEvents(st) {
+  const tones = (st.state && st.state.tone_events) || [];
+  if (!tones.length) return;
+  const vol = ((st.config || {}).sounds || {}).volume;
+  tones.forEach(te => {
+    if (S.lastToneSeq !== null && te.seq <= S.lastToneSeq) return;
+    if (Date.now() / 1000 - te.at <= 20) playTone(te.tone, vol);
+  });
+  S.lastToneSeq = tones[tones.length - 1].seq;
+}
+
 /* sounds settings */
 const SOUND_EVENTS_UI = [
   ["app_opened", "App opened"], ["run_completed", "Run completed"],
@@ -2311,23 +2509,41 @@ function buildSoundRows(snd) {
   $("#sndMaster").checked = snd.enabled !== false;
   $("#sndVolume").value = snd.volume ?? 70;
   const events = snd.events || {};
-  $("#sndRows").innerHTML = SOUND_EVENTS_UI.map(([ev, label]) => `
+  $("#sndRows").innerHTML = SOUND_EVENTS_UI.map(([ev, label]) => {
+    let val = events[ev];
+    /* Pre-v3.7.2 configs stored booleans; the server migrates
+       them on save — mirror that here for display. */
+    if (val === true) val = DEFAULT_TONE_JS[ev] === "off"
+      ? "chime" : DEFAULT_TONE_JS[ev];
+    else if (val === false) val = "off";
+    else if (val === undefined) val = DEFAULT_TONE_JS[ev];
+    const opts = TONE_OPTIONS_UI.map(([id, name]) =>
+      `<option value="${id}"${id === val ? " selected" : ""}>`
+      + `${name}</option>`).join("");
+    return `
     <div class="frow2"><span class="mono-lab">${label}</span>
-      <span><label class="switch"><input type="checkbox" class="snd-ev" data-ev="${ev}" ${events[ev] ? "checked" : ""}><i></i></label>
+      <span><select class="snd-tone" data-ev="${ev}" aria-label="Tone for ${label}">${opts}</select>
       <button class="mini-btn snd-test" data-ev="${ev}" style="margin-left:10px">PLAY</button></span>
-      <span class="hint"></span></div>`).join("");
+      <span class="hint"></span></div>`;
+  }).join("");
 }
 function collectSounds() {
   const events = {};
-  document.querySelectorAll(".snd-ev").forEach(c => { events[c.dataset.ev] = c.checked; });
+  document.querySelectorAll(".snd-tone").forEach(c => { events[c.dataset.ev] = c.value; });
   return { enabled: $("#sndMaster").checked,
            volume: Number($("#sndVolume").value || 70), events };
 }
 document.addEventListener("click", (e) => {
   const t = e.target.closest(".snd-test");
-  if (t) fetch("/api/sound", { method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ event: t.dataset.ev }) });
+  /* Preview is local WebAudio: it auditions the tone currently
+     picked in the row (saved or not) — the old server round-trip
+     went through paplay and was silently dead. */
+  if (t) {
+    const sel = document.querySelector(
+      `.snd-tone[data-ev="${t.dataset.ev}"]`);
+    if (sel && sel.value !== "off")
+      playTone(sel.value, Number($("#sndVolume").value || 70));
+  }
   const chip = e.target.closest("[data-deny-suggest]");
   if (chip) {
     const ta = $("#cfgDenyApps");
@@ -2766,7 +2982,7 @@ async function loadBenchmark() {
     v => { $("#kpiFail").innerHTML = Math.round(v) + den; });
   tweenNum($("#kpiVerified"), data.length,
     v => { $("#kpiVerified").innerHTML = Math.round(v) + den; });
-  $("#benchNote").textContent = "REFERENCE RIG — EVERY VERDICT FROM AN EXTERNAL END-STATE ASSERTION";
+  $("#benchNote").textContent = "EVERY RESULT CHECKED AGAINST THE TASK'S END STATE";
   el.innerHTML = data.map((r, i) => `
     <div class="brow">
       <span class="b-idx">B—${pad2(i + 1)}</span>
@@ -2835,6 +3051,8 @@ async function loadConfig() {
   $("#featEstimates").checked = cfg.feature_estimates !== false;
   buildNotifyRows(cfg.notifications || {});
   buildSoundRows(cfg.sounds || {});
+  $("#hkEnabled").checked = (cfg.hotkey || {}).enabled !== false;
+  $("#hkCombo").value = (cfg.hotkey || {}).combo || "Ctrl+Alt+D";
   $("#askSection").hidden = cfg.feature_ask_screen === false;
   loadProviders();
   loadAccess();
@@ -2852,6 +3070,8 @@ async function saveConfig(msgEl) {
     app_deny_list: $("#cfgDenyApps").value.split("\n").map(s => s.trim()).filter(Boolean),
     notifications: { events: collectNotifyEvents() },
     sounds: collectSounds(),
+    hotkey: { enabled: $("#hkEnabled").checked,
+              combo: $("#hkCombo").value.trim() },
     companion_pin: $("#cfgPin").value.trim() };
   const res = await fetch("/api/config", { method: "POST",
     headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
@@ -2861,6 +3081,93 @@ async function saveConfig(msgEl) {
 }
 $("#cfgSave").addEventListener("click", () => saveConfig($("#cfgMsg")));
 $("#cfgSave2").addEventListener("click", () => saveConfig($("#cfgMsg2")));
+
+/* ================= global hotkey recorder (v3.7.3) ================= */
+let hkRecording = false;
+$("#hkRecord").addEventListener("click", () => {
+  hkRecording = true;
+  $("#hkRecord").textContent = "PRESS KEYS… ESC CANCELS";
+});
+document.addEventListener("keydown", (e) => {
+  if (!hkRecording) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === "Escape") {
+    hkRecording = false;
+    $("#hkRecord").textContent = "RECORD";
+    return;
+  }
+  if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+  const mods = [];
+  if (e.ctrlKey) mods.push("Ctrl");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  if (e.metaKey) mods.push("Super");
+  let key = e.key;
+  if (key === " ") key = "Space";
+  else if (key.length === 1) key = key.toUpperCase();
+  $("#hkCombo").value = [...mods, key].join("+");
+  hkRecording = false;
+  $("#hkRecord").textContent = "RECORD";
+}, true);
+
+/* ================= settings backup (v3.7.3) ================= */
+$("#bkPreviewBtn").addEventListener("click", async () => {
+  const msg = $("#bkMsg");
+  msg.textContent = "READING…";
+  const res = await fetch("/api/backup/preview", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ path: $("#bkPath").value.trim() }) });
+  if (!res.ok) {
+    msg.textContent = "REFUSED — " + (await res.text()).slice(0, 140);
+    $("#bkPreviewRow").hidden = true;
+    $("#bkImportBtn").hidden = true;
+    return;
+  }
+  const p = await res.json();
+  const when = p.exported_at
+    ? new Date(p.exported_at * 1000).toLocaleString() : "unknown date";
+  $("#bkPreview").textContent = "Exported " + when + ". Importing "
+    + "replaces your settings (" + p.config_sections + " sections), "
+    + "provider configuration ("
+    + (p.providers.join(", ") || "none") + "), " + p.routines
+    + " routines and " + p.templates + " templates. API keys are "
+    + "not in the file — you'll re-enter them.";
+  $("#bkPreviewRow").hidden = false;
+  $("#bkImportBtn").hidden = false;
+  msg.textContent = "PREVIEWED — CONFIRM WHEN READY";
+});
+$("#bkImportBtn").addEventListener("click", async () => {
+  const msg = $("#bkMsg");
+  msg.textContent = "IMPORTING…";
+  const res = await fetch("/api/backup/import", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ path: $("#bkPath").value.trim(),
+                            confirm: true }) });
+  if (!res.ok) {
+    msg.textContent = "REFUSED — " + (await res.text()).slice(0, 140);
+    return;
+  }
+  const data = await res.json();
+  msg.textContent = "IMPORTED — your previous setup was saved to "
+    + data.pre_import_backup;
+  $("#bkImportBtn").hidden = true;
+  loadConfig();
+  pollStatus();
+});
+$("#bkRestoreBtn").addEventListener("click", async () => {
+  const msg = $("#bkMsg");
+  msg.textContent = "RESTORING…";
+  const res = await fetch("/api/backup/restore-preimport",
+    { method: "POST" });
+  if (!res.ok) {
+    msg.textContent = "REFUSED — " + (await res.text()).slice(0, 140);
+    return;
+  }
+  const data = await res.json();
+  msg.textContent = "RESTORED " + data.restored;
+  loadConfig();
+  pollStatus();
+});
 
 /* ================= AI providers & access (v3.1) ================= */
 let PROV = null;
@@ -2872,8 +3179,9 @@ const PROTOCOL_LABEL = { openai: "OpenAI-compatible protocol",
 function fillPlannerSelect(el, autoValue) {
   if (!el || !PROV) return;
   const current = el.value;
-  const groups = [["Local", [[autoValue, "Auto"], ["builtin", "Built-in"]]],
-                  ["Cloud", []], ["Custom", []]];
+  const groups = [["Offline — on this computer",
+                   [[autoValue, "Auto"], ["builtin", "Built-in"]]],
+                  ["Online — cloud, your API key", []], ["Custom", []]];
   PROV.registry.forEach(p => groups[p.local ? 0 : 1][1].push(
     [p.id, p.label.replace(/ \(local\)$/, "")]));
   PROV.customs.forEach(c => groups[2][1].push([c.id, c.name]));
@@ -2954,6 +3262,60 @@ function fillProviderForm(pid) {
   $("#provKeyState").textContent = hasKey ? "Saved ····" + last4 :
     (keyOptional ? "No key needed" : "No key saved");
   $("#provMsg").textContent = "";
+  if (spec && spec.protocol === "ollama")
+    regroupSettingsOllamaModels(model);
+}
+
+/* Settings → AI Providers, Ollama (v3.7.2): the model picker
+   groups what Ollama actually has — live from /api/tags,
+   including models the registry doesn't know — above the
+   curated download list.  The same behaviour as the wizard's
+   picker and the error page's working-model picker. */
+async function regroupSettingsOllamaModels(currentModel) {
+  let data;
+  try {
+    data = await (await fetch(
+      "/api/providers/ollama/installed")).json();
+  } catch (e) { return; }
+  const sel = $("#provModel");
+  if (!sel || $("#provSelect").value !== "ollama") return;
+  const installed = (data.models || []).map(m => m.name);
+  const spec = PROV.registry.find(p => p.id === "ollama");
+  const curated = (spec.models || [])
+    .filter(m => !installed.includes(m));
+  sel.innerHTML = "";
+  const dl = document.createElement("optgroup");
+  dl.label = "Already downloaded — on this computer";
+  if (!data.reachable) {
+    const o = document.createElement("option");
+    o.textContent = "Ollama isn't running — start it to see "
+      + "your downloaded models";
+    o.disabled = true; dl.appendChild(o);
+  } else if (!installed.length) {
+    const o = document.createElement("option");
+    o.textContent = "No models downloaded yet";
+    o.disabled = true; dl.appendChild(o);
+  } else {
+    installed.forEach(name => {
+      const o = document.createElement("option");
+      o.value = name;
+      o.textContent = name + " · on this computer";
+      dl.appendChild(o);
+    });
+  }
+  sel.appendChild(dl);
+  const cat = document.createElement("optgroup");
+  cat.label = "Download — needs internet";
+  curated.forEach(m => {
+    const o = document.createElement("option");
+    o.value = m; o.textContent = m; cat.appendChild(o);
+  });
+  if (cat.children.length) sel.appendChild(cat);
+  if (currentModel
+      && [...sel.options].some(o => o.value === currentModel)) {
+    sel.value = currentModel;
+    $("#provModelCustom").value = "";
+  }
 }
 
 function effectiveModel() {
@@ -3008,7 +3370,7 @@ async function fetchModels() {
       fillProviderForm(pid);
       $("#provMsg").textContent = body.models.length + " MODELS";
     } else {
-      $("#provMsg").textContent = "NO MODELS ENDPOINT — TYPE ANY MODEL ID";
+      $("#provMsg").textContent = "THIS PROVIDER LISTS NO MODELS — TYPE ANY MODEL ID";
     }
   } catch (e) { $("#provMsg").textContent = "FAILED — no response"; }
 }
@@ -3180,6 +3542,7 @@ setInterval(loadProposals, 5000);
    it is tapped, like Settings), so a skip keeps whatever was
    already chosen and defaults fill the rest. */
 const WIZ = { step: 0, providerDirty: false, pulling: false,
+              importing: false, installed: null,
               plannerChosen: "", cfgAtOpen: null };
 const WIZ_NAMES = ["WELCOME", "APPEARANCE", "AI PLANNER", "SAFETY",
                    "ALL SET"];
@@ -3250,7 +3613,12 @@ async function wizFlush(done) {
     const keyEl = $("#wizKey");
     if (keyEl && keyEl.value) body.api_key = keyEl.value;
     try {
-      await fetch("/api/providers/" + pid, { method: "POST",
+      /* Saved customs save through their own endpoint — the
+         same split Settings uses; one record, one code path. */
+      const url = pid.startsWith("custom-")
+        ? "/api/custom-providers/" + pid
+        : "/api/providers/" + pid;
+      await fetch(url, { method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify(body) });
       WIZ.plannerChosen = pid;
@@ -3265,7 +3633,7 @@ async function wizFlush(done) {
 }
 
 async function wizNext() {
-  if (WIZ.pulling) return;
+  if (WIZ.pulling || WIZ.importing) return;
   const n = WIZ.step;
   if (n === 4) { closeWizard(); pollStatus(); return; }
   if (n === 0 || n === 2) await wizFlush(false);
@@ -3274,7 +3642,7 @@ async function wizNext() {
 }
 
 async function wizSkip() {
-  if (WIZ.pulling) return;
+  if (WIZ.pulling || WIZ.importing) return;
   await wizFlush(true);
   closeWizard();
   pollStatus();
@@ -3308,12 +3676,40 @@ function fillWizardProviders() {
   sel.innerHTML = "";
   if (!WIZPROV) { sel.disabled = true; wizRenderAi(); return; }
   sel.disabled = false;
-  WIZPROV.registry.forEach(p => {
-    const o = document.createElement("option");
-    o.value = p.id; o.textContent = p.label; sel.appendChild(o);
+  /* The picker is grouped the way the step explains the choice:
+     Offline — on this computer (the local servers) and Online —
+     cloud, your API key (the cloud presets).  Ollama stays the
+     preselected default; grouping changes nothing about what is
+     chosen, only that the choice is explained before it is made. */
+  const groups = [["Offline — on this computer", []],
+                  ["Online — cloud, your API key", []]];
+  WIZPROV.registry.forEach(p =>
+    groups[p.local ? 0 : 1][1].push(p));
+  groups.forEach(([label, providers]) => {
+    if (!providers.length) return;
+    const g = document.createElement("optgroup");
+    g.label = label;
+    providers.forEach(p => {
+      const o = document.createElement("option");
+      o.value = p.id; o.textContent = p.label; g.appendChild(o);
+    });
+    sel.appendChild(g);
   });
+  /* Saved custom providers (v3.7.3) ride along as their own
+     group — the same records Settings manages. */
+  const customs = WIZPROV.customs || [];
+  if (customs.length) {
+    const g = document.createElement("optgroup");
+    g.label = "Custom — your providers";
+    customs.forEach(c => {
+      const o = document.createElement("option");
+      o.value = c.id; o.textContent = c.name; g.appendChild(o);
+    });
+    sel.appendChild(g);
+  }
   const cur = (WIZ.cfgAtOpen || {}).planner;
-  sel.value = WIZPROV.registry.some(p => p.id === cur) ? cur : "ollama";
+  sel.value = (WIZPROV.registry.some(p => p.id === cur)
+    || customs.some(c => c.id === cur)) ? cur : "ollama";
   wizRenderAi();
 }
 
@@ -3336,32 +3732,64 @@ function wizRenderAi() {
   const pid = $("#wizProvider").value;
   const spec = WIZPROV
     ? WIZPROV.registry.find(p => p.id === pid) : null;
-  if (!spec) {
+  const custom = WIZPROV
+    ? (WIZPROV.customs || []).find(c => c.id === pid) : null;
+  if (!spec && !custom) {
     body.innerHTML = "<p class=\"hint\">Provider list unavailable — "
       + "you can configure the AI later in Settings.</p>";
     return;
   }
   const st = (WIZPROV.state || {})[pid] || {};
-  const cur = st.model || spec.default_model;
-  const opts = (spec.models || []).map(m =>
+  const cur = spec ? (st.model || spec.default_model)
+    : custom.model;
+  const opts = (spec ? (spec.models || []) : [custom.model])
+    .map(m =>
     `<option value="${esc(m)}"${m === cur ? " selected" : ""}>`
     + `${esc(m)}</option>`).join("");
   let html = `<div class="frow2"><span class="mono-lab">Model</span>
       <span><select id="wizModel" class="wiz-input" aria-label="Model">${opts}</select></span></div>
     <div class="frow2"><span class="mono-lab">Custom model ID</span>
       <input type="text" id="wizModelCustom" placeholder="Optional — overrides the list above"></div>`;
-  if (spec.protocol === "ollama") {
-    html += `<div class="frow2"><span class="mono-lab">Download</span>
+  if (spec && spec.protocol === "ollama") {
+    html += `<div id="wizDownloadBlock">
+      <div class="frow2"><span class="mono-lab">Download</span>
       <span><button type="button" class="pill-btn lime" id="wizPull">DOWNLOAD MODEL</button></span></div>
       <p class="hint">The model runs on this machine; downloads are
       several GB, so this can take a while. Skip it if you like —
       you can download later from Settings → AI Providers.</p>
+      </div>
+      <p class="hint" id="wizInstalledNote" hidden>Already on this
+      computer — no download needed.</p>
       <div class="wiz-prog" id="wizProgWrap" hidden><i id="wizProg"></i></div>
-      <p class="hint" id="wizPullMsg"></p>`;
-  } else if (spec.local) {
+      <p class="hint" id="wizPullMsg"></p>
+      <div class="frow2"><span class="mono-lab">Model file</span>
+      <input type="text" id="wizImportPath" placeholder="Path to a .gguf file — e.g. /home/you/Downloads/model.gguf"></div>
+      <p class="hint">Have a model file already? Point at a .gguf
+      file and DeskDora will register it with Ollama.
+      DeskDora checks the file's header; Ollama loads and runs
+      the model. The file stays on this computer.</p>
+      <p class="hint" id="wizImportInfo"></p>
+      <div class="frow2"><span class="mono-lab">Import as</span>
+      <input type="text" id="wizImportName" placeholder="Model name — from the file name"></div>
+      <div class="frow2"><span class="mono-lab"></span>
+      <span><button type="button" class="pill-btn ghosty" id="wizImportBtn">IMPORT MODEL FILE</button></span></div>
+      <div class="wiz-prog" id="wizImportProgWrap" hidden><i id="wizImportProg"></i></div>
+      <p class="hint" id="wizImportMsg"></p>`;
+  } else if (spec && spec.local) {
     html += `<p class="hint">LM Studio serves the models it has
       downloaded itself — pick above the one you have loaded there.
       There is nothing to download from here.</p>`;
+  } else if (custom) {
+    const keyNote = custom.has_key
+      ? `Its key is saved (ends ${esc(custom.key_last4 || "")}).`
+      : "No key saved for it yet — add one in Settings → "
+        + "AI Providers.";
+    html += `<p class="hint">Added by you as a custom provider —
+      it speaks the ${esc(custom.protocol)} protocol via
+      ${esc(custom.base_url)}. ${keyNote} Edit it any time in
+      Settings → AI Providers.</p>
+      <p class="hint">Using a cloud planner sends your goal and a text
+      summary of your screen to that provider.</p>`;
   } else {
     const keyNote = st.has_key
       ? `A key is already saved (ends ${esc(st.key_last4 || "")}) — leave blank to keep it.`
@@ -3383,12 +3811,296 @@ function wizRenderAi() {
       el.addEventListener("input", () => { WIZ.providerDirty = true; });
     }
   });
+  if (spec && spec.protocol === "ollama")
+    wizInitOllamaStep(spec, cur);
+}
+
+/* --- step 3 (Ollama): downloaded models, grouping, import ---
+   The model picker lists what Ollama ACTUALLY has first —
+   live from /api/tags via the installed endpoint, including
+   models the curated registry has never heard of — and the
+   not-yet-downloaded curated models below.  Picking a
+   downloaded model needs no pull at all: the step's normal
+   save (wizFlush) stores it as the active model. */
+async function wizLoadInstalled(refresh) {
+  if (WIZ.installed && !refresh) return WIZ.installed;
+  try {
+    WIZ.installed = await (await fetch(
+      "/api/providers/ollama/installed")).json();
+  } catch (e) {
+    WIZ.installed = { reachable: false, models: [] };
+  }
+  return WIZ.installed;
+}
+
+function wizInstalledNames() {
+  return ((WIZ.installed || {}).models || []).map(m => m.name);
+}
+
+function wizFillModelOptions(spec, cur) {
+  const sel = $("#wizModel");
+  if (!sel) return;
+  const installed = wizInstalledNames();
+  const reachable = !WIZ.installed || WIZ.installed.reachable;
+  sel.innerHTML = "";
+  const dl = document.createElement("optgroup");
+  dl.label = "Already downloaded — on this computer";
+  if (!reachable) {
+    const o = document.createElement("option");
+    o.textContent = "Ollama isn't running — start it to see "
+      + "your downloaded models";
+    o.disabled = true; dl.appendChild(o);
+  } else if (!installed.length) {
+    const o = document.createElement("option");
+    o.textContent = "No models downloaded yet";
+    o.disabled = true; dl.appendChild(o);
+  } else {
+    installed.forEach(name => {
+      const o = document.createElement("option");
+      o.value = name;
+      o.textContent = name + " · on this computer";
+      dl.appendChild(o);
+    });
+  }
+  sel.appendChild(dl);
+  const cat = document.createElement("optgroup");
+  cat.label = "Download — needs internet";
+  (spec.models || []).filter(m => !installed.includes(m))
+    .forEach(m => {
+      const o = document.createElement("option");
+      o.value = m; o.textContent = m; cat.appendChild(o);
+    });
+  if (cat.children.length) sel.appendChild(cat);
+  if (cur && [...sel.options].some(o => o.value === cur))
+    sel.value = cur;
+  wizSyncDownloadBlock();
+}
+
+function wizSyncDownloadBlock() {
+  const block = $("#wizDownloadBlock"), note = $("#wizInstalledNote");
+  if (!block || !note) return;
+  const isIn = wizInstalledNames().includes(wizModelValue());
+  block.hidden = isIn;
+  note.hidden = !isIn;
+}
+
+async function wizInitOllamaStep(spec, cur) {
+  wizFillModelOptions(spec, cur);
+  const sel = $("#wizModel");
+  if (sel) sel.addEventListener("change", wizSyncDownloadBlock);
+  const custom = $("#wizModelCustom");
+  if (custom) custom.addEventListener("input", wizSyncDownloadBlock);
+  const path = $("#wizImportPath");
+  if (path) path.addEventListener("change", wizCheckImportFile);
+  const btn = $("#wizImportBtn");
+  if (btn) btn.addEventListener("click", wizImportModel);
+  await wizLoadInstalled(true);
+  /* The step may have been re-rendered while the fetch flew. */
+  if ($("#wizModel")) {
+    wizFillModelOptions(spec, sel ? sel.value : cur);
+  }
+}
+
+/* Header check for a would-be import: the server reads ONLY
+   the file's header (magic + declared metadata) and reports
+   what it found, so the user sees the file verified before
+   anything is imported. */
+async function wizCheckImportFile() {
+  const pathEl = $("#wizImportPath"), info = $("#wizImportInfo");
+  const nameEl = $("#wizImportName");
+  if (!pathEl || !info) return;
+  const path = pathEl.value.trim();
+  if (!path) { info.textContent = ""; return; }
+  info.textContent = "Checking the file…";
+  try {
+    const res = await fetch("/api/providers/ollama/import/check", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ path }) });
+    const data = await res.json();
+    if (!res.ok)
+      throw new Error(data.detail || "That file can't be used.");
+    const bits = ["GGUF file ✓"];
+    if (data.name) bits.push("“" + data.name + "”");
+    if (data.architecture) bits.push(data.architecture);
+    bits.push(wizBytes(data.size_bytes) + " on disk");
+    info.textContent = bits.join(" · ");
+    if (nameEl && !nameEl.value.trim())
+      nameEl.value = data.suggested_name || "";
+  } catch (e) {
+    info.textContent = String(e.message || e);
+  }
+}
+
+async function wizImportModel() {
+  const pathEl = $("#wizImportPath"), nameEl = $("#wizImportName");
+  const btn = $("#wizImportBtn"), msg = $("#wizImportMsg");
+  const path = pathEl ? pathEl.value.trim() : "";
+  const name = nameEl ? nameEl.value.trim() : "";
+  wizAiError("");
+  if (!path) {
+    wizAiError("Enter the path to a .gguf model file first.");
+    return;
+  }
+  WIZ.importing = true;
+  if (btn) btn.disabled = true;
+  $("#wizNext").disabled = true;
+  $("#wizSkip").disabled = true;
+  const prog = makePullProgress($("#wizImportProgWrap"),
+                                $("#wizImportProg"), msg);
+  prog.start("Importing…");
+  try {
+    await streamNdjson("/api/providers/ollama/import",
+                       { path, name }, ev => prog.update(ev));
+    prog.done("Imported — " + (name || "the model")
+      + " is ready and selected.");
+    WIZ.providerDirty = true;
+    await wizLoadInstalled(true);
+    const spec = WIZPROV
+      ? WIZPROV.registry.find(p => p.id === "ollama") : null;
+    if (spec && $("#wizModel"))
+      wizFillModelOptions(spec, name);
+  } catch (e) {
+    wizAiError(String(e.message || e) + " Fix the problem and "
+      + "retry — importing needs Ollama running.");
+    if (msg) msg.textContent = "";
+  } finally {
+    WIZ.importing = false;
+    if (btn) btn.disabled = false;
+    $("#wizNext").disabled = false;
+    $("#wizSkip").disabled = false;
+  }
 }
 
 $("#wizProvider").addEventListener("change", () => {
   WIZ.providerDirty = true;
   wizRenderAi();
 });
+
+/* Add a custom provider from the wizard (v3.7.3): the SAME
+   POST /api/custom-providers Settings uses — one save path,
+   one record, keys masked by the same public view.  On
+   success the provider joins the picker and is selected, so
+   finishing the wizard can make it the active planner. */
+async function wizAddCustom() {
+  const msg = $("#wizCustMsg");
+  const body = { name: $("#wizCustName").value.trim(),
+    protocol: $("#wizCustProtocol").value,
+    base_url: $("#wizCustBase").value.trim(),
+    model: $("#wizCustModel").value.trim(),
+    api_key: $("#wizCustKey").value };
+  msg.textContent = "ADDING…";
+  try {
+    const res = await fetch("/api/custom-providers", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body) });
+    if (!res.ok) {
+      let detail = "";
+      try { detail = (await res.json()).detail || ""; }
+      catch (e) { /* fall through to the generic line */ }
+      throw new Error(detail || "the provider was refused");
+    }
+    const created = await res.json();
+    $("#wizCustKey").value = "";
+    try {
+      WIZPROV = await (await fetch("/api/providers")).json();
+    } catch (e) { /* the picker refreshes on the next open */ }
+    fillWizardProviders();
+    $("#wizProvider").value = created.id;
+    WIZ.providerDirty = true;
+    wizRenderAi();
+    msg.textContent = "ADDED — SELECTED ABOVE";
+  } catch (e) {
+    msg.textContent = "REFUSED — " + String(e.message || e);
+  }
+}
+$("#wizCustAdd").addEventListener("click", wizAddCustom);
+
+/* ============ pull / import progress (v3.7.2) ============
+   One renderer + one stream reader for every model transfer —
+   the wizard download, the error-page download, the .gguf
+   import.  The server aggregates Ollama's per-layer bytes into
+   whole-model completed_all / total_all / percent; when no
+   total is known yet the line shows the downloaded size and
+   the status word, and NO percentage — never an invented one.
+   (Before this, each consumer rendered a single layer's
+   numbers, so the bar restarted per layer and the figures
+   never described the model.) */
+function pullStatusWord(status) {
+  const s = String(status || "");
+  if (/pulling manifest/i.test(s)) return "Getting ready";
+  if (/downloading/i.test(s)) return "Downloading";
+  if (/verifying/i.test(s)) return "Verifying";
+  if (/writing manifest/i.test(s)) return "Finishing";
+  if (/creating|importing/i.test(s)) return "Importing";
+  if (/success/i.test(s)) return "Done";
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Working";
+}
+
+function makePullProgress(wrap, bar, msg) {
+  return {
+    start(label) {
+      if (wrap) wrap.hidden = false;
+      if (bar) bar.style.width = "0%";
+      if (msg) msg.textContent = label || "Starting…";
+    },
+    update(ev) {
+      if (!ev) return;
+      if (ev.status === "success") {
+        if (bar) bar.style.width = "100%";
+      } else if (ev.percent != null && bar) {
+        bar.style.width = ev.percent + "%";
+      }
+      if (!msg) return;
+      const word = pullStatusWord(ev.status);
+      if (ev.total_all) {
+        msg.textContent = word + " — "
+          + wizBytes(ev.completed_all || 0) + " of "
+          + wizBytes(ev.total_all) + " · " + ev.percent + "%";
+      } else if (ev.completed_all) {
+        msg.textContent = word + " — "
+          + wizBytes(ev.completed_all) + " downloaded";
+      } else if (ev.status) {
+        msg.textContent = word + "…";
+      }
+    },
+    done(text) {
+      if (bar) bar.style.width = "100%";
+      if (msg) msg.textContent = text;
+    },
+  };
+}
+
+async function streamNdjson(url, body, onEvent) {
+  const res = await fetch(url, {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body) });
+  if (!res.ok || !res.body) {
+    let detail = "";
+    try { detail = (await res.json()).detail || ""; }
+    catch (e) { /* not JSON — the status line will have to do */ }
+    throw new Error(detail || ("The transfer failed to start "
+                               + "(HTTP " + res.status + ")."));
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "", failure = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      let ev;
+      try { ev = JSON.parse(line); } catch (e) { continue; }
+      if (ev.error) { failure = ev.error; continue; }
+      onEvent(ev);
+    }
+  }
+  if (failure) throw new Error(failure);
+}
 
 function wizBytes(n) {
   if (!n && n !== 0) return "";
@@ -3398,7 +4110,8 @@ function wizBytes(n) {
 }
 
 /* The download streams NDJSON progress from the server (which
-   streams Ollama's own pull API).  Any failure lands in the
+   streams Ollama's own pull API and aggregates its per-layer
+   bytes into whole-model progress).  Any failure lands in the
    step's inline error box with the way out — retry, or continue
    without downloading.  (The full provider error page is a
    separate, later build.) */
@@ -3410,53 +4123,25 @@ async function wizPullModel() {
   btn.disabled = true;
   $("#wizNext").disabled = true;
   $("#wizSkip").disabled = true;
-  $("#wizProgWrap").hidden = false;
-  $("#wizProg").style.width = "0%";
-  msg.textContent = "Contacting Ollama…";
+  const prog = makePullProgress($("#wizProgWrap"), $("#wizProg"),
+                                msg);
+  prog.start("Contacting Ollama…");
   try {
-    const res = await fetch("/api/providers/ollama/pull", {
-      method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ model }) });
-    if (!res.ok || !res.body)
-      throw new Error("The download failed to start (HTTP "
-        + res.status + ").");
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = "", failure = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      let nl;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (!line) continue;
-        let ev;
-        try { ev = JSON.parse(line); } catch (e) { continue; }
-        if (ev.error) { failure = ev.error; continue; }
-        if (ev.total)
-          $("#wizProg").style.width = Math.min(100,
-            Math.round((ev.completed || 0) / ev.total * 100)) + "%";
-        if (ev.status === "success")
-          $("#wizProg").style.width = "100%";
-        if (ev.status)
-          msg.textContent = ev.status + (ev.total
-            ? " — " + wizBytes(ev.completed || 0)
-              + " of " + wizBytes(ev.total) : "");
-      }
-    }
-    if (failure) {
-      wizAiError(failure + " Fix the problem and retry, or continue "
-        + "without downloading — the model can be fetched later.");
-      msg.textContent = "";
-    } else {
-      msg.textContent = "Downloaded — " + model + " is ready.";
-      WIZ.providerDirty = true;
-    }
+    await streamNdjson("/api/providers/ollama/pull", { model },
+                       ev => prog.update(ev));
+    prog.done("Downloaded — " + model + " is ready.");
+    WIZ.providerDirty = true;
+    /* The model is on the machine now: refresh the picker so
+       it lands in the downloaded group, selected. */
+    await wizLoadInstalled(true);
+    const spec = WIZPROV
+      ? WIZPROV.registry.find(p => p.id === "ollama") : null;
+    if (spec && $("#wizModel")) wizFillModelOptions(spec, model);
   } catch (e) {
-    wizAiError(String(e.message || e) + " Retry, or continue without "
-      + "downloading.");
+    wizAiError(String(e.message || e) + " Fix the problem and "
+      + "retry, or continue without downloading — the model can "
+      + "be fetched later.");
+    msg.textContent = "";
   } finally {
     WIZ.pulling = false;
     btn.disabled = false;
