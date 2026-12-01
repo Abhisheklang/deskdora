@@ -14,28 +14,114 @@ import threading
 import time
 
 # Element names / key actions that mark a step as destructive.
+# This list is the single source of truth for name-based danger:
+# autonomy.categorise_step builds on classify_step and adds the
+# category mapping, it does not maintain a second hint list for
+# click names.  The money hints here deliberately cover the full
+# autonomy MONEY_HINTS click surface ("buy", "pay", "checkout",
+# "donate", "subscribe now", "transfer money", ...), not only the
+# narrower "... now" forms: a click on "Buy" or "Pay" is a money
+# action and must confirm (vibe S1/V3).
 DESTRUCTIVE_NAME_HINTS = (
     "delete", "remove", "trash", "empty trash", "erase", "discard",
     "send", "submit", "install", "purchase", "buy now", "pay now",
+    "buy", "pay", "checkout", "check out", "place order", "payment",
+    "donate", "subscribe now", "send money", "transfer money",
     "confirm order", "uninstall", "format", "reset",
 )
 CONFIRM_ROLES = {"push button", "menu item", "check menu item"}
 
+# Terminal emulators.  Input delivered to one of these is not
+# "typing": the text is a shell command and the next Return runs
+# it.  Steps whose execution context is a terminal therefore
+# classify destructive (see classify_step), which is what closes
+# the type-plus-Return gap the per-step classifier used to miss.
+TERMINAL_APPS = (
+    "gnome-terminal", "gnome-console", "kgx", "ptyxis", "konsole",
+    "xterm", "kitty", "alacritty", "terminator", "tilix",
+    "xfce4-terminal", "mate-terminal", "lxterminal", "wezterm",
+    "foot", "urxvt", "rxvt", "terminal",
+)
+
+# Keystrokes that open a command-execution surface by themselves:
+# the default terminal shortcut and the GNOME run-command dialog.
+# What gets typed after them is a command, so the opening
+# keystroke confirms like a launch does.
+COMMAND_SURFACE_KEYS = {"ctrl+alt+t", "alt+f2"}
+
+
+def is_terminal_app(name):
+    """True when an application name (an AT-SPI app name, a launch
+    hint, a target's app_contains) belongs to a terminal emulator.
+    Substring match, mirroring the autonomy layer's app lists."""
+    if not name:
+        return False
+    lowered = str(name).lower()
+    return any(app in lowered for app in TERMINAL_APPS)
+
 
 def classify_step(step):
-    """Return 'destructive' or 'safe' for a plan step."""
-    action = step.get("action")
-    if action == "delete_files":
+    """Return 'destructive' or 'safe' for a plan step.
+
+    'destructive' means the step must reach a human confirmation
+    before it runs.  Launch steps are destructive by this measure:
+    launching a program runs a command on the user's machine, so it
+    is always significant (BugHunter C3, vibe S1)."""
+    if not isinstance(step, dict):
+        # Fail closed: an unclassifiable step shape confirms
+        # rather than crashing the classifier (DD-A4).
         return "destructive"
-    if action == "key" and step.get("key", "").lower() in ("delete", "shift+delete"):
-        # A bare Delete keypress in a file manager deletes the selection.
-        if step.get("context") == "files":
+    action = step.get("action")
+    if action == "launch":
+        return "destructive"
+    if action in ("type", "key", "build_sheet") \
+            and step.get("context") == "terminal":
+        # The step's input lands in a terminal (the agent supplies
+        # the context from where focus actually is): typed text is
+        # a shell command, Return executes it, and build_sheet
+        # types and confirms cell by cell.  All of it confirms.
+        return "destructive"
+    key_value = step.get("key")
+    if action == "key" and isinstance(key_value, str):
+        combo = "+".join(p.strip()
+                         for p in key_value.lower().split("+"))
+        if combo in COMMAND_SURFACE_KEYS:
             return "destructive"
-        return "safe"
-    if action == "click":
+        if key_value.lower() in ("delete", "shift+delete"):
+            # A bare Delete keypress in a file manager deletes
+            # the selection.
+            if step.get("context") == "files":
+                return "destructive"
+            return "safe"
+    if action == "click_at":
+        # A coordinate click carries no element name at all, so
+        # there is nothing to prove it is not a Delete/Send/Pay
+        # button.  Treat it as destructive (confirmation required).
+        return "destructive"
+    if action in ("click", "double_click"):
         target = step.get("target") or {}
-        name = (target.get("name_contains") or target.get("exact_name") or "").lower()
+        if not isinstance(target, dict):
+            target = {}
+        # Only string name fields can prove anything about the
+        # target; a typed value (123, a list) proves nothing, so
+        # the click stays unproven and therefore destructive
+        # (DD-A4 - fail closed, exactly as for an unnamed click).
+        name = ""
+        for field in ("name_contains", "exact_name",
+                      "label_contains"):
+            value = target.get(field)
+            if isinstance(value, str) and value:
+                name = value
+                break
+        name = name.lower()
         if any(hint in name for hint in DESTRUCTIVE_NAME_HINTS):
+            return "destructive"
+        if not name:
+            # No resolvable name: an element-index click (the main
+            # shape planners emit) or a role-only target.  The gate
+            # check runs before the element is resolved, so an
+            # unnamed click cannot be proven safe - it must confirm
+            # like a destructive one.
             return "destructive"
     return "safe"
 
@@ -112,9 +198,19 @@ class ConfirmationGate:
         self.policy = policy
         self.history = []
 
-    def check(self, step, description=""):
-        verdict = classify_step(step)
-        if verdict != "destructive":
+    def check(self, step, description="", requires_confirmation=None):
+        """Ask the human policy if this step needs confirmation.
+
+        `requires_confirmation` is the autonomy layer's verdict when
+        the caller has one: True means autonomy.evaluate() already
+        ordered this step confirmed, and the gate MUST honour that
+        and consult the policy - it never re-classifies the step and
+        overrules the stricter first decision (vibe S1).  When the
+        caller has no autonomy verdict (None), the gate falls back
+        to the single shared classifier, classify_step."""
+        if requires_confirmation is None:
+            requires_confirmation = classify_step(step) == "destructive"
+        if not requires_confirmation:
             return True
         approved = bool(self.policy(step, description))
         self.history.append({

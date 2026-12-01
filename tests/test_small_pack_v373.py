@@ -194,7 +194,7 @@ def test_backup_round_trip_and_preimport_snapshot(client, tmp_path):
     path.write_text(json.dumps(doc))
     # Mutate everything the backup should restore.
     client.post("/api/config", json={"user_name": "Changed"})
-    client.delete("/api/routines/Morning sort")
+    client.delete("/api/routines/Morning sort?confirm=true")
     # Preview reports the change set without applying it.
     r = client.post("/api/backup/preview",
                     json={"path": str(path)})
@@ -228,6 +228,8 @@ def test_backup_round_trip_and_preimport_snapshot(client, tmp_path):
     # Restore-preimport brings back the mutated state.
     client.post("/api/config", json={"user_name": "Again"})
     r = client.post("/api/backup/restore-preimport")
+    assert r.status_code == 409  # DD-A3: confirmation required
+    r = client.post("/api/backup/restore-preimport?confirm=true")
     assert r.status_code == 200
     assert client.get("/api/config").json()["user_name"] == \
         "Changed"
@@ -259,7 +261,7 @@ def test_backup_rejects_bad_files(client, tmp_path):
 
 
 def test_restore_without_snapshot_is_plain_refusal(client):
-    r = client.post("/api/backup/restore-preimport")
+    r = client.post("/api/backup/restore-preimport?confirm=true")
     assert r.status_code == 400
     assert "no pre-import backup" in r.json()["detail"]
 
@@ -267,7 +269,7 @@ def test_restore_without_snapshot_is_plain_refusal(client):
 def test_scrub_removes_keys_at_any_depth():
     cfg = {"providers": {"openai": {"api_key": "x", "model": "m"}},
            "custom_providers": [{"api_key": "y"}],
-           "companion_pin": "1234", "theme": "dark"}
+           "companion_pin": "123456", "theme": "dark"}
     out = backup.scrub_config(cfg)
     assert "api_key" not in json.dumps(out)
     assert "companion_pin" not in out

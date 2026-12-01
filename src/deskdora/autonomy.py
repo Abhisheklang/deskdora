@@ -83,6 +83,8 @@ class AutonomyPolicy:
 def _step_text(step):
     parts = []
     target = step.get("target") or {}
+    if not isinstance(target, dict):
+        target = {}
     for key in ("name_contains", "exact_name", "label_contains",
                 "app_contains", "role"):
         if target.get(key):
@@ -108,9 +110,34 @@ def categorise_step(step, context="", element_app=""):
 
     if any(hint in text for hint in MONEY_HINTS):
         return "money", True
+    if action == "launch":
+        # Launching a program is always significant: it runs a
+        # command on the user's machine, so the default all-confirm
+        # policy must ask first (BugHunter C3).  Handled before the
+        # destructive check so the category still reflects what is
+        # being launched; significance comes from the one shared
+        # classifier in safety.classify_step (vibe S1/V3).
+        raw_command = step.get("command")
+        command = raw_command.lower() \
+            if isinstance(raw_command, str) else ""
+        if any(b in command for b in BROWSER_APPS):
+            return "web", True
+        if any(f in command for f in FILE_APPS):
+            return "files", True
+        return "apps", True
+    step_context = context or step.get("context") or ""
+    if step_context == "terminal" \
+            and action in ("type", "key", "build_sheet"):
+        # Input into a terminal is command execution (the C3
+        # sub-gap): significant in the apps category, so the
+        # default policy confirms it and a "never" apps setting
+        # refuses it.  Categorised here, not left to the generic
+        # destructive fallback below, so it can never be routed
+        # into a laxer category by accident.
+        return "apps", True
     probe = step
-    if context and "context" not in step:
-        probe = {**step, "context": context}
+    if step_context and "context" not in step:
+        probe = {**step, "context": step_context}
     destructive = classify_step(probe) == "destructive"
     if destructive:
         if any(hint in text for hint in MESSAGE_HINTS):
@@ -118,13 +145,6 @@ def categorise_step(step, context="", element_app=""):
         if any(hint in text for hint in APP_HINTS):
             return "apps", True
         return "files", True
-    if action == "launch":
-        command = (step.get("command") or "").lower()
-        if any(b in command for b in BROWSER_APPS):
-            return "web", False
-        if any(f in command for f in FILE_APPS):
-            return "files", False
-        return "apps", False
     if any(b in app for b in BROWSER_APPS):
         return "web", False
     if any(f in app for f in FILE_APPS):

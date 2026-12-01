@@ -39,7 +39,7 @@ def test_routines_api(tmp_path, monkeypatch):
     assert res.status_code == 200
     res = client.get("/api/routines")
     assert any(r["name"] == "tidy" for r in res.json())
-    res = client.delete("/api/routines/tidy")
+    res = client.delete("/api/routines/tidy?confirm=true")
     assert res.status_code == 200
 
 
@@ -97,10 +97,10 @@ def test_run_delete(tmp_path, monkeypatch):
     run_dir.mkdir()
     (run_dir / "log.jsonl").write_text("{}\n")
     monkeypatch.setattr(server, "RUNS_DIR", str(tmp_path))
-    res = client.delete("/api/runs/20990101-000000-fake-run")
+    res = client.delete("/api/runs/20990101-000000-fake-run?confirm=true")
     assert res.status_code == 200
     assert not run_dir.exists()
-    res = client.delete("/api/runs/20990101-000000-fake-run")
+    res = client.delete("/api/runs/20990101-000000-fake-run?confirm=true")
     assert res.status_code == 404
     res = client.delete("/api/runs/..%2F..%2Fetc")
     assert res.status_code in (404, 405)
@@ -178,7 +178,7 @@ def test_routine_trigger_validation():
         "trigger": {"type": "folder_change", "path": "/tmp"}})
     assert res.status_code == 200
     assert res.json()["trigger"]["type"] == "folder_change"
-    client.delete("/api/routines/folder-watcher")
+    client.delete("/api/routines/folder-watcher?confirm=true")
 
 
 def test_companion_pin_guard():
@@ -187,16 +187,16 @@ def test_companion_pin_guard():
     # same ASGI-level fact the middleware checks in production.
     from fastapi.testclient import TestClient
     from deskdora import server
-    server.save_config({**server.load_config(), "companion_pin": "2468"})
+    server.save_config({**server.load_config(), "companion_pin": "246810"})
     try:
         remote = TestClient(server.app, client=("192.168.1.50", 50000))
         assert remote.post("/api/kill").status_code == 401
         assert remote.post(
             "/api/kill",
-            headers={"X-Companion-Pin": "0000"}).status_code == 401
+            headers={"X-Companion-Pin": "000000"}).status_code == 401
         assert remote.post(
             "/api/kill",
-            headers={"X-Companion-Pin": "2468"}).status_code == 200
+            headers={"X-Companion-Pin": "246810"}).status_code == 200
         # reads stay open for the companion's status view
         assert remote.get("/api/status").status_code == 200
         # loopback (the owner at the machine) is never challenged

@@ -37,6 +37,8 @@ class RoutineStore:
     def save(self, name, goal, planner_mode="", schedule=None,
              source_run=None, trigger=None, goal_template=None,
              params=None):
+        if schedule:
+            validate_cron(schedule)
         path, safe = self._path(name)
         data = {
             "name": safe, "goal": goal, "planner_mode": planner_mode,
@@ -73,9 +75,27 @@ class RoutineStore:
     def list(self):
         out = []
         for fname in sorted(os.listdir(self.root)):
-            if fname.endswith(".json"):
-                with open(os.path.join(self.root, fname)) as fh:
-                    out.append(json.load(fh))
+            if not fname.endswith(".json"):
+                continue
+            path = os.path.join(self.root, fname)
+            try:
+                with open(path) as fh:
+                    data = json.load(fh)
+            except Exception:
+                data = None
+            if not isinstance(data, dict):
+                # Quarantine a corrupt or non-object routine file
+                # instead of letting it abort every caller of
+                # list() - above all the scheduler, which would
+                # otherwise never fire any routine again (DD-A1;
+                # the same per-file quarantine the proposal and
+                # template stores already have).
+                try:
+                    os.replace(path, path + ".corrupt")
+                except OSError:
+                    pass
+                continue
+            out.append(data)
         return out
 
     def delete(self, name):
@@ -108,6 +128,12 @@ def _field_matches(field, value, lo, hi):
             return True
         if part.startswith("*/"):
             step = int(part[2:])
+            if step <= 0:
+                # "*/0" used to raise ZeroDivisionError, which is
+                # not a ValueError, escaped the scheduler's
+                # per-routine catch and silently stopped every
+                # scheduled routine (vibe CR1).
+                raise ValueError(f"cron step must be positive: {part!r}")
             if (value - lo) % step == 0:
                 return True
             continue
@@ -121,24 +147,76 @@ def _field_matches(field, value, lo, hi):
     return False
 
 
+def validate_cron(expression):
+    """Raise ValueError if a five-field cron expression is malformed.
+
+    Called when a schedule is saved, so a bad expression is refused
+    at the door instead of failing silently in the scheduler loop
+    forever (vibe CR1)."""
+    if not isinstance(expression, str):
+        # A typed (non-string) schedule - from a hand-edited
+        # routine file or a backup - must fail as a ValueError
+        # too, not as an AttributeError on .split() (DD-A1).
+        raise ValueError("cron expression must be a string")
+    fields = (expression or "").split()
+    if len(fields) != 5:
+        raise ValueError("cron expression needs five fields")
+    bounds = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 6))
+    for field, (lo, hi) in zip(fields, bounds):
+        for part in field.split(","):
+            part = part.strip()
+            if part == "*":
+                continue
+            if part.startswith("*/"):
+                step = int(part[2:])  # ValueError if not a number
+                if step <= 0:
+                    raise ValueError(
+                        f"cron step must be positive: {part!r}")
+                continue
+            if "-" in part:
+                a, b = part.split("-", 1)
+                if not (lo <= int(a) <= int(b) <= hi):
+                    raise ValueError(f"cron range out of bounds: {part!r}")
+                continue
+            if not (lo <= int(part) <= hi):
+                raise ValueError(f"cron value out of bounds: {part!r}")
+    return expression
+
+
 def cron_matches(expression, when=None):
     when = when or datetime.now()
+    if not isinstance(expression, str):
+        raise ValueError("cron expression must be a string")
     fields = expression.split()
     if len(fields) != 5:
         raise ValueError("cron expression needs five fields")
     dow = (when.weekday() + 1) % 7  # cron: Sunday=0
-    return (
-        _field_matches(fields[0], when.minute, 0, 59)
-        and _field_matches(fields[1], when.hour, 0, 23)
-        and _field_matches(fields[2], when.day, 1, 31)
-        and _field_matches(fields[3], when.month, 1, 12)
-        and _field_matches(fields[4], dow, 0, 6)
-    )
+    if not (_field_matches(fields[0], when.minute, 0, 59)
+            and _field_matches(fields[1], when.hour, 0, 23)
+            and _field_matches(fields[3], when.month, 1, 12)):
+        return False
+    dom_restricted = fields[2] != "*"
+    dow_restricted = fields[4] != "*"
+    dom_ok = _field_matches(fields[2], when.day, 1, 31)
+    dow_ok = _field_matches(fields[4], dow, 0, 6)
+    if dom_restricted and dow_restricted:
+        # Standard cron semantics: when both day fields are
+        # restricted, a match on either one fires (vibe CR1).
+        return dom_ok or dow_ok
+    return dom_ok and dow_ok
 
 
 def due_routines(store, when=None):
-    return [r for r in store.list()
-            if r.get("schedule") and cron_matches(r["schedule"], when)]
+    due = []
+    for routine in store.list():
+        if not routine.get("schedule"):
+            continue
+        try:
+            if cron_matches(routine["schedule"], when):
+                due.append(routine)
+        except ValueError:
+            continue  # a bad schedule never fires, and never aborts
+    return due
 
 
 # --------------------------------------------------------------------------

@@ -8,7 +8,9 @@ safety layer, wired end to end.
 """
 from __future__ import annotations
 
+import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -159,11 +161,26 @@ def planner_display(mode_label):
     return f"{head} · {model}" if sep else mode_label
 
 
+_config_cache = {"key": None, "data": None}
+
+
 def load_config():
     cfg = dict(DEFAULT_CONFIG)
     try:
+        # Cache the parsed file on mtime+size: /api/status polls
+        # this every 2.5 s and used to re-read and re-parse the
+        # file on every poll (vibe CR3).  save_config replaces the
+        # file atomically, so a changed mtime always invalidates.
+        st = os.stat(CONFIG_PATH)
+        key = (st.st_mtime_ns, st.st_size)
+        if _config_cache["key"] == key:
+            cfg.update(_config_cache["data"])
+            return cfg
         with open(CONFIG_PATH) as fh:
-            cfg.update(json.load(fh))
+            data = json.load(fh)
+        _config_cache["key"] = key
+        _config_cache["data"] = data
+        cfg.update(data)
     except Exception:
         pass
     return cfg
@@ -208,8 +225,13 @@ API_KEYS = ApiKeyStore(os.path.join(DATA_DIR, "api-key.json"))
 def public_config(cfg):
     """Config as the API may show it: provider API keys are masked to
     a last-4 + has_key flag.  The full keys never leave the config
-    file — not in API responses, logs, or run records."""
+    file — not in API responses, logs, or run records.  The companion
+    PIN is masked the same way (has_pin flag only): the API cannot
+    tell the local Settings page from a stranger on the LAN, so the
+    PIN value itself never leaves in a response."""
     out = json.loads(json.dumps(cfg))
+    pin = out.pop("companion_pin", "") or ""
+    out["has_pin"] = bool(pin)
     for stored in (out.get("providers") or {}).values():
         key = stored.pop("api_key", "") or ""
         stored["has_key"] = bool(key)
@@ -1028,7 +1050,11 @@ async def _lifespan(_app):
     yield
 
 
-app = FastAPI(title="DeskDora", version=__version__, lifespan=_lifespan)
+# Docs and the OpenAPI schema are disabled entirely: served by
+# default, they handed any unauthenticated LAN client a complete
+# map of the control surface (vibe S3).  The UIs never use them.
+app = FastAPI(title="DeskDora", version=__version__, lifespan=_lifespan,
+              docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.middleware("http")
@@ -1041,6 +1067,57 @@ async def _no_store(request, call_next):
 
 
 _LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+# Companion PIN brute-force throttle (BugHunter C5): in-memory, per
+# client IP.  After 10 failed PIN guesses within 5 minutes the IP
+# is refused (429) for a 5 minute cooldown.  Only actual guesses
+# (a PIN header was presented and did not match) count; requests
+# with no credential at all do not.  A successful PIN auth clears
+# the IP's failure history.
+_PIN_MAX_FAILURES = 10
+_PIN_WINDOW_SECONDS = 300.0
+_PIN_COOLDOWN_SECONDS = 300.0
+_pin_failures = {}
+_pin_locked_until = {}
+_pin_throttle_lock = threading.Lock()
+
+
+def _pin_throttled(client):
+    if not client:
+        return False
+    with _pin_throttle_lock:
+        return _pin_locked_until.get(client, 0.0) > time.time()
+
+
+def _pin_record_failure(client):
+    if not client:
+        return
+    now = time.time()
+    with _pin_throttle_lock:
+        fails = [t for t in _pin_failures.get(client, [])
+                 if now - t < _PIN_WINDOW_SECONDS]
+        fails.append(now)
+        if len(fails) >= _PIN_MAX_FAILURES:
+            _pin_locked_until[client] = now + _PIN_COOLDOWN_SECONDS
+            _pin_failures.pop(client, None)
+        else:
+            _pin_failures[client] = fails
+
+
+def _pin_clear(client):
+    if not client:
+        return
+    with _pin_throttle_lock:
+        _pin_failures.pop(client, None)
+        _pin_locked_until.pop(client, None)
+
+
+def _pin_matches(request, pin):
+    """Constant-time PIN check for the x-companion-pin header."""
+    presented = request.headers.get("x-companion-pin")
+    if not pin or presented is None:
+        return False
+    return hmac.compare_digest(presented, pin)
 
 
 def _api_key_ok(request):
@@ -1063,26 +1140,84 @@ async def _companion_guard(request, call_next):
         return JSONResponse(
             {"detail": "companion is switched off in Settings"},
             status_code=403)
-    # Remote-control safety rule: reads (GET) are open, but any
-    # mutating call that does NOT come from this machine itself must
-    # authenticate — with the companion PIN (the phone companion) or
-    # with DeskDora's API key (programmatic clients, v3.1).  Loopback
-    # — the owner at their own desktop — is never challenged.  With
-    # neither credential configured, non-loopback mutation is refused
-    # outright: serving the app on a LAN must not silently hand
-    # strangers the confirm/kill/run buttons.
+    # Remote-control safety rule: any call that does NOT come from
+    # this machine itself must authenticate - with the companion PIN
+    # (the phone companion) or with DeskDora's API key (programmatic
+    # clients, v3.1).  Loopback - the owner at their own desktop - is
+    # never challenged.  With neither credential configured,
+    # non-loopback access is refused outright: serving the app on a
+    # LAN must not silently hand strangers the confirm/kill/run
+    # buttons, the run history, desktop screenshots, the memory
+    # snapshot or the settings backup.
+    #
+    # Reads: only a minimal status payload (GET /api/status, with
+    # the config scrubbed by public_config) stays open to
+    # non-loopback clients.  Every other GET under /api/ requires
+    # the same authentication as the screen stream (API key, PIN
+    # header, or a valid companion session cookie) - BugHunter C4.
+    # CSRF / drive-by defence (vibe S4): a web page the user
+    # visits must not be able to fire state-changing requests at
+    # the loopback or LAN server.  Browsers always send Origin on
+    # cross-origin POSTs, so a state-changing /api/ request whose
+    # Origin does not match this server's own host, or that the
+    # browser itself labels cross-site, is refused.  Requests with
+    # no Origin (the desktop shell, curl, local processes, the
+    # companion app) are unaffected: the loopback trust choice for
+    # local processes stands, but a browser page is not a local
+    # process.  An opaque origin (Origin: null, sent by sandboxed
+    # iframes and file:// pages) is cross-origin by definition -
+    # it can never be this server's own page - so it is refused
+    # like any other foreign origin (DD-A6).
+    if request.method in ("POST", "DELETE", "PUT", "PATCH") \
+            and request.url.path.startswith("/api/"):
+        origin = request.headers.get("origin")
+        fetch_site = request.headers.get("sec-fetch-site")
+        refused = fetch_site == "cross-site" or origin == "null"
+        if not refused and origin:
+            from urllib.parse import urlparse
+            refused = urlparse(origin).netloc != \
+                request.headers.get("host", "")
+        if refused:
+            return JSONResponse(
+                {"detail": "cross-origin state-changing requests "
+                           "are refused"},
+                status_code=403)
+    if request.method == "GET" \
+            and request.url.path.startswith("/api/") \
+            and request.url.path != "/api/status":
+        client = request.client.host if request.client else ""
+        if client not in _LOCAL_HOSTS and not _screen_auth_ok(request):
+            if request.headers.get("x-companion-pin") is not None:
+                _pin_record_failure(client)
+            if _pin_throttled(client):
+                return JSONResponse(
+                    {"detail": "too many failed companion PIN "
+                               "attempts - try again later"},
+                    status_code=429)
+            return JSONResponse(
+                {"detail": "companion authentication required for "
+                           "non-local reads"},
+                status_code=401)
     if request.method in ("POST", "DELETE") \
             and request.url.path.startswith("/api/"):
         client = request.client.host if request.client else ""
         if client not in _LOCAL_HOSTS:
             if _api_key_ok(request):
                 return await call_next(request)
+            if _pin_throttled(client):
+                return JSONResponse(
+                    {"detail": "too many failed companion PIN "
+                               "attempts - try again later"},
+                    status_code=429)
             pin = load_config().get("companion_pin", "")
-            if not pin or request.headers.get("x-companion-pin") != pin:
+            if not _pin_matches(request, pin):
+                if request.headers.get("x-companion-pin") is not None:
+                    _pin_record_failure(client)
                 return JSONResponse(
                     {"detail": "companion PIN or API key required for "
                                "non-local control"},
                     status_code=401)
+            _pin_clear(client)
     return await call_next(request)
 
 
@@ -1145,10 +1280,70 @@ class SayRequest(BaseModel):
     text: str
 
 
+def _require_confirmed(confirm):
+    """Explicit per-action confirmation for destructive endpoints
+    (vibe S5): transport auth alone is not a confirmation.  The
+    caller must pass confirm=true, which the UIs do only from the
+    button the user pressed for exactly this action (the desktop
+    UI asks in a dialog first where it has one)."""
+    if confirm is not True:
+        raise HTTPException(
+            409, "this action is destructive: pass confirm=true to "
+                 "confirm it explicitly")
+
+
+_ollama_probe_cache = {"ts": 0.0, "available": False}
+
+
+def _ollama_available(model):
+    """Ollama reachability, cached for 10 s: /api/status is polled
+    every 2.5 s and the probe is a synchronous HTTP call with a 3 s
+    timeout, so an uncached probe stalls a worker on every poll
+    exactly when Ollama is down (vibe CR3)."""
+    now = time.time()
+    if now - _ollama_probe_cache["ts"] < 10:
+        return _ollama_probe_cache["available"]
+    available = OllamaPlanner(model=model).available()
+    _ollama_probe_cache.update(ts=now, available=available)
+    return available
+
+
 @app.get("/api/status")
-def status():
+def status(request: Request):
     cfg = load_config()
-    ollama = OllamaPlanner(model=cfg["model"])
+    client = request.client.host if request.client else ""
+    if client not in _LOCAL_HOSTS and not _screen_auth_ok(request):
+        # Unauthenticated remote callers get the minimal payload
+        # the companion login screen needs - and nothing else.
+        # The full payload carries the run's goal, its result
+        # (including answers: text extracted from the screen and
+        # the clipboard), the pending plan and the pending
+        # confirmation; the guard's exemption for this endpoint
+        # was written when the payload was only flags, and it
+        # grew.  A presented-but-wrong PIN counts toward the
+        # brute-force throttle exactly as on the guarded reads,
+        # so this endpoint is not a PIN oracle either.
+        if request.headers.get("x-companion-pin") is not None:
+            _pin_record_failure(client)
+        return {
+            "state": {"running": bool(MANAGER.state["running"]),
+                      "goal": "", "planner_mode": "",
+                      "result": None, "connection_error": None,
+                      "pending_plan": None, "planner_error": None,
+                      "completion": None, "tone_events": []},
+            "last_event": None,
+            "config": {
+                "has_pin": bool(cfg.get("companion_pin")),
+                "feature_companion": bool(
+                    cfg.get("feature_companion", True))},
+            "ollama_available": False,
+            "pending_confirmation": None,
+            "kill_tripped": MANAGER.kill.is_tripped(),
+            "progress": {"running": bool(MANAGER.state["running"])},
+            "screen_share": MANAGER.screen_info(),
+            "authenticated": False,
+        }
+    ollama = None  # probe goes through the cache below
     pending = None
     if MANAGER.pending:
         p = MANAGER.pending
@@ -1159,7 +1354,7 @@ def status():
                   if k != "last_event"},
         "last_event": MANAGER.state["last_event"],
         "config": public_config(cfg),
-        "ollama_available": ollama.available(),
+        "ollama_available": _ollama_available(cfg["model"]),
         "pending_confirmation": pending,
         "kill_tripped": MANAGER.kill.is_tripped(),
         "progress": MANAGER.progress_payload(),
@@ -1221,9 +1416,31 @@ def confirm(cid: str, req: ConfirmRequest):
     return MANAGER.answer_confirmation(cid, req.approved)
 
 
+def _safe_run_dir(run_id: str) -> str:
+    """Resolve a caller-supplied run_id to a directory inside
+    RUNS_DIR. The id is reduced to its final path component
+    (treating both path separators alike) and the joined path is
+    checked to sit directly inside the runs directory. Anything
+    that would escape raises 404, matching the not-found behaviour
+    for a run that does not exist."""
+    name = os.path.basename(
+        run_id.replace("\\", "/").rstrip("/"))
+    if not name or name in (".", ".."):
+        raise HTTPException(404, "run not found")
+    path = os.path.join(RUNS_DIR, name)
+    if os.path.dirname(os.path.realpath(path)) != \
+            os.path.realpath(RUNS_DIR):
+        raise HTTPException(404, "run not found")
+    return path
+
+
 @app.get("/api/runs")
-def runs():
-    out = list_runs(RUNS_DIR)
+def runs(limit: int = 200):
+    # Summary only, capped: the full event list of every run ever
+    # recorded used to ride this polling endpoint (vibe V1).  The
+    # detail endpoint below serves one run's events on demand.
+    out = list_runs(RUNS_DIR, include_events=False,
+                    limit=max(1, min(limit, 1000)))
     for r in out:
         r["planner_display"] = planner_display(r.get("planner_mode"))
     return out
@@ -1231,11 +1448,12 @@ def runs():
 
 @app.get("/api/runs/{run_id}")
 def run_detail(run_id: str):
-    path = os.path.join(RUNS_DIR, run_id, "log.jsonl")
+    run_dir = _safe_run_dir(run_id)
+    path = os.path.join(run_dir, "log.jsonl")
     if not os.path.isfile(path):
         raise HTTPException(404, "run not found")
     events = read_log(path)
-    shots = sorted(f for f in os.listdir(os.path.join(RUNS_DIR, run_id))
+    shots = sorted(f for f in os.listdir(run_dir)
                    if f.endswith(".png"))
     start_ev = next((e for e in events if e["kind"] == "run_start"), {})
     return {"id": run_id, "events": events, "screenshots": shots,
@@ -1246,18 +1464,18 @@ def run_detail(run_id: str):
 
 @app.get("/api/runs/{run_id}/screenshots/{name}")
 def run_screenshot(run_id: str, name: str):
-    path = os.path.join(RUNS_DIR, run_id, os.path.basename(name))
+    path = os.path.join(_safe_run_dir(run_id), os.path.basename(name))
     if not os.path.isfile(path):
         raise HTTPException(404, "screenshot not found")
     return FileResponse(path, media_type="image/png")
 
 
 @app.delete("/api/runs/{run_id}")
-def run_delete(run_id: str):
+def run_delete(run_id: str, confirm: bool = False):
     """Delete one run's history record (its log + screenshots)."""
-    name = os.path.basename(run_id)
-    path = os.path.join(RUNS_DIR, name)
-    if not name or not os.path.isdir(path):
+    _require_confirmed(confirm)
+    path = _safe_run_dir(run_id)
+    if not os.path.isdir(path):
         raise HTTPException(404, "run not found")
     if MANAGER.state.get("running") \
             and MANAGER.state.get("run_dir") == path:
@@ -1287,16 +1505,16 @@ def approve_plan(req: ApprovePlanRequest):
 
 
 @app.post("/api/runs/{run_id}/undo")
-def run_undo(run_id: str):
+def run_undo(run_id: str, confirm: bool = False):
     """Undo a run's journaled file changes (moves only).  Conflicts
     are reported, never silently overwritten."""
     cfg = load_config()
     if not cfg.get("feature_undo", True):
         raise HTTPException(403, "Undo is switched off in "
                                  "Settings > Features")
-    name = os.path.basename(run_id)
-    path = os.path.join(RUNS_DIR, name)
-    if not name or not os.path.isdir(path):
+    _require_confirmed(confirm)
+    path = _safe_run_dir(run_id)
+    if not os.path.isdir(path):
         raise HTTPException(404, "run not found")
     return filejournal.undo_run(path)
 
@@ -1304,9 +1522,8 @@ def run_undo(run_id: str):
 @app.get("/api/runs/{run_id}/report")
 def run_report(run_id: str):
     """Self-contained HTML report for one run (offline-viewable)."""
-    name = os.path.basename(run_id)
-    path = os.path.join(RUNS_DIR, name)
-    if not name or not os.path.isdir(path):
+    path = _safe_run_dir(run_id)
+    if not os.path.isdir(path):
         raise HTTPException(404, "run not found")
     from fastapi.responses import HTMLResponse
     return HTMLResponse(render_report(path))
@@ -1416,7 +1633,8 @@ def templates_create(req: TemplateRequest):
 
 
 @app.delete("/api/templates/{template_id}")
-def templates_delete(template_id: str):
+def templates_delete(template_id: str, confirm: bool = False):
+    _require_confirmed(confirm)
     if not MANAGER.templates.delete(template_id):
         raise HTTPException(404, "template not found")
     return {"ok": True}
@@ -1426,7 +1644,7 @@ def templates_delete(template_id: str):
 def templates_from_run(req: FromRunRequest):
     """Save a history run as a personal template (its goal,
     verbatim — running it goes through the normal path)."""
-    run_dir = os.path.join(RUNS_DIR, req.run_id)
+    run_dir = _safe_run_dir(req.run_id)
     if not os.path.isdir(run_dir):
         raise HTTPException(404, "run not found")
     events = read_log(os.path.join(run_dir, "log.jsonl"))
@@ -1456,7 +1674,7 @@ def routines_from_run_parameterized(req: FromRunRequest):
     """Teach a routine from history (v3.3): like from-run, but the
     goal's path literals become parameters with the original
     values as defaults."""
-    run_dir = os.path.join(RUNS_DIR, req.run_id)
+    run_dir = _safe_run_dir(req.run_id)
     if not os.path.isdir(run_dir):
         raise HTTPException(404, "run not found")
     try:
@@ -1464,7 +1682,6 @@ def routines_from_run_parameterized(req: FromRunRequest):
                                     run_dir, schedule=req.schedule)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    return {"ok": True, "deleted": name}
 
 
 # ---------------------------------------------------------------------------
@@ -1526,7 +1743,8 @@ def queue_resume():
 
 
 @app.post("/api/queue/clear")
-def queue_clear():
+def queue_clear(confirm: bool = False):
+    _require_confirmed(confirm)
     removed = MANAGER.queue.clear()
     return {"ok": True, "removed": removed}
 
@@ -1556,11 +1774,29 @@ def _screen_auth_ok(request):
     if _api_key_ok(request):
         return True
     pin = load_config().get("companion_pin", "")
-    if pin and request.headers.get("x-companion-pin") == pin:
+    if _pin_matches(request, pin):
+        _pin_clear(request.client.host if request.client else "")
         return True
     token = request.cookies.get("dd_companion_session")
-    return bool(token
-                and MANAGER.companion_sessions.get(token, 0) > time.time())
+    if not token:
+        return False
+    if MANAGER.companion_sessions.get(token, 0) > time.time():
+        return True
+    # Expired (or unknown) token: drop the row instead of leaving
+    # it behind forever (CR5).
+    MANAGER.companion_sessions.pop(token, None)
+    return False
+
+
+def _prune_companion_sessions():
+    """Drop every expired companion session (CR5).  Called on each
+    new login, so the table can only ever hold live sessions plus
+    whatever expired since the last login."""
+    now = time.time()
+    expired = [tok for tok, expiry
+               in MANAGER.companion_sessions.items() if expiry <= now]
+    for tok in expired:
+        MANAGER.companion_sessions.pop(tok, None)
 
 
 @app.post("/api/companion/auth")
@@ -1568,9 +1804,17 @@ def companion_auth(request: Request):
     """Exchange the companion PIN for a session cookie, so the
     companion page can load the screen stream (an <img> cannot send
     the PIN header)."""
+    client = request.client.host if request.client else ""
+    if _pin_throttled(client):
+        raise HTTPException(429, "too many failed companion PIN "
+                                 "attempts - try again later")
     pin = load_config().get("companion_pin", "")
-    if not pin or request.headers.get("x-companion-pin") != pin:
+    if not _pin_matches(request, pin):
+        if request.headers.get("x-companion-pin") is not None:
+            _pin_record_failure(client)
         raise HTTPException(401, "companion PIN required")
+    _pin_clear(client)
+    _prune_companion_sessions()
     token = secrets.token_urlsafe(24)
     MANAGER.companion_sessions[token] = time.time() + 12 * 3600
     MANAGER.emit_tone("companion_connected", load_config())
@@ -1637,7 +1881,7 @@ def routines_create(req: RoutineRequest):
 
 @app.post("/api/routines/from-run")
 def routines_from_run(req: FromRunRequest):
-    run_dir = os.path.join(RUNS_DIR, req.run_id)
+    run_dir = _safe_run_dir(req.run_id)
     if not os.path.isdir(run_dir):
         raise HTTPException(404, "run not found")
     try:
@@ -1691,7 +1935,8 @@ def memory_forget(req: ForgetRequest):
 
 
 @app.post("/api/memory/clear")
-def memory_clear():
+def memory_clear(confirm: bool = False):
+    _require_confirmed(confirm)
     MANAGER.memory.clear()
     return {"ok": True}
 
@@ -1729,8 +1974,23 @@ def voice_render(req: SayRequest):
 async def voice_transcribe(file: UploadFile = File(...)):
     import tempfile
     suffix = os.path.splitext(file.filename or "clip.wav")[1] or ".wav"
+    # Stream with a hard cap (vibe CR4): the whole upload used to
+    # be read into memory with no limit.  25 MB is far beyond any
+    # voice clip this endpoint exists for.
+    max_bytes = 25 * 1024 * 1024
+    written = 0
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(await file.read())
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            written += len(chunk)
+            if written > max_bytes:
+                tmp.close()
+                os.unlink(tmp.name)
+                raise HTTPException(
+                    413, "audio upload too large (25 MB limit)")
+            tmp.write(chunk)
         tmp_path = tmp.name
     try:
         text = voice.transcribe(tmp_path)
@@ -1743,7 +2003,8 @@ async def voice_transcribe(file: UploadFile = File(...)):
 
 
 @app.delete("/api/routines/{name}")
-def routines_delete(name: str):
+def routines_delete(name: str, confirm: bool = False):
+    _require_confirmed(confirm)
     if not MANAGER.routines.delete(name):
         raise HTTPException(404, "routine not found")
     return {"ok": True}
@@ -1771,6 +2032,16 @@ def config_get():
 def config_post(cfg: dict):
     if "theme" in cfg and cfg["theme"] not in THEMES:
         raise HTTPException(400, "theme must be 'light' or 'dark'")
+    if "companion_pin" in cfg:
+        # A blank PIN field means "keep the current PIN" (the field
+        # is write-only since C1); a PIN that is actually being set
+        # must be at least 6 characters (BugHunter C5).
+        new_pin = cfg["companion_pin"]
+        if not isinstance(new_pin, str):
+            raise HTTPException(400, "companion_pin must be text")
+        if new_pin.strip() and len(new_pin.strip()) < 6:
+            raise HTTPException(
+                400, "companion PIN must be at least 6 characters")
     if "user_name" in cfg and not isinstance(cfg["user_name"], str):
         raise HTTPException(400, "user_name must be text")
     if "setup_complete" in cfg \
@@ -1789,9 +2060,16 @@ def config_post(cfg: dict):
             except ValueError as exc:
                 raise HTTPException(400, f"hotkey: {exc}")
     merged = load_config()
+    current_pin = merged.get("companion_pin", "")
     for key in DEFAULT_CONFIG:
         if key in cfg:
             merged[key] = cfg[key]
+    if "companion_pin" in cfg \
+            and not str(cfg.get("companion_pin") or "").strip():
+        # The PIN field is write-only (public_config never returns
+        # it), so a blank field on save means "keep the current
+        # PIN", exactly like the provider API key fields.
+        merged["companion_pin"] = current_pin
     if "user_name" in cfg:
         # Stored trimmed and length-capped; blank is a legitimate
         # value (the wizard's name step is optional).
@@ -1862,67 +2140,140 @@ def _current_backup_doc():
 
 
 def _read_backup_file(path):
+    # Every read failure gets the same response (S6): distinct
+    # messages for a missing file, a non-JSON file and a JSON file
+    # with the wrong format stamp turned this into a path-existence
+    # oracle for any caller who can reach the endpoint.  One
+    # uniform refusal reveals none of that; a file that IS a valid
+    # backup still previews and imports with full detail.
     path = (path or "").strip()
     if not path:
         raise HTTPException(400, "Enter the path to a backup file.")
-    if not os.path.isfile(path):
-        raise HTTPException(400, f"No file exists at {path}.")
     try:
+        if not os.path.isfile(path):
+            raise BackupError("unusable backup path")
         with open(path) as fh:
             data = json.load(fh)
-    except Exception:
-        raise HTTPException(
-            400, "That file couldn't be read as a backup — it "
-                 "isn't valid JSON.")
-    try:
         return parse_backup(data)
-    except BackupError as exc:
-        raise HTTPException(400, str(exc))
+    except Exception:
+        raise HTTPException(400, "That path can't be used as a "
+                                 "backup.")
+
+
+def _capture_apply_state(routines, templates):
+    """The exact pre-apply state, for rollback (DD-A2): the raw
+    config file bytes, the raw routine file bytes, and the
+    personal templates.  Captured before anything is mutated."""
+    config_bytes = None
+    if os.path.isfile(CONFIG_PATH):
+        with open(CONFIG_PATH, "rb") as fh:
+            config_bytes = fh.read()
+    routine_files = {}
+    if os.path.isdir(routines.root):
+        for fname in sorted(os.listdir(routines.root)):
+            if fname.endswith(".json"):
+                with open(os.path.join(routines.root, fname),
+                          "rb") as fh:
+                    routine_files[fname] = fh.read()
+    return config_bytes, routine_files, templates.list()
+
+
+def _rollback_apply(state, routines, templates):
+    """Restore the state captured by _capture_apply_state, so a
+    failed apply leaves the install exactly as it was (DD-A2)."""
+    config_bytes, routine_files, prev_templates = state
+    if config_bytes is not None:
+        config_dir = os.path.dirname(CONFIG_PATH) or "."
+        fd, tmp_path = tempfile.mkstemp(dir=config_dir,
+                                        prefix="config-",
+                                        suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(config_bytes)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, CONFIG_PATH)
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
+        _config_cache["key"] = None
+        _config_cache["data"] = None
+    if os.path.isdir(routines.root):
+        for fname in os.listdir(routines.root):
+            if fname.endswith(".json") \
+                    and fname not in routine_files:
+                try:
+                    os.unlink(os.path.join(routines.root, fname))
+                except OSError:
+                    pass
+    for fname, blob in routine_files.items():
+        with open(os.path.join(routines.root, fname), "wb") as fh:
+            fh.write(blob)
+    templates.replace_all(prev_templates)
 
 
 def _apply_backup(doc):
     """Snapshot current state, then apply the backup.  Returns
-    the pre-import snapshot's path."""
+    the pre-import snapshot's path.
+
+    The apply is atomic (DD-A2): parse_backup has already
+    validated the whole document, and if anything still fails
+    mid-apply the pre-apply state is restored from the captured
+    bytes, so a bad backup changes nothing."""
     routines, templates = _backup_stores()
+    state = _capture_apply_state(routines, templates)
     backup_dir = os.path.join(DATA_DIR, "backups")
     os.makedirs(backup_dir, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     pre_path = os.path.join(backup_dir, f"pre-import-{stamp}.json")
     with open(pre_path, "w") as fh:
         json.dump(_current_backup_doc(), fh, indent=2)
-    # Config: the backup's config over the defaults, through the
-    # same validators the settings endpoint applies.
-    new_config = json.loads(json.dumps(DEFAULT_CONFIG))
-    new_config.update(doc["config"])
-    if "theme" in new_config and new_config["theme"] not in THEMES:
-        raise HTTPException(400, "theme must be 'light' or 'dark'")
-    if isinstance(new_config.get("sounds"), dict):
-        new_config["sounds"] = sounds.sounds_config(new_config)
-    if "hotkey" in new_config:
+    try:
+        # Config: the backup's config over the defaults, through
+        # the same validators the settings endpoint applies.
+        new_config = json.loads(json.dumps(DEFAULT_CONFIG))
+        new_config.update(doc["config"])
+        if "theme" in new_config and new_config["theme"] not in THEMES:
+            raise HTTPException(400, "theme must be 'light' or 'dark'")
+        if isinstance(new_config.get("sounds"), dict):
+            new_config["sounds"] = sounds.sounds_config(new_config)
+        if "hotkey" in new_config:
+            try:
+                parse_combo((new_config["hotkey"] or {}).get("combo")
+                            or "")
+            except (ValueError, AttributeError) as exc:
+                raise HTTPException(400, f"hotkey: {exc}")
+        if "autonomy" in new_config:
+            try:
+                new_config["autonomy"] = validate_policy(
+                    new_config["autonomy"])
+            except PolicyError as exc:
+                raise HTTPException(400, str(exc))
+        save_config(new_config)
+        # Routines: replace the set with the backup's definitions.
+        for existing in routines.list():
+            routines.delete(existing["name"])
+        for routine in doc["routines"]:
+            routines.save(routine["name"], routine["goal"],
+                          planner_mode=routine.get("planner_mode")
+                          or "",
+                          schedule=routine.get("schedule"),
+                          trigger=routine.get("trigger"),
+                          goal_template=routine.get("goal_template"),
+                          params=routine.get("params") or [])
+        templates.replace_all(doc["templates"])
+    except Exception:
         try:
-            parse_combo((new_config["hotkey"] or {}).get("combo")
-                        or "")
-        except (ValueError, AttributeError) as exc:
-            raise HTTPException(400, f"hotkey: {exc}")
-    if "autonomy" in new_config:
-        try:
-            new_config["autonomy"] = validate_policy(
-                new_config["autonomy"])
-        except PolicyError as exc:
-            raise HTTPException(400, str(exc))
-    save_config(new_config)
-    # Routines: replace the set with the backup's definitions.
-    for existing in routines.list():
-        routines.delete(existing["name"])
-    for routine in doc["routines"]:
-        routines.save(routine["name"], routine["goal"],
-                      planner_mode=routine.get("planner_mode")
-                      or "",
-                      schedule=routine.get("schedule"),
-                      trigger=routine.get("trigger"),
-                      goal_template=routine.get("goal_template"),
-                      params=routine.get("params") or [])
-    templates.replace_all(doc["templates"])
+            _rollback_apply(state, routines, templates)
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "backup apply failed AND its rollback failed; the "
+                "pre-import snapshot at %s holds the prior setup",
+                pre_path)
+        raise
     return pre_path
 
 
@@ -1957,7 +2308,11 @@ def backup_import(req: BackupPathRequest):
 
 
 @app.post("/api/backup/restore-preimport")
-def backup_restore_preimport():
+def backup_restore_preimport(confirm: bool = False):
+    # Restoring replaces the whole live setup: destructive, so
+    # it takes the same explicit confirmation as the other S5
+    # endpoints (DD-A3, residual wave 3 S5 scope).
+    _require_confirmed(confirm)
     backup_dir = os.path.join(DATA_DIR, "backups")
     try:
         candidates = sorted(
@@ -2285,13 +2640,20 @@ def access_get():
 
 
 @app.post("/api/access/key/generate")
-def access_generate():
+def access_generate(confirm: bool = False):
+    # Generating rotates the key: the previous key stops working
+    # at once, so rotation is destructive and takes the same
+    # explicit confirmation as the other S5 endpoints (DD-A3).
+    _require_confirmed(confirm)
     key = API_KEYS.generate()
     return {"key": key, **API_KEYS.status()}
 
 
 @app.post("/api/access/key/revoke")
-def access_revoke():
+def access_revoke(confirm: bool = False):
+    # Revoking breaks every API/MCP integration until a new key
+    # is generated: destructive, confirmation required (DD-A3).
+    _require_confirmed(confirm)
     API_KEYS.revoke()
     return {"ok": True, **API_KEYS.status()}
 
@@ -2338,7 +2700,9 @@ def _watcher_loop():
         try:
             _watcher_tick()
         except Exception:
-            pass  # a bad folder must never kill the watcher
+            # A bad folder must never kill the watcher, but the
+            # failure is logged, not swallowed silently (vibe V4).
+            logging.getLogger(__name__).exception("watcher tick failed")
         time.sleep(45)
 
 
