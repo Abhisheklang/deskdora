@@ -12,7 +12,7 @@ client action).
 
 Protocol: MCP over stdio (newline-delimited JSON-RPC 2.0),
 implemented on the standard library only — DeskDora's install stays
-dependency-light and fully offline.
+dependency-light.
 
 Configuration (environment):
   DESKDORA_URL      service base URL (default http://127.0.0.1:8765)

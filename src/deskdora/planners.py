@@ -7,8 +7,8 @@ The implementations share one step schema and one validator:
   validation before a single action runs.
 * Cloud planners (v3.1) — ``OpenAICompatiblePlanner`` (OpenAI and
   DeepSeek) and ``GeminiPlanner`` use the user's own API key, only
-  when the user opts in and selects one.  Off by default; DeskDora
-  stays local-first.  Same prompts, same validator, same badging.
+  when the user opts in and selects one.  Off by default.
+  Same prompts, same validator, same badging.
 * ``BuiltinPlanner`` — a deterministic, rule-based planner with a small
   documented command grammar plus task skills.  It needs no model at
   all, which keeps DeskDora fully testable offline and on modest

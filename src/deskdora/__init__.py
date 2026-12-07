@@ -1,4 +1,4 @@
-"""DeskDora — a local-first desktop agent for Linux.
+"""DeskDora: a desktop agent for Linux.
 
 DeskDora operates your desktop for you: you type a task in plain words and
 the agent reads the screen through the operating system's accessibility

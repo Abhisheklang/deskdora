@@ -117,7 +117,7 @@ def cmd_serve(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="deskdora",
-                                     description="Local-first desktop agent")
+                                     description="Desktop agent for Linux")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_run = sub.add_parser("run", help="run one goal")

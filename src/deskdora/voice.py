@@ -1,6 +1,6 @@
 """Voice: offline speech out (TTS) and speech in (STT).
 
-DeskDora is local-first, so its voice is too — no cloud speech APIs.
+DeskDora's voice uses no cloud speech APIs.
 
 **Speech out** — engines, in preference order:
   1. ``espeak-ng`` / ``espeak`` (system binary; tiny, robotic, always
