@@ -147,15 +147,6 @@ def _editor_assert(needle):
     return assertion
 
 
-def _window_assert(fragment):
-    def assertion(ctx, _run):
-        from . import perception
-        obs = perception.observe()
-        ok = any(fragment.lower() in w.lower() for w in obs.windows)
-        return ok, f"window containing {fragment!r}: {'open' if ok else 'absent'}"
-    return assertion
-
-
 def _file_assert(relpath, content):
     def assertion(ctx, _run):
         path = ctx.dir / relpath
