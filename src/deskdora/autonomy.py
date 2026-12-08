@@ -76,9 +76,6 @@ class AutonomyPolicy:
     def level_for(self, category):
         return self.levels.get(category, "confirm")
 
-    def as_dict(self):
-        return dict(self.levels)
-
 
 def _step_text(step):
     parts = []
@@ -171,9 +168,3 @@ def evaluate(policy, step, context="", element_app=""):
     if level == "confirm" and significant:
         return "confirm", category, significant
     return "allow", category, significant
-
-
-def decide(policy, step, context="", element_app=""):
-    decision, category, _significant = evaluate(
-        policy, step, context=context, element_app=element_app)
-    return decision, category
