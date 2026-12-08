@@ -698,10 +698,6 @@ PROVIDER_REGISTRY = {
 for _pid, _spec in PROVIDER_REGISTRY.items():
     _spec["env_base"] = f"DESKDORA_{_pid.upper()}_BASE_URL"
 
-# Backwards-compatible alias: the cloud presets are the registry
-# minus the local servers.
-PROVIDERS = {pid: spec for pid, spec in PROVIDER_REGISTRY.items()
-             if not spec["local"]}
 
 
 def _http_json(url, body, headers, timeout, provider_label):
@@ -973,11 +969,6 @@ def make_provider_planner(provider_id, settings=None, memory=None,
                        default_model="", key_optional=True,
                        memory=memory)
     raise PlanError(f"unknown planner provider: {provider_id!r}")
-
-
-def make_cloud_planner(provider, settings=None, memory=None):
-    """Alias kept for the original three-provider call sites."""
-    return make_provider_planner(provider, settings, memory=memory)
 
 
 def _extract_json_plan(content):
