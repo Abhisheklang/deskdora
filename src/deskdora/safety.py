@@ -29,7 +29,6 @@ DESTRUCTIVE_NAME_HINTS = (
     "donate", "subscribe now", "send money", "transfer money",
     "confirm order", "uninstall", "format", "reset",
 )
-CONFIRM_ROLES = {"push button", "menu item", "check menu item"}
 
 # Terminal emulators.  Input delivered to one of these is not
 # "typing": the text is a shell command and the next Return runs
