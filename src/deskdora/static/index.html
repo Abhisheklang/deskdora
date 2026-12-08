@@ -596,6 +596,22 @@ select:focus{outline:none;border-color:var(--lime-ink)}
   .runrow{grid-template-columns:120px 1fr auto}
   .rr-planner,.rr-arrow{display:none}
 }
+@media (max-width:640px){
+  /* Narrow windows: drop the pull-tab margin, let the top strip and
+     the command line wrap, and release the input min-widths. Without
+     this the shell overflowed sideways at phone widths (measured
+     scrollWidth 489 at a 390px viewport, 2026-12-08 audit). */
+  #shell{margin-right:0}
+  #topstrip{flex-wrap:wrap;padding:13px 16px}
+  .ts-right{margin-left:0;flex-wrap:wrap;flex:1 1 160px;min-width:0}
+  #goalInput,#queueInput{min-width:0}
+  .cmdline{flex-wrap:wrap}
+  .frow2{grid-template-columns:1fr}
+  .col7,.col5{min-width:0}
+  .mega{font-size:44px}
+  .grid12{gap:12px}
+  .ts-planner{white-space:normal}
+}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.001s !important;
     animation-iteration-count:1 !important;transition-duration:.001s !important}
@@ -1636,7 +1652,17 @@ function resetRunUI(goal) {
   if (S.view === "run") $("#tsName").textContent = trunc(goal, 44);
 }
 function updateCapacity() {
-  tweenNum($("#capDone"), S.planDone);
+  // The counter tweens only while a run is live. Once the run has
+  // finished, the count is a fact, not an animation: set it at once.
+  // (A tween left the finished frame showing 138 / 139 while the
+  // completion card, stamped instantly from the server payload,
+  // already read 139 — proven in the 2026-12-08 audit repro.)
+  if (S.running) tweenNum($("#capDone"), S.planDone);
+  else {
+    const capD = $("#capDone");
+    capD.dataset.numv = S.planDone;
+    capD.textContent = S.planDone;
+  }
   $("#capTotal").textContent = S.planTotal;
   $("#capFill").style.width =
     S.planTotal ? (S.planDone / S.planTotal * 100) + "%" : "0%";
@@ -1966,6 +1992,12 @@ async function pollStatus() {
       cpill.className = "step-pill done";
       $("#segText").textContent =
         "STEPS " + comp.steps + " / " + comp.steps;
+      // The instrument counter reads the same server payload, set
+      // instantly (never tweened) so it cannot lag the card.
+      const capD2 = $("#capDone");
+      capD2.dataset.numv = comp.steps;
+      capD2.textContent = comp.steps;
+      $("#capTotal").textContent = comp.steps;
       setVoice("&ldquo;Done" +
         (comp.answer ? " — " + esc(comp.answer) : "") + ".&rdquo;");
       $("#doneMeta").textContent = comp.steps + " STEPS · TOOK " +
