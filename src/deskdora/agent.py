@@ -192,7 +192,6 @@ class Agent:
         self.executed = 0
         self.plan_observation = None
         self.last_target = None       # element dict for live-view highlight
-        self.last_screenshot = None
         # Focus guard state (see _guard_focus): the app/window that
         # untargeted typing and keystrokes are *intended* for.
         self.focus_app = None
@@ -218,10 +217,7 @@ class Agent:
             raise StepFailure("kill switch tripped")
 
     def _shot(self, tag):
-        name = self.log.screenshot(tag)
-        if name:
-            self.last_screenshot = name
-        return name
+        return self.log.screenshot(tag)
 
     def _resolve(self, step):
         """Return a fresh Element for a click/type/scroll step."""
