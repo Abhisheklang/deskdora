@@ -112,7 +112,7 @@ button:disabled{opacity:.35;cursor:default}
 
 <div class="card" id="pinCard" hidden>
   <div class="lab">Companion PIN required</div>
-  <input type="password" id="pinInput" inputmode="numeric" autocomplete="off"
+  <input type="password" id="pinInput" inputmode="numeric" autocomplete="off" aria-label="Companion PIN"
          placeholder="••••">
   <button class="approve" id="pinSave">Unlock controls</button>
   <p class="note">PIN is set in DeskDora Settings on the computer.</p>
@@ -137,7 +137,7 @@ button:disabled{opacity:.35;cursor:default}
 
 <div class="card">
   <div class="lab">New task</div>
-  <input type="text" id="goalInput" placeholder="Describe the task"
+  <input type="text" id="goalInput" placeholder="Describe the task" aria-label="Task goal"
     style="width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:12px;font-size:15px">
   <div class="ctlrow">
     <button class="resume" id="startBtn">START TASK</button>
