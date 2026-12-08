@@ -20,7 +20,6 @@ backend wraps Keybinder and is imported lazily, only when used.
 from __future__ import annotations
 
 DEFAULT_COMBO = "Ctrl+Alt+D"
-DEFAULT_HOTKEY = {"enabled": True, "combo": DEFAULT_COMBO}
 
 _MODIFIERS = {
     "ctrl": "Control", "control": "Control",
@@ -78,14 +77,6 @@ def parse_combo(text):
         raise ValueError(f"Unknown key: {key}. Use a letter, a "
                          "digit, or a named key like F5 or Space.")
     return "".join(accel_mods) + key_name
-
-
-def combo_is_valid(text):
-    try:
-        parse_combo(text)
-        return True
-    except ValueError:
-        return False
 
 
 class KeybinderBackend:
