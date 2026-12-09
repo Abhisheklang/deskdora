@@ -28,7 +28,7 @@ from pydantic import BaseModel
 from . import (connfail, diagnostics, estimates, filejournal, notify,
                sounds, validation, voice)
 from .templates import TemplateStore, builtin_templates
-from .agent import Agent, describe_step
+from .agent import Agent, confirmation_summary, describe_step
 from .apikey import ApiKeyStore, presented_key
 from .ask import answer_question
 from .audit import RunLog, list_runs, read_log
@@ -481,6 +481,7 @@ class RunManager:
         cid = uuid.uuid4().hex[:8]
         event = threading.Event()
         record = {"id": cid, "step": step, "description": description,
+                  "summary": confirmation_summary(step),
                   "created_at": time.time(), "event": event,
                   "approved": None}
         with self.lock:
@@ -1348,7 +1349,9 @@ def status(request: Request):
     if MANAGER.pending:
         p = MANAGER.pending
         pending = {"id": p["id"], "step": p["step"],
-                   "description": p["description"]}
+                   "description": p["description"],
+                   "summary": p.get("summary")
+                   or confirmation_summary(p["step"])}
     return {
         "state": {k: v for k, v in MANAGER.state.items()
                   if k != "last_event"},

@@ -115,6 +115,123 @@ def describe_step(step):
     return action
 
 
+def _summary_target_name(step):
+    """The human name a step's target carries, or "" when the
+    target names nothing a user could recognise."""
+    target = step.get("target") or {}
+    if not isinstance(target, dict):
+        return ""
+    for field in ("name_contains", "exact_name", "label_contains",
+                  "text_contains"):
+        value = target.get(field)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def confirmation_summary(step):
+    """One plain-words sentence saying what a step will do, for the
+    confirmation cards (desktop modal and phone companion).
+
+    The cards used to print the step's raw JSON under the question,
+    which a non-technical user cannot judge.  This is the sentence
+    they judge instead: every action in planners.ALLOWED_ACTIONS
+    has a wording here, the full typed text is shown for type steps
+    (truncating it would hide exactly what needs judging), and
+    anything unexpected falls back to a plain warning sentence
+    rather than the raw step data."""
+    if not isinstance(step, dict) or not step.get("action"):
+        return ("Carry out one step of the task. The step could not "
+                "be read, so check the screen before you confirm.")
+    action = step["action"]
+    name = _summary_target_name(step)
+    if action == "launch":
+        command = str(step.get("command") or "").strip()
+        text = f"Open {command}." if command else "Open an app or a file."
+    elif action in ("click", "double_click"):
+        verb = "Double-click" if action == "double_click" else "Click"
+        if name:
+            text = f"{verb} '{name}'."
+        elif "element" in step:
+            text = f"{verb} an element on the screen."
+        else:
+            text = (f"{verb} something on the screen. Its name could "
+                    "not be read, so check the screen before you "
+                    "confirm.")
+    elif action == "click_at":
+        text = (f"Click at screen position {step.get('x')}, "
+                f"{step.get('y')}. Nothing at that spot carries a "
+                "name, so check the screen before you confirm.")
+    elif action == "type":
+        typed = str(step.get("text") or "")
+        if typed:
+            text = f"Type this text: '{typed}'"
+            text += f" into '{name}'." if name else "."
+        else:
+            text = "Type text into the field that has focus."
+        if step.get("context") == "terminal":
+            text += (" The text lands in a terminal, where it can "
+                     "run as a command.")
+    elif action == "key":
+        key = str(step.get("key") or "")
+        if "+" in key:
+            text = f"Press the key combination {key}."
+        elif key:
+            text = f"Press the {key} key."
+        else:
+            text = "Press a key."
+        if step.get("context") == "terminal":
+            text += (" The keypress lands in a terminal, where it "
+                     "can run a command.")
+    elif action == "scroll":
+        direction = str(step.get("direction") or "down")
+        text = f"Scroll {direction}"
+        text += f" in '{name}'." if name else "."
+    elif action == "wait":
+        seconds = step.get("seconds", 1)
+        text = (f"Wait {seconds} second." if seconds == 1
+                else f"Wait {seconds} seconds.")
+    elif action == "extract":
+        label = str(step.get("name") or "")
+        text = (f"Read the value called '{label}' from the screen "
+                "and keep it for a later step." if label else
+                "Read a value from the screen and keep it for a "
+                "later step.")
+    elif action == "read_clipboard":
+        text = "Read what is currently on the clipboard."
+    elif action == "build_sheet":
+        save_as = str(step.get("save_as") or "")
+        text = ("Build a spreadsheet from the copied table and save "
+                f"it as '{save_as}'." if save_as else
+                "Build a spreadsheet from the copied table.")
+        if step.get("context") == "terminal":
+            text += (" The entries are typed in a terminal, where "
+                     "they can run as commands.")
+    elif action == "done":
+        text = "Finish the task and report the result."
+    elif action == "fail":
+        reason = str(step.get("reason") or "").strip()
+        text = (f"Stop the task. The reason given is: {reason}."
+                if reason else "Stop the task.")
+    else:
+        text = (f"Carry out one step of the task (step type "
+                f"'{action}'). This step has no plain-words "
+                "description, so check the screen before you confirm.")
+    file_op = step.get("file_op")
+    if isinstance(file_op, dict):
+        files = [f for f in (file_op.get("files") or [])
+                 if isinstance(f, dict) and f.get("src")]
+        if files and file_op.get("op") == "move":
+            first = files[0]
+            text += (f" This step moves {first['src']}"
+                     + (f" to {first['dst']}." if first.get("dst")
+                        else "."))
+            if len(files) > 1:
+                text += f" It also moves {len(files) - 1} more file"
+                text += "s." if len(files) > 2 else "."
+    return text
+
+
 def _launch_app_hint(command):
     """The app a launch command means to raise, for focus adoption:
     the program's basename — or, for interpreter launches
@@ -934,7 +1051,7 @@ class Agent:
                               "are set to never — step refused")
                     break
                 if decision == "confirm":
-                    desc = f"{action} {step.get('target') or step.get('key') or ''}"
+                    desc = describe_step(step)
                     # The gate defers to the autonomy verdict: a
                     # step evaluate() ordered confirmed always
                     # reaches the human policy (vibe S1).

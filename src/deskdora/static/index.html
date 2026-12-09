@@ -1311,7 +1311,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
   <div class="modal-panel">
     <div class="m-eyebrow">CONFIRMATION REQUIRED</div>
     <p class="m-question" id="confirmQ">Allow DeskDora to do this?</p>
-    <pre class="m-step" id="confirmStep"></pre>
+    <p class="m-step" id="confirmStep" style="white-space:pre-wrap"></p>
     <div class="m-actions">
       <button class="m-confirm" id="confirmYes">Confirm: do it</button>
       <button class="m-cancel" id="confirmNo">CANCEL: STOP THE RUN</button>
@@ -2017,9 +2017,10 @@ async function pollStatus() {
       modal.dataset.cid = p.id;
       $("#confirmQ").textContent =
         "Allow DeskDora to " + lowFirst(describeStep(p.step)) + "?";
+      // Plain words only: the server sends a one-sentence summary
+      // of the pending step; the raw step data is never shown.
       $("#confirmStep").textContent =
-        (p.description ? p.description + "\n" : "") +
-        JSON.stringify(p.step, null, 2);
+        p.summary || describeStep(p.step) + ".";
       setVoice("&ldquo;I've paused — the next step needs your word first.&rdquo;");
     } else modal.classList.remove("open");
   } catch (e) { /* server busy; next poll retries */ }

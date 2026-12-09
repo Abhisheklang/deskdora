@@ -164,7 +164,7 @@ button:disabled{opacity:.35;cursor:default}
 <div class="card" id="confirmCard" hidden>
   <div class="lab" style="color:var(--mustard)">Confirmation required</div>
   <div class="goal" id="confirmGoal" style="font-size:19px">Allow this action?</div>
-  <pre id="confirmStep"></pre>
+  <div class="event" id="confirmStep"></div>
   <button class="approve" id="approveBtn">Confirm: do it</button>
   <button class="deny" id="denyBtn">DENY: STOP THE RUN</button>
 </div>
@@ -355,6 +355,63 @@ async function proposalAct(id, verb) {
   poll();
 }
 
+/* Plain-words fallback for the confirmation card, used only when
+   the server did not send a summary (the server normally does).
+   Mirrors confirmation_summary in agent.py: one wording per action
+   type, and a warning sentence rather than raw step data for
+   anything unexpected. */
+function describeStepPlain(step) {
+  if (!step || !step.action)
+    return "Carry out one step of the task. The step could not be read, so check the screen before you confirm.";
+  const t = step.target || {};
+  const name = t.name_contains || t.exact_name || t.label_contains ||
+    t.text_contains || "";
+  switch (step.action) {
+    case "launch": return step.command ? "Open " + step.command + "."
+      : "Open an app or a file.";
+    case "click": case "double_click": {
+      const verb = step.action === "double_click" ? "Double-click" : "Click";
+      if (name) return verb + " '" + name + "'.";
+      if ("element" in step) return verb + " an element on the screen.";
+      return verb + " something on the screen. Its name could not be read, so check the screen before you confirm.";
+    }
+    case "click_at": return "Click at screen position " + step.x + ", " +
+      step.y + ". Nothing at that spot carries a name, so check the screen before you confirm.";
+    case "type": {
+      let s = step.text ? "Type this text: '" + step.text + "'" +
+        (name ? " into '" + name + "'." : ".")
+        : "Type text into the field that has focus.";
+      if (step.context === "terminal")
+        s += " The text lands in a terminal, where it can run as a command.";
+      return s;
+    }
+    case "key": {
+      let s = !step.key ? "Press a key."
+        : step.key.includes("+") ? "Press the key combination " + step.key + "."
+        : "Press the " + step.key + " key.";
+      if (step.context === "terminal")
+        s += " The keypress lands in a terminal, where it can run a command.";
+      return s;
+    }
+    case "scroll": return "Scroll " + (step.direction || "down") +
+      (name ? " in '" + name + "'." : ".");
+    case "wait": return "Wait " + (step.seconds ?? 1) +
+      ((step.seconds ?? 1) === 1 ? " second." : " seconds.");
+    case "extract": return step.name
+      ? "Read the value called '" + step.name + "' from the screen and keep it for a later step."
+      : "Read a value from the screen and keep it for a later step.";
+    case "read_clipboard": return "Read what is currently on the clipboard.";
+    case "build_sheet": return step.save_as
+      ? "Build a spreadsheet from the copied table and save it as '" + step.save_as + "'."
+      : "Build a spreadsheet from the copied table.";
+    case "done": return "Finish the task and report the result.";
+    case "fail": return step.reason ? "Stop the task. The reason given is: " + step.reason + "."
+      : "Stop the task.";
+    default: return "Carry out one step of the task (step type '" +
+      step.action + "'). This step has no plain-words description, so check the screen before you confirm.";
+  }
+}
+
 function describeEvent(ev) {
   if (!ev) return "—";
   switch (ev.kind) {
@@ -458,9 +515,11 @@ async function poll() {
     if (st.pending_confirmation) {
       pendingId = st.pending_confirmation.id;
       card.hidden = false;
+      // Plain words only: the server sends a one-sentence summary
+      // of the pending step; the raw step data is never shown.
       $("#confirmStep").textContent =
-        (st.pending_confirmation.description || "") + "\n" +
-        JSON.stringify(st.pending_confirmation.step, null, 2);
+        st.pending_confirmation.summary ||
+        describeStepPlain(st.pending_confirmation.step);
     } else { pendingId = null; card.hidden = true; }
 
     // Each section below is isolated (vibe U3): one failing
