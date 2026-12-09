@@ -66,6 +66,26 @@ def test_ask_llm_failure_falls_back_to_builtin():
     assert "Total due $420" in out["answer"]
 
 
+def test_ask_endpoint_reports_unavailable_desktop(monkeypatch):
+    """Live-found bug: with no AT-SPI on the machine, POST /api/ask
+    returned a bare 500 'Internal Server Error' instead of naming
+    the problem.  The endpoint now answers 503 with the driver's
+    own message."""
+    from fastapi.testclient import TestClient
+
+    from deskdora import drivers, server
+
+    def boom(driver_id=None):
+        raise RuntimeError("pyatspi is not available: install "
+                           "python3-pyatspi")
+
+    monkeypatch.setattr(drivers, "get_driver", boom)
+    client = TestClient(server.app, raise_server_exceptions=False)
+    res = client.post("/api/ask", json={"question": "what is open?"})
+    assert res.status_code == 503
+    assert "pyatspi is not available" in res.json()["detail"]
+
+
 def test_digest_groups_by_window():
     digest = build_digest(obs())
     assert "invoice-march.pdf" in digest

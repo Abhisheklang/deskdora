@@ -1541,9 +1541,12 @@ def ask(req: AskRequest):
     if not req.question.strip():
         raise HTTPException(400, "question is empty")
     from .drivers import get_driver
-    driver = get_driver(None if cfg.get("driver", "auto") == "auto"
-                        else cfg["driver"])
-    observation = driver.observe()
+    try:
+        driver = get_driver(None if cfg.get("driver", "auto") == "auto"
+                            else cfg["driver"])
+        observation = driver.observe()
+    except Exception as exc:
+        raise HTTPException(503, str(exc))
     mode = cfg["planner"]
     planner, mode_label = get_planner(
         mode, model=cfg["model"], known_apps=base_known_apps(),
