@@ -305,8 +305,9 @@ def test_window_player_and_poll_consumption_present():
 
 def test_settings_picker_and_local_preview_present():
     html = _read_index()
-    # Per-event tone picker (a select, not the old checkbox)…
-    assert 'class="snd-tone"' in html
+    # Per-event tone picker (a custom dropdown, not the old
+    # checkbox and not a native select)…
+    assert 'class="dd snd-tone"' in html
     assert '"off", "Off"' in html
     # …and PLAY auditions the picked tone locally in the page.
     assert "playTone(sel.value" in html

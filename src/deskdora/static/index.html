@@ -228,11 +228,49 @@ html.no-motion *,html.no-motion *::before,html.no-motion *::after{
 .cmdmeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}
 .mono-lab{font-family:var(--mono);font-size:10px;font-weight:600;
   letter-spacing:.18em;color:var(--text3);text-transform:uppercase}
-select,input[type=text],textarea{font-family:var(--ui)}
-select{background:var(--panel);color:var(--text);border:1px solid var(--line);
-  border-radius:999px;padding:8px 14px;font-family:var(--mono);font-size:11px;
-  letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
-select:focus{outline:none;border-color:var(--lime-ink)}
+input[type=text],textarea{font-family:var(--ui)}
+/* Custom dropdown (pickers rule): no native select popup anywhere.
+   One component, one menu style; the trigger keeps the shape of
+   the form it sits in (pill in Run/Settings, wiz-input rectangle
+   in the wizard and planner error page). */
+.dd{position:relative;display:inline-block;vertical-align:middle;max-width:100%}
+.dd-btn{display:inline-flex;align-items:center;justify-content:space-between;
+  gap:16px;min-width:160px;max-width:100%;background:var(--panel);
+  color:var(--text);border:1px solid var(--line);border-radius:999px;
+  padding:8px 14px;font-family:var(--mono);font-size:11px;
+  letter-spacing:.08em;text-transform:uppercase;cursor:pointer;
+  text-align:left;transition:border-color .15s ease}
+.dd-btn:hover{border-color:var(--lime-ink)}
+.dd.open .dd-btn{border-color:var(--lime-ink)}
+.dd-btn:disabled{opacity:.45;cursor:default}
+.dd-btn:disabled:hover{border-color:var(--line)}
+.dd-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dd-chev{flex:none;width:8px;height:8px;border-right:1.5px solid currentColor;
+  border-bottom:1.5px solid currentColor;
+  transform:rotate(45deg) translate(-1px,-1px);transition:transform .15s ease}
+.dd.open .dd-chev{transform:rotate(225deg) translate(-1px,-1px)}
+.dd-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:130;
+  min-width:100%;width:max-content;max-width:min(440px,92vw);
+  max-height:330px;overflow:auto;margin:0;padding:6px;list-style:none;
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 18px 44px rgba(0,0,0,.28)}
+.dd.dd-up .dd-menu{top:auto;bottom:calc(100% + 6px)}
+.dd.dd-right .dd-menu{left:auto;right:0}
+.dd-opt{display:flex;align-items:center;justify-content:space-between;gap:20px;
+  padding:9px 12px;border-radius:9px;cursor:pointer;font-family:var(--ui);
+  font-size:13.5px;color:var(--text);white-space:nowrap}
+.dd-opt:hover,.dd-opt.active{background:var(--panel2)}
+.dd-opt[aria-selected="true"]{color:var(--lime-ink);font-weight:600}
+.dd-opt[aria-selected="true"]::after{content:"\2713";font-weight:700}
+.dd-opt.disabled{color:var(--text3);cursor:default}
+.dd-opt.disabled:hover{background:none}
+.dd-group{font-family:var(--mono);font-size:9.5px;font-weight:600;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--text3);
+  padding:11px 12px 5px;white-space:nowrap}
+.dd.wiz-input{width:100%;padding:0;border:none;background:none}
+.dd.wiz-input .dd-btn{width:100%;border-radius:4px;padding:11px 14px;
+  font-family:var(--ui);font-size:14.5px;letter-spacing:0;
+  text-transform:none}
 .chip{background:none;border:1px solid var(--line);color:var(--text2);
   border-radius:999px;padding:8px 15px;font-family:var(--mono);font-size:10.5px;
   font-weight:600;letter-spacing:.12em;cursor:pointer;transition:all .15s ease}
@@ -702,11 +740,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
           <p class="hint" id="estLine" style="margin-top:8px"></p>
           <div class="cmdmeta">
             <span class="mono-lab">Planner</span>
-            <select id="plannerSelect" aria-label="Planner">
-              <option value="">Auto</option>
-              <option value="builtin">Built-in</option>
-              <option value="ollama">Ollama (local LLM)</option>
-            </select>
+            <div class="dd" id="plannerSelect" data-dd aria-label="Planner"><span data-dd-option data-value="">Auto</span><span data-dd-option data-value="builtin">Built-in</span><span data-dd-option data-value="ollama">Ollama (local LLM)</span></div>
             <label class="mono-lab" style="margin-left:10px;cursor:pointer"><input type="checkbox" id="dryRunChk" style="accent-color:var(--lime)"> Review plan first</label>
             <span class="mono-lab" style="margin-left:10px">Try</span>
             <button class="chip" data-goal="Organise folder ~/Downloads by type">Tidy a folder</button>
@@ -791,7 +825,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
     <div class="cmdline">
       <input type="text" id="queueInput" autocomplete="off"
         placeholder="e.g. Organise folder /home/you/Downloads by type">
-      <select id="queuePlanner" aria-label="Planner for the queued task"></select>
+      <div class="dd" id="queuePlanner" data-dd aria-label="Planner for the queued task"></div>
       <button class="run-btn" id="queueAddBtn">Add <span class="arr">+</span></button>
     </div>
     <div class="cmdmeta">
@@ -964,11 +998,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
     <h2 class="view-head">Configuration<span class="lime-dot">.</span></h2>
     <div class="form-rows">
       <div class="frow2"><span class="mono-lab">Planner</span>
-        <span><select id="cfgPlanner" aria-label="Planner">
-          <option value="auto">Auto (Ollama if available, else built-in)</option>
-          <option value="builtin">Built-in deterministic planner</option>
-          <option value="ollama">Ollama (local LLM)</option>
-        </select></span></div>
+        <span><div class="dd" id="cfgPlanner" data-dd aria-label="Planner"><span data-dd-option data-value="auto">Auto (Ollama if available, else built-in)</span><span data-dd-option data-value="builtin">Built-in deterministic planner</span><span data-dd-option data-value="ollama">Ollama (local LLM)</span></div></span></div>
       <div class="frow2"><span class="mono-lab">Ollama model</span>
         <input type="text" id="cfgModel" placeholder="qwen2.5:1.5b"></div>
       <div class="frow2"><span class="mono-lab">App allow-list</span>
@@ -1003,13 +1033,13 @@ select:focus{outline:none;border-color:var(--lime-ink)}
       <p class="set-note" style="margin:0 0 14px">The brain can run offline on this computer — Ollama, LM Studio, or the built-in planner — or online through a cloud provider with your own API key. When a cloud planner is active, your goal and a text summary of your screen are sent to that provider.</p>
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Provider</span>
-          <span><select id="provSelect" aria-label="Provider to configure"></select></span>
+          <span><div class="dd" id="provSelect" data-dd aria-label="Provider to configure"></div></span>
           <span class="hint" id="provState"></span></div>
         <div class="frow2"><span class="mono-lab">Base URL</span>
           <input type="text" id="provBase" placeholder="https://…">
           <span class="hint">Preset default — edit to override (Azure, proxies, gateways).</span></div>
         <div class="frow2"><span class="mono-lab">Model</span>
-          <span><select id="provModel" aria-label="Model"></select></span></div>
+          <span><div class="dd" id="provModel" data-dd aria-label="Model"></div></span></div>
         <div class="frow2"><span class="mono-lab">Custom model ID</span>
           <input type="text" id="provModelCustom" placeholder="Optional — overrides the list above"></div>
         <div class="frow2"><span class="mono-lab">API key</span>
@@ -1025,11 +1055,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
         <div class="frow2"><span class="mono-lab">Custom provider</span>
           <span style="display:flex;gap:10px;flex-wrap:wrap">
             <input type="text" id="custName" placeholder="Name" style="flex:1;min-width:140px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
-            <select id="custProtocol" aria-label="Custom provider protocol">
-              <option value="openai">OpenAI-compatible</option>
-              <option value="anthropic">Anthropic</option>
-              <option value="gemini">Gemini-style</option>
-            </select>
+            <div class="dd" id="custProtocol" data-dd aria-label="Custom provider protocol"><span data-dd-option data-value="openai">OpenAI-compatible</span><span data-dd-option data-value="anthropic">Anthropic</span><span data-dd-option data-value="gemini">Gemini-style</span></div>
           </span></div>
         <div class="frow2"><span class="mono-lab"></span>
           <span style="display:flex;gap:10px;flex-wrap:wrap">
@@ -1047,29 +1073,19 @@ select:focus{outline:none;border-color:var(--lime-ink)}
       <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">AUTONOMY</span><span class="rule"></span><span class="sec-note">WHAT THE AGENT MAY DO WITHOUT ASKING</span></div>
       <div class="form-rows" id="autonomyRows">
         <div class="frow2"><span class="mono-lab">Files</span>
-          <span><select id="cfgAut-files" aria-label="Files autonomy">
-            <option value="free">Free-run</option><option value="confirm">Confirm first</option><option value="never">Never</option>
-          </select></span>
+          <span><div class="dd" id="cfgAut-files" data-dd aria-label="Files autonomy"><span data-dd-option data-value="free">Free-run</span><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
           <span class="hint">Deleting, moving and renaming files.</span></div>
         <div class="frow2"><span class="mono-lab">Apps</span>
-          <span><select id="cfgAut-apps" aria-label="Apps autonomy">
-            <option value="free">Free-run</option><option value="confirm">Confirm first</option><option value="never">Never</option>
-          </select></span>
+          <span><div class="dd" id="cfgAut-apps" data-dd aria-label="Apps autonomy"><span data-dd-option data-value="free">Free-run</span><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
           <span class="hint">Installing or removing software.</span></div>
         <div class="frow2"><span class="mono-lab">Web</span>
-          <span><select id="cfgAut-web" aria-label="Web autonomy">
-            <option value="free">Free-run</option><option value="confirm">Confirm first</option><option value="never">Never</option>
-          </select></span>
+          <span><div class="dd" id="cfgAut-web" data-dd aria-label="Web autonomy"><span data-dd-option data-value="free">Free-run</span><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
           <span class="hint">Acting inside a browser.</span></div>
         <div class="frow2"><span class="mono-lab">Messages</span>
-          <span><select id="cfgAut-messages" aria-label="Messages autonomy">
-            <option value="free">Free-run</option><option value="confirm">Confirm first</option><option value="never">Never</option>
-          </select></span>
+          <span><div class="dd" id="cfgAut-messages" data-dd aria-label="Messages autonomy"><span data-dd-option data-value="free">Free-run</span><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
           <span class="hint">Sending, submitting, posting.</span></div>
         <div class="frow2"><span class="mono-lab">Money</span>
-          <span><select id="cfgAut-money" aria-label="Money autonomy">
-            <option value="confirm">Confirm first</option><option value="never">Never</option>
-          </select></span>
+          <span><div class="dd" id="cfgAut-money" data-dd aria-label="Money autonomy"><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
           <span class="hint">Payments, purchases, orders.</span></div>
       </div>
     </div>
@@ -1105,12 +1121,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
           <input type="text" id="cfgPin" placeholder="PIN for phone control over the local network" autocomplete="off">
           <span class="hint">Open <span class="mono">/companion.html</span> on your phone — this PIN unlocks its controls.</span></div>
         <div class="frow2"><span class="mono-lab">Edge light</span>
-          <select id="cfgEdge">
-            <option value="off">Off</option>
-            <option value="single">Single line</option>
-            <option value="double">Double lines</option>
-            <option value="flow">Flowing gradient</option>
-          </select>
+          <div class="dd" id="cfgEdge" data-dd aria-label="Edge light"><span data-dd-option data-value="off">Off</span><span data-dd-option data-value="single">Single line</span><span data-dd-option data-value="double">Double lines</span><span data-dd-option data-value="flow">Flowing gradient</span></div>
           <span class="hint">A border of light around the screen while the agent works. Click-through — it never takes a click or the focus.</span></div>
         <div class="frow2"><span class="mono-lab"></span>
           <span><button class="pill-btn lime" id="cfgSave2">SAVE SETTINGS</button>
@@ -1125,12 +1136,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
           <label class="switch"><input type="checkbox" id="featOverlay"><i></i></label>
           <span class="hint">The small control window that floats on the desktop while the agent works.</span></div>
         <div class="frow2"><span class="mono-lab">Edge light</span>
-          <select id="featEdge">
-            <option value="off">Off</option>
-            <option value="single">Single line</option>
-            <option value="double">Double lines</option>
-            <option value="flow">Flowing gradient</option>
-          </select>
+          <div class="dd" id="featEdge" data-dd aria-label="Edge light"><span data-dd-option data-value="off">Off</span><span data-dd-option data-value="single">Single line</span><span data-dd-option data-value="double">Double lines</span><span data-dd-option data-value="flow">Flowing gradient</span></div>
           <span class="hint">Same setting as Proactive &amp; Companion above.</span></div>
         <div class="frow2"><span class="mono-lab">Companion</span>
           <label class="switch"><input type="checkbox" id="featCompanion"><i></i></label>
@@ -1285,7 +1291,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
       <div class="frow2"><span class="mono-lab">Problem</span>
         <span class="perr-class" id="perrClass"></span></div>
       <div class="frow2" id="perrModelRow" hidden><span class="mono-lab">Use a working model</span>
-        <span><select id="perrModel" class="wiz-input" aria-label="Working model"></select></span>
+        <span><div class="dd wiz-input" id="perrModel" data-dd aria-label="Working model"></div></span>
         <span><button type="button" class="pill-btn lime" id="perrUseModel">USE THIS MODEL</button></span></div>
       <div id="perrDownloadBlock" hidden>
         <div class="frow2"><span class="mono-lab">Download</span>
@@ -1360,7 +1366,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
         choose a cloud provider.</p>
       <div class="wiz-panel">
         <div class="frow2"><span class="mono-lab">Provider</span>
-          <span><select id="wizProvider" class="wiz-input" aria-label="AI provider"></select></span></div>
+          <span><div class="dd wiz-input" id="wizProvider" data-dd aria-label="AI provider"></div></span></div>
         <div id="wizAiGroups">
           <p class="hint"><strong>Offline &mdash; on this computer:</strong>
             runs locally, nothing leaves the machine. Ollama needs a
@@ -1378,11 +1384,7 @@ select:focus{outline:none;border-color:var(--lime-ink)}
           <div class="frow2"><span class="mono-lab">Name</span>
             <input type="text" id="wizCustName" placeholder="e.g. My gateway"></div>
           <div class="frow2"><span class="mono-lab">Protocol</span>
-            <span><select id="wizCustProtocol" class="wiz-input" aria-label="Custom provider protocol">
-              <option value="openai">OpenAI-compatible</option>
-              <option value="anthropic">Anthropic</option>
-              <option value="gemini">Gemini-style</option>
-            </select></span></div>
+            <span><div class="dd wiz-input" id="wizCustProtocol" data-dd aria-label="Custom provider protocol"><span data-dd-option data-value="openai">OpenAI-compatible</span><span data-dd-option data-value="anthropic">Anthropic</span><span data-dd-option data-value="gemini">Gemini-style</span></div></span></div>
           <div class="frow2"><span class="mono-lab">API address</span>
             <input type="text" id="wizCustBase" placeholder="https://…"></div>
           <div class="frow2"><span class="mono-lab">API key</span>
@@ -1436,6 +1438,229 @@ select:focus{outline:none;border-color:var(--lime-ink)}
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+/* ================= custom dropdown (pickers rule) =================
+   No native select popup anywhere in the app: every dropdown is
+   this component, in the app's own design system, with one menu
+   style across every form.  The element keeps the old control's
+   id and interface (.value, .options, .disabled, change/input
+   events on a user pick, no event on a programmatic set), so
+   callers read and write values exactly as before.  Keyboard:
+   arrows/Home/End move, Enter/Space pick, Escape closes, typing
+   jumps by first letters; click-outside closes. */
+let ddUid = 0;
+function ddClose(el) {
+  if (!el || !el._dd) return;
+  el.classList.remove("open", "dd-up", "dd-right");
+  el._dd.menu.hidden = true;
+  el._dd.btn.setAttribute("aria-expanded", "false");
+  el._dd.btn.removeAttribute("aria-activedescendant");
+}
+function ddCloseAll(except) {
+  document.querySelectorAll(".dd.open").forEach(el => {
+    if (el !== except) ddClose(el);
+  });
+}
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".dd")) ddCloseAll();
+});
+window.addEventListener("resize", () => ddCloseAll());
+
+function ddRender(el) {
+  const st = el._dd;
+  st.menu.innerHTML = "";
+  let idx = 0;
+  st.groups.forEach(g => {
+    if (g.label) {
+      const h = document.createElement("li");
+      h.className = "dd-group"; h.setAttribute("aria-hidden", "true");
+      h.textContent = g.label; st.menu.appendChild(h);
+    }
+    g.options.forEach(o => {
+      const li = document.createElement("li");
+      li.className = "dd-opt" + (o.disabled ? " disabled" : "");
+      li.id = st.uid + "-opt-" + idx;
+      li.dataset.ddIdx = idx;
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected",
+        String(idx === st.selectedIdx));
+      if (o.disabled) li.setAttribute("aria-disabled", "true");
+      if (idx === st.activeIdx) li.classList.add("active");
+      const span = document.createElement("span");
+      span.textContent = o.label; li.appendChild(span);
+      st.menu.appendChild(li);
+      idx++;
+    });
+  });
+  const sel = st.options[st.selectedIdx];
+  st.labelEl.textContent = sel ? sel.label : "";
+  st.btn.title = sel ? sel.label : "";
+}
+function ddSetValue(el, value) {
+  const st = el._dd; if (!st) return;
+  /* Like a native select: setting a value that is not among the
+     options clears the selection (value reads back as ""). */
+  st.selectedIdx = st.options.findIndex(o => o.value === value);
+  st.activeIdx = st.selectedIdx;
+  ddRender(el);
+}
+/* groups: [{label, options:[{value,label,disabled,selected}]}],
+   or a flat options array.  Selection defaults the way the old
+   native control did: an option marked selected, else the
+   first option. */
+function ddSetOptions(el, groups) {
+  if (!el) return;
+  initDropdown(el);
+  const st = el._dd;
+  if (groups.length && !groups[0].options)
+    groups = [{ label: "", options: groups }];
+  st.groups = groups.map(g => ({ label: g.label || "",
+    options: g.options.map(o => ({ value: String(o.value ?? ""),
+      label: String(o.label ?? o.value ?? ""),
+      disabled: !!o.disabled, selected: !!o.selected })) }));
+  st.options = st.groups.flatMap(g => g.options);
+  const marked = st.options.findIndex(o => o.selected);
+  st.selectedIdx = marked >= 0 ? marked
+    : (st.options.length ? 0 : -1);
+  st.activeIdx = st.selectedIdx;
+  ddRender(el);
+}
+function ddPick(el, idx) {
+  const st = el._dd, o = st.options[idx];
+  if (!o || o.disabled) return;
+  const changed = idx !== st.selectedIdx;
+  st.selectedIdx = idx; st.activeIdx = idx;
+  ddRender(el); ddClose(el); st.btn.focus();
+  if (changed) {
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+}
+function ddSetActive(el, idx) {
+  const st = el._dd;
+  const enabled = st.options.map((o, i) => o.disabled ? -1 : i)
+    .filter(i => i >= 0);
+  if (!enabled.length) return;
+  idx = Math.max(enabled[0],
+    Math.min(enabled[enabled.length - 1], idx));
+  while (st.options[idx] && st.options[idx].disabled)
+    idx += idx >= st.activeIdx ? 1 : -1;
+  st.activeIdx = idx;
+  st.menu.querySelectorAll(".dd-opt").forEach(li =>
+    li.classList.toggle("active",
+      Number(li.dataset.ddIdx) === idx));
+  const li = document.getElementById(st.uid + "-opt-" + idx);
+  if (li) {
+    st.btn.setAttribute("aria-activedescendant", li.id);
+    li.scrollIntoView({ block: "nearest" });
+  }
+}
+function ddOpen(el) {
+  const st = el._dd;
+  if (st.disabled || !st.options.length) return;
+  ddCloseAll(el);
+  el.classList.add("open");
+  st.menu.hidden = false;
+  st.btn.setAttribute("aria-expanded", "true");
+  const rect = el.getBoundingClientRect();
+  const menuH = Math.min(st.menu.scrollHeight, 330);
+  el.classList.toggle("dd-up",
+    rect.bottom + menuH + 12 > window.innerHeight
+    && rect.top > menuH + 12);
+  el.classList.toggle("dd-right",
+    rect.left + st.menu.offsetWidth > window.innerWidth - 8);
+  const start = st.selectedIdx >= 0
+    && !st.options[st.selectedIdx].disabled
+    ? st.selectedIdx : st.options.findIndex(o => !o.disabled);
+  ddSetActive(el, Math.max(0, start));
+}
+function initDropdown(el) {
+  if (!el || el._dd) return el;
+  const declared = [...el.querySelectorAll(
+    ":scope > [data-dd-option]")].map(n => ({
+      value: n.dataset.value ?? "", label: n.textContent.trim() }));
+  const st = { groups: [], options: [], selectedIdx: -1,
+    activeIdx: -1, disabled: false, typeBuf: "", typeAt: 0,
+    uid: "dd" + (++ddUid) };
+  el._dd = st;
+  el.innerHTML = "";
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "dd-btn";
+  btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-expanded", "false");
+  const ariaLabel = el.getAttribute("aria-label");
+  if (ariaLabel) btn.setAttribute("aria-label", ariaLabel);
+  const labelEl = document.createElement("span");
+  labelEl.className = "dd-label";
+  const chev = document.createElement("span");
+  chev.className = "dd-chev"; chev.setAttribute("aria-hidden", "true");
+  btn.append(labelEl, chev);
+  const menu = document.createElement("ul");
+  menu.className = "dd-menu"; menu.hidden = true;
+  menu.setAttribute("role", "listbox");
+  if (ariaLabel) menu.setAttribute("aria-label", ariaLabel);
+  el.append(btn, menu);
+  st.btn = btn; st.menu = menu; st.labelEl = labelEl;
+  Object.defineProperty(el, "value", {
+    get() { const o = st.options[st.selectedIdx];
+      return o ? o.value : ""; },
+    set(v) { ddSetValue(el, String(v ?? "")); } });
+  Object.defineProperty(el, "options", { get() { return st.options; } });
+  Object.defineProperty(el, "disabled", {
+    get() { return st.disabled; },
+    set(v) { st.disabled = !!v; btn.disabled = st.disabled;
+      if (st.disabled) ddClose(el); } });
+  btn.addEventListener("click", () => {
+    if (el.classList.contains("open")) ddClose(el); else ddOpen(el);
+  });
+  menu.addEventListener("click", (e) => {
+    const li = e.target.closest(".dd-opt");
+    if (li) ddPick(el, Number(li.dataset.ddIdx));
+  });
+  menu.addEventListener("mouseover", (e) => {
+    const li = e.target.closest(".dd-opt");
+    if (li && !st.options[Number(li.dataset.ddIdx)].disabled)
+      ddSetActive(el, Number(li.dataset.ddIdx));
+  });
+  /* Space activates a button on keyup; the keydown handler
+     below owns Space, so stop the click it would also fire. */
+  btn.addEventListener("keyup", (e) => {
+    if (e.key === " ") e.preventDefault();
+  });
+  btn.addEventListener("keydown", (e) => {
+    const open = el.classList.contains("open");
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) ddOpen(el);
+      else ddSetActive(el, st.activeIdx
+        + (e.key === "ArrowDown" ? 1 : -1));
+    } else if (e.key === "Home" || e.key === "End") {
+      if (open) { e.preventDefault();
+        ddSetActive(el, e.key === "Home" ? 0
+          : st.options.length - 1); }
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (open) ddPick(el, st.activeIdx); else ddOpen(el);
+    } else if (e.key === "Escape") {
+      if (open) { e.preventDefault(); ddClose(el); }
+    } else if (e.key === "Tab") {
+      ddClose(el);
+    } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey
+               && !e.altKey) {
+      const now = Date.now();
+      st.typeBuf = now - st.typeAt > 700
+        ? e.key.toLowerCase() : st.typeBuf + e.key.toLowerCase();
+      st.typeAt = now;
+      const hit = st.options.findIndex(o => !o.disabled
+        && o.label.toLowerCase().startsWith(st.typeBuf));
+      if (hit >= 0) { if (!open) ddOpen(el); ddSetActive(el, hit); }
+    }
+  });
+  if (declared.length) ddSetOptions(el, declared);
+  else ddRender(el);
+  return el;
+}
+document.querySelectorAll("[data-dd]").forEach(initDropdown);
+
 // Action dispatch for list buttons (vibe S2/U1): values travel in
 // data attributes, never interpolated into an inline handler's
 // JavaScript string literal, where an HTML-escaped apostrophe
@@ -2335,8 +2560,8 @@ function renderPlannerError(pe) {
   const models = Array.isArray(pe.models) ? pe.models : [];
   $("#perrModelRow").hidden = !models.length;
   if (models.length) {
-    $("#perrModel").innerHTML = models.map(m =>
-      `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+    ddSetOptions($("#perrModel"),
+      models.map(m => ({ value: m, label: m })));
   }
   $("#perrDownloadBlock").hidden = !pe.can_download;
   $("#perrProgWrap").hidden = true;
@@ -2561,15 +2786,17 @@ function buildSoundRows(snd) {
       ? "chime" : DEFAULT_TONE_JS[ev];
     else if (val === false) val = "off";
     else if (val === undefined) val = DEFAULT_TONE_JS[ev];
-    const opts = TONE_OPTIONS_UI.map(([id, name]) =>
-      `<option value="${id}"${id === val ? " selected" : ""}>`
-      + `${name}</option>`).join("");
     return `
     <div class="frow2"><span class="mono-lab">${label}</span>
-      <span><select class="snd-tone" data-ev="${ev}" aria-label="Tone for ${label}">${opts}</select>
+      <span><div class="dd snd-tone" data-dd data-ev="${ev}" data-val="${esc(val)}" aria-label="Tone for ${label}"></div>
       <button class="mini-btn snd-test" data-ev="${ev}" style="margin-left:10px">PLAY</button></span>
       <span class="hint"></span></div>`;
   }).join("");
+  document.querySelectorAll(".snd-tone").forEach(el => {
+    initDropdown(el);
+    ddSetOptions(el, TONE_OPTIONS_UI.map(([id, name]) =>
+      ({ value: id, label: name, selected: id === el.dataset.val })));
+  });
 }
 function collectSounds() {
   const events = {};
@@ -3233,17 +3460,9 @@ function fillPlannerSelect(el, autoValue) {
   PROV.registry.forEach(p => groups[p.local ? 0 : 1][1].push(
     [p.id, p.label.replace(/ \(local\)$/, "")]));
   PROV.customs.forEach(c => groups[2][1].push([c.id, c.name]));
-  el.innerHTML = "";
-  groups.forEach(([label, opts]) => {
-    if (!opts.length) return;
-    const g = document.createElement("optgroup");
-    g.label = label;
-    opts.forEach(([v, l]) => {
-      const o = document.createElement("option");
-      o.value = v; o.textContent = l; g.appendChild(o);
-    });
-    el.appendChild(g);
-  });
+  ddSetOptions(el, groups.filter(([, opts]) => opts.length)
+    .map(([label, opts]) => ({ label, options:
+      opts.map(([v, l]) => ({ value: v, label: l })) })));
   if ([...el.options].some(o => o.value === current)) el.value = current;
 }
 
@@ -3258,16 +3477,10 @@ async function loadProviders() {
   fillPlannerSelect($("#cfgPlanner"), "auto");
   const sel = $("#provSelect");
   const cur = sel.value;
-  sel.innerHTML = "";
-  PROV.registry.forEach(p => {
-    const o = document.createElement("option");
-    o.value = p.id; o.textContent = p.label; sel.appendChild(o);
-  });
-  PROV.customs.forEach(c => {
-    const o = document.createElement("option");
-    o.value = c.id; o.textContent = c.name + " (custom)";
-    sel.appendChild(o);
-  });
+  ddSetOptions(sel, [
+    ...PROV.registry.map(p => ({ value: p.id, label: p.label })),
+    ...PROV.customs.map(c => ({ value: c.id,
+      label: c.name + " (custom)" }))]);
   if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
   fillProviderForm(sel.value);
   renderCustoms();
@@ -3296,11 +3509,7 @@ function fillProviderForm(pid) {
   } else return;
   $("#provBase").value = base;
   const sel = $("#provModel");
-  sel.innerHTML = "";
-  models.forEach(m => {
-    const o = document.createElement("option");
-    o.value = m; o.textContent = m; sel.appendChild(o);
-  });
+  ddSetOptions(sel, models.map(m => ({ value: m, label: m })));
   if (models.includes(model)) {
     sel.value = model; $("#provModelCustom").value = "";
   } else {
@@ -3331,34 +3540,22 @@ async function regroupSettingsOllamaModels(currentModel) {
   const spec = PROV.registry.find(p => p.id === "ollama");
   const curated = (spec.models || [])
     .filter(m => !installed.includes(m));
-  sel.innerHTML = "";
-  const dl = document.createElement("optgroup");
-  dl.label = "Already downloaded — on this computer";
-  if (!data.reachable) {
-    const o = document.createElement("option");
-    o.textContent = "Ollama isn't running — start it to see "
-      + "your downloaded models";
-    o.disabled = true; dl.appendChild(o);
-  } else if (!installed.length) {
-    const o = document.createElement("option");
-    o.textContent = "No models downloaded yet";
-    o.disabled = true; dl.appendChild(o);
-  } else {
-    installed.forEach(name => {
-      const o = document.createElement("option");
-      o.value = name;
-      o.textContent = name + " · on this computer";
-      dl.appendChild(o);
-    });
-  }
-  sel.appendChild(dl);
-  const cat = document.createElement("optgroup");
-  cat.label = "Download — needs internet";
-  curated.forEach(m => {
-    const o = document.createElement("option");
-    o.value = m; o.textContent = m; cat.appendChild(o);
-  });
-  if (cat.children.length) sel.appendChild(cat);
+  const downloaded = !data.reachable
+    ? [{ value: "Ollama isn't running — start it to see "
+          + "your downloaded models",
+         label: "Ollama isn't running — start it to see "
+          + "your downloaded models", disabled: true }]
+    : !installed.length
+    ? [{ value: "No models downloaded yet",
+         label: "No models downloaded yet", disabled: true }]
+    : installed.map(name => ({ value: name,
+        label: name + " · on this computer" }));
+  const groups = [{ label: "Already downloaded — on this computer",
+                    options: downloaded }];
+  if (curated.length)
+    groups.push({ label: "Download — needs internet",
+      options: curated.map(m => ({ value: m, label: m })) });
+  ddSetOptions(sel, groups);
   if (currentModel
       && [...sel.options].some(o => o.value === currentModel)) {
     sel.value = currentModel;
@@ -3721,8 +3918,8 @@ document.querySelectorAll("#wizTheme button").forEach(b =>
 /* --- step 3: AI provider --- */
 function fillWizardProviders() {
   const sel = $("#wizProvider");
-  sel.innerHTML = "";
-  if (!WIZPROV) { sel.disabled = true; wizRenderAi(); return; }
+  if (!WIZPROV) { ddSetOptions(sel, []);
+    sel.disabled = true; wizRenderAi(); return; }
   sel.disabled = false;
   /* The picker is grouped the way the step explains the choice:
      Offline — on this computer (the local servers) and Online —
@@ -3733,28 +3930,16 @@ function fillWizardProviders() {
                   ["Online — cloud, your API key", []]];
   WIZPROV.registry.forEach(p =>
     groups[p.local ? 0 : 1][1].push(p));
-  groups.forEach(([label, providers]) => {
-    if (!providers.length) return;
-    const g = document.createElement("optgroup");
-    g.label = label;
-    providers.forEach(p => {
-      const o = document.createElement("option");
-      o.value = p.id; o.textContent = p.label; g.appendChild(o);
-    });
-    sel.appendChild(g);
-  });
   /* Saved custom providers (v3.7.3) ride along as their own
      group — the same records Settings manages. */
   const customs = WIZPROV.customs || [];
-  if (customs.length) {
-    const g = document.createElement("optgroup");
-    g.label = "Custom — your providers";
-    customs.forEach(c => {
-      const o = document.createElement("option");
-      o.value = c.id; o.textContent = c.name; g.appendChild(o);
-    });
-    sel.appendChild(g);
-  }
+  const ddGroups = groups.filter(([, providers]) => providers.length)
+    .map(([label, providers]) => ({ label, options:
+      providers.map(p => ({ value: p.id, label: p.label })) }));
+  if (customs.length)
+    ddGroups.push({ label: "Custom — your providers", options:
+      customs.map(c => ({ value: c.id, label: c.name })) });
+  ddSetOptions(sel, ddGroups);
   const cur = (WIZ.cfgAtOpen || {}).planner;
   sel.value = (WIZPROV.registry.some(p => p.id === cur)
     || customs.some(c => c.id === cur)) ? cur : "ollama";
@@ -3790,12 +3975,9 @@ function wizRenderAi() {
   const st = (WIZPROV.state || {})[pid] || {};
   const cur = spec ? (st.model || spec.default_model)
     : custom.model;
-  const opts = (spec ? (spec.models || []) : [custom.model])
-    .map(m =>
-    `<option value="${esc(m)}"${m === cur ? " selected" : ""}>`
-    + `${esc(m)}</option>`).join("");
+  const wizModels = spec ? (spec.models || []) : [custom.model];
   let html = `<div class="frow2"><span class="mono-lab">Model</span>
-      <span><select id="wizModel" class="wiz-input" aria-label="Model">${opts}</select></span></div>
+      <span><div class="dd wiz-input" id="wizModel" data-dd aria-label="Model"></div></span></div>
     <div class="frow2"><span class="mono-lab">Custom model ID</span>
       <input type="text" id="wizModelCustom" placeholder="Optional — overrides the list above"></div>`;
   if (spec && spec.protocol === "ollama") {
@@ -3850,6 +4032,12 @@ function wizRenderAi() {
       summary of your screen to that provider.</p>`;
   }
   body.innerHTML = html;
+  const wizModelEl = $("#wizModel");
+  if (wizModelEl) {
+    initDropdown(wizModelEl);
+    ddSetOptions(wizModelEl, wizModels.map(m =>
+      ({ value: m, label: m, selected: m === cur })));
+  }
   const pull = $("#wizPull");
   if (pull) pull.addEventListener("click", wizPullModel);
   ["wizModel", "wizModelCustom", "wizKey"].forEach(id => {
@@ -3890,35 +4078,24 @@ function wizFillModelOptions(spec, cur) {
   if (!sel) return;
   const installed = wizInstalledNames();
   const reachable = !WIZ.installed || WIZ.installed.reachable;
-  sel.innerHTML = "";
-  const dl = document.createElement("optgroup");
-  dl.label = "Already downloaded — on this computer";
-  if (!reachable) {
-    const o = document.createElement("option");
-    o.textContent = "Ollama isn't running — start it to see "
-      + "your downloaded models";
-    o.disabled = true; dl.appendChild(o);
-  } else if (!installed.length) {
-    const o = document.createElement("option");
-    o.textContent = "No models downloaded yet";
-    o.disabled = true; dl.appendChild(o);
-  } else {
-    installed.forEach(name => {
-      const o = document.createElement("option");
-      o.value = name;
-      o.textContent = name + " · on this computer";
-      dl.appendChild(o);
-    });
-  }
-  sel.appendChild(dl);
-  const cat = document.createElement("optgroup");
-  cat.label = "Download — needs internet";
-  (spec.models || []).filter(m => !installed.includes(m))
-    .forEach(m => {
-      const o = document.createElement("option");
-      o.value = m; o.textContent = m; cat.appendChild(o);
-    });
-  if (cat.children.length) sel.appendChild(cat);
+  const downloaded = !reachable
+    ? [{ value: "Ollama isn't running — start it to see "
+          + "your downloaded models",
+         label: "Ollama isn't running — start it to see "
+          + "your downloaded models", disabled: true }]
+    : !installed.length
+    ? [{ value: "No models downloaded yet",
+         label: "No models downloaded yet", disabled: true }]
+    : installed.map(name => ({ value: name,
+        label: name + " · on this computer" }));
+  const curated = (spec.models || [])
+    .filter(m => !installed.includes(m));
+  const groups = [{ label: "Already downloaded — on this computer",
+                    options: downloaded }];
+  if (curated.length)
+    groups.push({ label: "Download — needs internet",
+      options: curated.map(m => ({ value: m, label: m })) });
+  ddSetOptions(sel, groups);
   if (cur && [...sel.options].some(o => o.value === cur))
     sel.value = cur;
   wizSyncDownloadBlock();
