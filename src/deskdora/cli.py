@@ -86,7 +86,13 @@ def cmd_run(args):
                         model=args.model, auto_approve=args.yes,
                         runs_dir=args.runs_dir, max_steps=args.max_steps,
                         memory=memory)
-    result = agent.run(args.goal)
+    try:
+        result = agent.run(args.goal)
+    except RuntimeError as exc:
+        # Missing desktop stack (no pyatspi / no desktop session):
+        # say so plainly instead of dumping a traceback.
+        print(f"DeskDora cannot run here: {exc}", file=sys.stderr)
+        return 1
     try:
         from .memory import learn_from_log
         learn_from_log(memory, agent.log.dir, result.get("status", ""))
@@ -105,8 +111,12 @@ def cmd_tasks(_args):
 
 def cmd_bench(args):
     from .benchmark import run_benchmark
-    return run_benchmark(planner_mode=args.planner, model=args.model,
-                         limit=args.limit)
+    try:
+        return run_benchmark(planner_mode=args.planner, model=args.model,
+                             limit=args.limit)
+    except RuntimeError as exc:
+        print(f"DeskDora cannot run here: {exc}", file=sys.stderr)
+        return 1
 
 
 def cmd_serve(args):

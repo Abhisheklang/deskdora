@@ -14,11 +14,7 @@ DeskDora runs on Linux only. Ubuntu with GNOME on Xorg is the reference setup; a
 
 ## See it in action
 
-A complete run, start to finish, DeskDora launched from the desktop, the setup wizard, and a folder organised end to end:
-
-![DeskDora organising a folder on a Linux desktop, start to finish](docs/media/deskdora-demo.gif)
-
-*The GIF above is the organise run itself. The full recording, wizard, run and the WORK DONE finish, is [here](docs/media/deskdora-demo.mp4) (4 min 37 s, no sound).*
+A complete run, start to finish, DeskDora launched from the desktop, the setup wizard, and a folder organised end to end: [watch the recording](docs/media/deskdora-demo.mp4) (4 min 37 s, no sound).
 
 ### Screenshots
 
@@ -33,22 +29,6 @@ A complete run, start to finish, DeskDora launched from the desktop, the setup w
 **Finished**, the WORK DONE card, with the step count and the time it took:
 
 ![DeskDora's WORK DONE card after a completed desktop task](docs/screenshots/work-done.png)
-
-**Appearance**, light and dark themes, in Settings:
-
-![DeskDora Settings, light and dark themes](docs/screenshots/settings-appearance.png)
-
-**Sounds**, every event with its own tone, picked and previewed in Settings:
-
-![DeskDora Settings, a notification tone for every event](docs/screenshots/settings-sounds.png)
-
-**History**, every past task as a thread you can reopen:
-
-![DeskDora History, past tasks as reopenable conversation threads](docs/screenshots/history.png)
-
-**Diagnostics**, this machine, measured live:
-
-![DeskDora Diagnostics, live checks of the session, accessibility tree and providers](docs/screenshots/diagnostics.png)
 
 **Phone companion, live run**, the same agent, watched and controlled from a phone on your local network: progress, step count, and Freeze / Resume / Reset / Stop:
 

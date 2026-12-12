@@ -635,20 +635,41 @@ input[type=text],textarea{font-family:var(--ui)}
   .rr-planner,.rr-arrow{display:none}
 }
 @media (max-width:640px){
-  /* Narrow windows: drop the pull-tab margin, let the top strip and
-     the command line wrap, and release the input min-widths. Without
-     this the shell overflowed sideways at phone widths (measured
-     scrollWidth 489 at a 390px viewport, 2026-12-08 audit). */
-  #shell{margin-right:0}
-  #topstrip{flex-wrap:wrap;padding:13px 16px}
-  .ts-right{margin-left:0;flex-wrap:wrap;flex:1 1 160px;min-width:0}
-  #goalInput,#queueInput{min-width:0}
+  /* Narrow windows: shrink the icon rail, keep the pull-tab kill
+     switch visible but reserve its (narrower) width so it never
+     overlays content, let the top strip and the command line wrap,
+     and release the input min-widths. Measured at a 390px viewport
+     in the 2026-12-12 audit: before this, the 76px rail plus 60px
+     of main padding left about 254px of content and the 36px
+     pull-tab covered the right edge (goal input, state pill and
+     row actions were clipped). */
+  #rail{width:56px}
+  .rail-logo img{width:36px;height:36px}
+  .rnav span{font-size:7.5px;letter-spacing:.06em}
+  #pullTab{width:28px}
+  #pullTab .pt-text{font-size:9px;letter-spacing:.22em}
+  #shell{margin-left:56px;margin-right:28px}
+  main{padding:20px 14px 48px}
+  #topstrip{flex-wrap:wrap;padding:10px 14px;gap:8px}
+  .ts-name{font-size:20px;max-width:100%}
+  .ts-right{margin-left:0;flex-wrap:wrap;flex:1 1 160px;min-width:0;gap:8px}
+  #goalInput,#queueInput{min-width:0;flex:1 1 100%}
   .cmdline{flex-wrap:wrap}
-  .frow2{grid-template-columns:1fr}
+  .run-btn{padding:0 20px;font-size:17px}
+  .frow2{grid-template-columns:1fr;gap:8px}
   .col7,.col5{min-width:0}
-  .mega{font-size:44px}
+  .mega{font-size:38px}
+  .view-head{font-size:34px}
   .grid12{gap:12px}
   .ts-planner{white-space:normal}
+  .sec-head{flex-wrap:wrap}
+  .rrow{grid-template-columns:1fr;gap:8px}
+  .brow{grid-template-columns:36px 1fr auto;gap:10px}
+  .tl-row{grid-template-columns:56px 1fr auto;gap:10px}
+  .tl-pill{display:none}
+  .runrow{grid-template-columns:84px 1fr auto;gap:10px}
+  .kpi-strip{grid-template-columns:1fr}
+  .fromrun input{min-width:0}
 }
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.001s !important;
