@@ -3,7 +3,7 @@ clients (scripts, other tools, the MCP server on another host) present
 to the HTTP API.
 
 Only a SHA-256 hash of the key is stored, in the per-user data
-directory — the full key is shown exactly once, at generation time.
+directory - the full key is shown exactly once, at generation time.
 Verification is a constant-time digest comparison.
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ class ApiKeyStore:
 
     def generate(self):
         """Create a fresh key (replacing any existing one) and return
-        the full key — the only time it is ever visible."""
+        the full key - the only time it is ever visible."""
         key = KEY_PREFIX + secrets.token_urlsafe(32)
         record = {"sha256": _digest(key), "last4": key[-4:],
                   "created_at": time.time()}

@@ -1,8 +1,8 @@
-"""Time estimates (v3.4), derived from history — or honestly
+"""Time estimates (v3.4), derived from history - or honestly
 absent.  An estimate exists only when past runs match the goal
 (exactly, or by signature: the goal with paths and numbers
 masked).  With no usable history the answer is None and the UI
-says "no estimate yet" — a number is never invented."""
+says "no estimate yet" - a number is never invented."""
 from __future__ import annotations
 
 import re

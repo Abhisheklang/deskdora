@@ -6,7 +6,7 @@ the same contract the agent loop relies on:
 * instantiate without a live session (platform imports are lazy),
 * expose the full DesktopDriver interface,
 * declare an ``implemented`` set that covers every plan action's
-  requirements (ACTION_REQUIREMENTS) — for the Wayland portal driver
+  requirements (ACTION_REQUIREMENTS) - for the Wayland portal driver
   code-level support is complete while *runtime* support is
   probe-dependent by design, so it is checked separately,
 * be honest in its capability report about hardware verification,

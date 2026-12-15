@@ -186,7 +186,7 @@ def test_guard_active_window_in_other_app_blocks(rig):
 def test_guard_adopts_preexisting_window_of_launched_app(rig):
     # Regression (sheet tasks): the spreadsheet app was already
     # running when the plan launched it, so no *new* window appeared
-    # and the pin stayed on the browser — the table was typed into
+    # and the pin stayed on the browser - the table was typed into
     # the browser window.  Adoption must also match by app identity.
     agent, driver, _events = rig
     driver.windows = ["PDF - Chrome", "Book1.gnumeric - Gnumeric"]
@@ -220,8 +220,8 @@ def test_guard_refuses_when_launched_app_never_appears(rig):
 def test_guard_stale_webkit_focus_does_not_block(rig):
     # Regression (installed-app recording run): WebKitGTK keeps
     # reporting its web view as the AT-SPI focused element after the
-    # DeskDora window loses activation.  The WM active window —
-    # where keystrokes actually land — belongs to the target app,
+    # DeskDora window loses activation.  The WM active window -
+    # where keystrokes actually land - belongs to the target app,
     # so the guard must pass.
     agent, driver, _events = rig
     agent.focus_app, agent.focus_window = "thunar", "messy - Thunar"
@@ -235,7 +235,7 @@ def test_guard_stale_webkit_focus_does_not_block(rig):
 
 def test_guard_adoption_ignores_deskdora_furniture(rig):
     # v3.2 regression (measured live): the floating control window
-    # maps when a run starts — after the launch snapshot — so its
+    # maps when a run starts - after the launch snapshot - so its
     # elements look like "the new window".  Adoption must skip
     # DeskDora's own furniture and pin the launched app instead.
     agent, driver, _events = rig

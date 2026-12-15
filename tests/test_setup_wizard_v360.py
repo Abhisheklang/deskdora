@@ -1,16 +1,16 @@
-"""v3.6.0 — first-run setup wizard.
+"""v3.6.0 - first-run setup wizard.
 
 User order, 2026-11-19: "When opening app for first time it
 should ask some questions like choose theme, your name, pakage
 download, etc...."
 
 Pinned here:
-* first-run detection — a config with no completed-setup marker
+* first-run detection - a config with no completed-setup marker
   requires the wizard (fresh installs AND every pre-v3.6
   install); a completed one never does;
-* the skip path — one write of setup_complete, defaults standing
+* the skip path - one write of setup_complete, defaults standing
   for everything not chosen;
-* the finish path — name (trimmed, blank allowed), theme and
+* the finish path - name (trimmed, blank allowed), theme and
   provider choices persist through the atomic save/load path,
   and the provider API key is stored masked like everywhere else;
 * re-running setup from Settings never un-completes the marker;
@@ -178,7 +178,7 @@ def test_run_again_never_uncompletes_the_marker(config_env):
 
 
 # ----------------------------------------------------------------------
-# Ollama model download (pull) — streamed progress, honest failures
+# Ollama model download (pull) - streamed progress, honest failures
 # ----------------------------------------------------------------------
 
 class _FakePullResponse:
@@ -327,7 +327,7 @@ def test_wizard_logic_present():
     assert "if (!cfg.setup_complete) openWizard()" in text
     assert "patch.setup_complete = true" in text
     # The theme step re-skins live through the same applyTheme the
-    # rest of the app uses — not a wizard-only copy.
+    # rest of the app uses - not a wizard-only copy.
     assert "applyTheme(b.dataset.wizTheme)" in text
     # The download streams from the pull endpoint.
     assert '"/api/providers/ollama/pull"' in text

@@ -1,7 +1,7 @@
 """Regression guard for a measured live failure: the edge light's
 fullscreen window had its empty X11 input shape applied only once
 (on map), and GTK re-applied its own full-window shape right
-after — the mapped window then swallowed every click on the
+after - the mapped window then swallowed every click on the
 desktop (a video recording died on exactly this: queue resume and
 rail clicks stopped landing once the border appeared).
 
@@ -49,6 +49,6 @@ def test_shape_call_uses_instance_xid_methods():
     assert "GdkX11.Window.get_xid" not in body
     assert "GdkX11.Display.get_xdisplay" not in body
     assert "gdk_win.get_xid()" in body
-    # the display pointer comes from a raw cached X connection —
+    # the display pointer comes from a raw cached X connection -
     # GDK's get_xdisplay() returns an unconvertible wrapper
     assert "_x_display()" in body

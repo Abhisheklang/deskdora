@@ -2,20 +2,20 @@
 
 DeskDora's voice uses no cloud speech APIs.
 
-**Speech out** — engines, in preference order:
+**Speech out** - engines, in preference order:
   1. ``espeak-ng`` / ``espeak`` (system binary; tiny, robotic, always
      offline).  Speaking renders through the default audio device;
      ``render()`` writes a WAV file instead, which is how the feature
      is verified on a headless machine with no sound card.
   2. ``pyttsx3`` (Python library; itself usually backed by espeak).
-  3. ``null`` — no engine; ``speak()`` reports False honestly.
+  3. ``null`` - no engine; ``speak()`` reports False honestly.
 
-**Speech in** — a pipeline with a pluggable engine:
+**Speech in** - a pipeline with a pluggable engine:
   ``transcribe(wav_path)`` tries PocketSphinx (fully offline, small,
   weak accuracy) and then Vosk (offline, needs a separately downloaded
   model directory).  If no engine is installed, TranscriptionError
-  says exactly that.  The pipeline — WAV in, text out, text handed to
-  the planner — is unit-tested with a fake engine; the real engines'
+  says exactly that.  The pipeline - WAV in, text out, text handed to
+  the planner - is unit-tested with a fake engine; the real engines'
   accuracy is whatever it is, and the module never dresses it up.
 
 Nothing in here raises into the agent loop: a voice failure must
@@ -192,7 +192,7 @@ class FakeTranscriber:
 
 def get_transcriber(model_path=None):
     """Best available speech-in engine, or None (with the reason
-    available via stt_status()).  Vosk with a model is preferred —
+    available via stt_status()).  Vosk with a model is preferred -
     its recognition quality is markedly better than PocketSphinx's
     small built-in model."""
     model_path = model_path or os.environ.get("DESKDORA_VOSK_MODEL", "")

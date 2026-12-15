@@ -2,7 +2,7 @@
 
 DeskDora may *notice* useful work on its own: a watched folder
 filling up with loose files is the canonical case.  Noticing creates
-a **proposal** — a persistent, inspectable record.  What happens
+a **proposal** - a persistent, inspectable record.  What happens
 next is governed by the autonomy policy, exactly like user-asked
 work:
 
@@ -18,7 +18,7 @@ mirrored into the scheduler-style event stream the UI shows.  A
 proposal for a folder is only created when the folder crosses the
 loose-file threshold and no open proposal for it exists; once a
 proposal is executed or dismissed, the folder must change materially
-(5+ new loose files) before it is proposed again — the agent does
+(5+ new loose files) before it is proposed again - the agent does
 not nag.
 """
 from __future__ import annotations
@@ -115,7 +115,7 @@ class ProposalStore:
 class ProactiveWatcher:
     """Scans watched folders and raises/executes proposals.
 
-    runner: callable(goal) -> (started, detail) — the same run-entry
+    runner: callable(goal) -> (started, detail) - the same run-entry
     the scheduler uses.  policy: an AutonomyPolicy (or None).
     """
 

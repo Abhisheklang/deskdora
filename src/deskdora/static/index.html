@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DeskDora — Desktop Agent</title>
+<title>DeskDora - Desktop Agent</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
 <script>
@@ -18,7 +18,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 </script>
 <style>
 /* =====================================================================
-   DESKDORA — "CONTROL ROOM" (BRAND.md round 3)
+   DESKDORA - "CONTROL ROOM" (BRAND.md round 3)
    Near-black instrument panel. Hairlines, not shadows. One lime
    accent, sparingly. Type is the hero. Serif is the agent's voice.
    ===================================================================== */
@@ -54,16 +54,16 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
   --mono:"JetBrains Mono",ui-monospace,monospace;
   --rail-w:76px; --tab-w:36px;
 }
-/* ---------- light theme (v3.5) — "Control Room, daylight" ----------
+/* ---------- light theme (v3.5) - "Control Room, daylight" ----------
    The same system on paper-white surfaces (BRAND.md documents both
    palettes).  Layout, type, hairlines and structure are untouched;
    only the surface/text tokens change.  The accent FILLS stay the
-   bright brand values (--lime, --lime-live, --mustard — always
+   bright brand values (--lime, --lime-live, --mustard - always
    paired with #040404 ink, 13.9:1), while the accent used as text,
    icon or border deepens: --lime-ink #5C6B1C (>=4.7:1 on every
    light surface), --mustard-ink #7D6318, --ok #067A5C, --bad
    #C2254F, --lime-dim #66731F.  Bright #CEDE62 as text on white
-   would be 1.5:1 — it never appears as text in this theme. */
+   would be 1.5:1 - it never appears as text in this theme. */
 :root[data-theme="light"]{
   color-scheme:light;
   --void:#F2F2EC; --rail:#E7E7DD; --panel:#FFFFFF; --panel2:#F5F5EF; --panel3:#E3E3D8;
@@ -556,7 +556,7 @@ input[type=text],textarea{font-family:var(--ui)}
    A full-window takeover in the same Control Room system:
    numbered section head, Oswald headline, hairlines, one lime
    primary per screen.  Every colour is a theme token, so the
-   wizard is correct in light and dark — and re-skins live when
+   wizard is correct in light and dark - and re-skins live when
    the theme step flips the document theme. */
 #wizard{position:fixed;inset:0;z-index:145;background:var(--void);
   overflow:auto;padding:38px 22px 52px}
@@ -601,7 +601,7 @@ input[type=text],textarea{font-family:var(--ui)}
    A full-window takeover in the same pattern as the wizard:
    a definitive planner setup problem (unknown provider/model,
    model not installed, missing or rejected key) is a PAGE,
-   not a pop-up — the run cannot start until it is fixed, and
+   not a pop-up - the run cannot start until it is fixed, and
    the fixes live on the page.  Unreachable stays the v3.3
    modal.  Theme tokens only, so the page is correct in light
    and dark; buttons/progress reuse the wizard classes. */
@@ -760,7 +760,7 @@ input[type=text],textarea{font-family:var(--ui)}
   <header id="topstrip">
     <div class="ts-name" id="tsName">Command</div>
     <div class="ts-right">
-      <span class="ts-planner" id="plannerPill">PLANNER —</span>
+      <span class="ts-planner" id="plannerPill">PLANNER -</span>
       <span class="state-pill" id="shareChip" hidden style="color:var(--bad);border-color:var(--bad)"><i style="background:var(--bad)"></i><span>SCREEN SHARED</span></span>
       <span class="ts-clock" id="clock">--:--:--</span>
       <span class="state-pill" id="statePill"><i></i><span id="statePillTxt">IDLE</span></span>
@@ -813,7 +813,7 @@ input[type=text],textarea{font-family:var(--ui)}
 
         <div id="cmdRun" hidden>
           <div class="mono-lab" id="runKicker">Now running</div>
-          <h1 class="mega goal-head" id="goalHead">—</h1>
+          <h1 class="mega goal-head" id="goalHead">-</h1>
           <div class="step-pill-row"><span class="step-pill" id="stepPill">Planning</span></div>
           <div class="segbar" id="segBar" aria-hidden="true"></div>
           <div class="seg-meta"><span id="segText">STEPS 0 / 0</span><span id="segPct"></span></div>
@@ -821,13 +821,13 @@ input[type=text],textarea{font-family:var(--ui)}
           <button class="ghost-btn" id="runAgainBtn" hidden>Run another task</button>
           <div id="doneCard" hidden style="margin-top:26px">
             <div class="sec-head"><span class="sec-no">&#10003;</span><span class="sec-name">WORK DONE</span><span class="rule"></span><span class="sec-note" id="doneMeta"></span></div>
-            <p class="hint" style="margin:8px 0 0">The full story — every step, with screenshots — is in the log below.</p>
+            <p class="hint" style="margin:8px 0 0">The full story - every step, with screenshots - is in the log below.</p>
             <div style="margin-top:12px"><button class="ghost-btn" id="doneDismissBtn">Dismiss</button></div>
           </div>
         </div>
 
         <div id="planCard" hidden style="margin-top:26px">
-          <div class="sec-head"><span class="sec-no">P</span><span class="sec-name">PLAN — REVIEW BEFORE IT RUNS</span><span class="rule"></span></div>
+          <div class="sec-head"><span class="sec-no">P</span><span class="sec-name">PLAN - REVIEW BEFORE IT RUNS</span><span class="rule"></span></div>
           <p class="hint" id="planMeta" style="margin:8px 0"></p>
           <div id="planSteps"></div>
           <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
@@ -842,8 +842,8 @@ input[type=text],textarea{font-family:var(--ui)}
         <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">INSTRUMENT</span><span class="rule"></span></div>
         <div class="panel instrument">
           <div class="irow"><span class="ilab">Action now</span><span class="ival" id="insAction">Standby</span></div>
-          <div class="irow"><span class="ilab">Target app</span><span class="ival" id="insApp">—</span></div>
-          <div class="irow"><span class="ilab">Window</span><span class="ival" id="insWindow">—</span></div>
+          <div class="irow"><span class="ilab">Target app</span><span class="ival" id="insApp">-</span></div>
+          <div class="irow"><span class="ilab">Window</span><span class="ival" id="insWindow">-</span></div>
           <div class="capblock">
             <div class="cap-top"><span class="ilab">Steps</span>
               <span class="cap-num"><span id="capDone">0</span><span class="cap-den"> / <span id="capTotal">0</span></span></span></div>
@@ -853,17 +853,17 @@ input[type=text],textarea{font-family:var(--ui)}
             <div class="ilab">Next actions</div>
             <ol class="nextlist" id="nextList"><li class="dim">Nothing in flight.</li></ol>
           </div>
-          <div class="irow last"><span class="ilab">Planner</span><span class="ival mono-v" id="insPlanner">—</span></div>
+          <div class="irow last"><span class="ilab">Planner</span><span class="ival mono-v" id="insPlanner">-</span></div>
         </div>
       </div>
 
       <div class="col12">
         <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">LIVE LOG</span><span class="rule"></span><span class="sec-note">EVERY STEP, AS IT HAPPENS</span></div>
-        <div class="timeline" id="feed"><div class="tl-empty">No run yet — give DeskDora a task above.</div></div>
+        <div class="timeline" id="feed"><div class="tl-empty">No run yet - give DeskDora a task above.</div></div>
       </div>
 
       <div class="col12" id="askSection">
-        <div class="sec-head"><span class="sec-no">05</span><span class="sec-name">ASK ABOUT MY SCREEN</span><span class="rule"></span><span class="sec-note">READ-ONLY — NO ACTIONS</span></div>
+        <div class="sec-head"><span class="sec-no">05</span><span class="sec-name">ASK ABOUT MY SCREEN</span><span class="rule"></span><span class="sec-note">READ-ONLY - NO ACTIONS</span></div>
         <div class="cmdline">
           <input type="text" id="askInput" autocomplete="off" aria-label="Ask about my screen"
             placeholder="e.g. What windows are open?">
@@ -893,7 +893,7 @@ input[type=text],textarea{font-family:var(--ui)}
       <button class="chip" id="queuePauseBtn">PAUSE</button>
       <button class="chip" id="queueResumeBtn">RESUME</button>
       <button class="chip" id="queueClearBtn">CLEAR QUEUED</button>
-      <span class="mono-lab" id="queueState">—</span>
+      <span class="mono-lab" id="queueState">-</span>
     </div>
     <div id="queueList" style="margin-top:26px"><div class="skl sklrow"></div><div class="skl sklrow"></div></div>
   </section>
@@ -917,13 +917,13 @@ input[type=text],textarea{font-family:var(--ui)}
     <div id="runsList"><div class="skl sklrow"></div><div class="skl sklrow"></div><div class="skl sklrow"></div></div>
 
     <div id="replayWrap" hidden style="margin-top:38px">
-      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">THREAD</span><span class="rule"></span><span class="sec-note" id="replayTitle">—</span></div>
+      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">THREAD</span><span class="rule"></span><span class="sec-note" id="replayTitle">-</span></div>
       <div class="replay-grid">
         <div class="replay-shot">
           <img id="replayImg" alt="Run screenshot">
           <div class="shot-nav">
             <button class="mini-btn" id="shotPrev">&larr; PREV</button>
-            <span class="shot-lab" id="shotLabel">—</span>
+            <span class="shot-lab" id="shotLabel">-</span>
             <button class="mini-btn" id="shotNext">NEXT &rarr;</button>
           </div>
           <div class="fromrun">
@@ -937,7 +937,7 @@ input[type=text],textarea{font-family:var(--ui)}
             <span class="shot-lab" id="undoMsg"></span>
           </div>
           <div class="fromrun">
-            <input type="text" id="fromRunName" placeholder="Save this run as a routine — name it">
+            <input type="text" id="fromRunName" placeholder="Save this run as a routine - name it">
             <button class="mini-btn" id="fromRunSave">SAVE AS ROUTINE</button>
             <span class="shot-lab" id="fromRunMsg"></span>
           </div>
@@ -958,7 +958,7 @@ input[type=text],textarea{font-family:var(--ui)}
             <div id="demoReplay"><div class="hit-pass">Open a run to see its recorded steps as a replay plan.</div></div>
           </div>
           <div class="fromrun">
-            <input type="text" id="fromTplName" placeholder="…or as a template — name it">
+            <input type="text" id="fromTplName" placeholder="…or as a template - name it">
             <button class="mini-btn" id="fromTplSave">SAVE AS TEMPLATE</button>
             <span class="shot-lab" id="fromTplMsg"></span>
           </div>
@@ -986,7 +986,7 @@ input[type=text],textarea{font-family:var(--ui)}
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
               <input type="text" id="draftName" placeholder="Routine name" style="flex:1;min-width:140px">
               <input type="text" id="draftGoal" placeholder="Goal" style="flex:2;min-width:220px">
-              <input type="text" id="draftSchedule" placeholder="Cron — optional" style="flex:1;min-width:130px">
+              <input type="text" id="draftSchedule" placeholder="Cron - optional" style="flex:1;min-width:130px">
               <button class="pill-btn lime" id="draftSave">SAVE DRAFT</button>
             </div>
             <span class="shot-lab" id="describeMsg"></span>
@@ -996,10 +996,10 @@ input[type=text],textarea{font-family:var(--ui)}
         <div class="frow2"><span class="mono-lab">Goal</span>
           <input type="text" id="routineGoal" placeholder="What do you want done?"></div>
         <div class="frow2"><span class="mono-lab">Schedule</span>
-          <input type="text" id="routineSchedule" placeholder="Cron — optional, e.g. 0 9 * * 1">
+          <input type="text" id="routineSchedule" placeholder="Cron - optional, e.g. 0 9 * * 1">
           <span class="hint">Five-field cron format.</span></div>
         <div class="frow2"><span class="mono-lab">Trigger</span>
-          <input type="text" id="routineTriggerPath" placeholder="Watch folder — optional, fires when its contents change"></div>
+          <input type="text" id="routineTriggerPath" placeholder="Watch folder - optional, fires when its contents change"></div>
         <div class="frow2"><span class="mono-lab"></span>
           <span><button class="pill-btn lime" id="routineSave">SAVE ROUTINE</button></span></div>
       </div>
@@ -1019,7 +1019,7 @@ input[type=text],textarea{font-family:var(--ui)}
     <div class="form-rows" style="margin-top:26px">
       <div class="frow2"><span class="mono-lab">New place</span>
         <span style="display:flex;gap:10px;flex-wrap:wrap">
-          <input type="text" id="placeAlias" placeholder="Name — e.g. invoices" style="flex:1;min-width:160px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
+          <input type="text" id="placeAlias" placeholder="Name - e.g. invoices" style="flex:1;min-width:160px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
           <input type="text" id="placePath" placeholder="Folder path" style="flex:2;min-width:220px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
           <button class="pill-btn lime" id="placeSave">TEACH PLACE</button>
         </span></div>
@@ -1075,12 +1075,12 @@ input[type=text],textarea{font-family:var(--ui)}
     <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">BENCHMARK</span><span class="rule"></span><span class="sec-note">RESULTS CHECKED</span></div>
     <h2 class="view-head">Measured,<br>not promised<span class="lime-dot">.</span></h2>
     <div class="kpi-strip">
-      <div class="kpi"><div class="kpi-num lime-n" id="kpiPass">—</div><div class="kpi-lab">Tasks passed</div></div>
-      <div class="kpi"><div class="kpi-num" id="kpiFail">—</div><div class="kpi-lab">Tasks failed</div></div>
-      <div class="kpi"><div class="kpi-num" id="kpiVerified">—</div><div class="kpi-lab">End states checked</div></div>
+      <div class="kpi"><div class="kpi-num lime-n" id="kpiPass">-</div><div class="kpi-lab">Tasks passed</div></div>
+      <div class="kpi"><div class="kpi-num" id="kpiFail">-</div><div class="kpi-lab">Tasks failed</div></div>
+      <div class="kpi"><div class="kpi-num" id="kpiVerified">-</div><div class="kpi-lab">End states checked</div></div>
     </div>
     <div class="scorebar"><i id="scoreFill"></i></div>
-    <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">TASKS</span><span class="rule"></span><span class="sec-note" id="benchNote">—</span></div>
+    <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">TASKS</span><span class="rule"></span><span class="sec-note" id="benchNote">-</span></div>
     <div id="benchRows"><div class="skl sklbar"></div><div class="skl sklbar"></div><div class="skl sklbar"></div></div>
     <div style="margin-top:38px">
       <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">TASK HARNESS</span><span class="rule"></span><span class="sec-note">SPECS AS DATA, CHECKS SCORED</span></div>
@@ -1097,12 +1097,12 @@ input[type=text],textarea{font-family:var(--ui)}
   <!-- ======================= SETTINGS VIEW ======================= -->
   <!-- ======================= TEMPLATES VIEW (v3.4) ======================= -->
   <section id="view-templates" class="view" hidden>
-    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">TEMPLATES</span><span class="rule"></span><span class="sec-note">READY TASKS — LOADED AS EDITABLE GOALS</span></div>
+    <div class="sec-head"><span class="sec-no">01</span><span class="sec-name">TEMPLATES</span><span class="rule"></span><span class="sec-note">READY TASKS - LOADED AS EDITABLE GOALS</span></div>
     <h2 class="view-head">Start from<br>a template<span class="lime-dot">.</span></h2>
     <div id="templateList"><div class="skl sklrow"></div><div class="skl sklrow"></div></div>
     <div style="margin-top:38px">
       <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">YOUR TEMPLATES</span><span class="rule"></span></div>
-      <div id="personalTemplateList"><div class="tl-empty" style="border-top:1px solid var(--line)">None yet — open a run in History and save it as a template.</div></div>
+      <div id="personalTemplateList"><div class="tl-empty" style="border-top:1px solid var(--line)">None yet - open a run in History and save it as a template.</div></div>
     </div>
   </section>
 
@@ -1127,7 +1127,7 @@ input[type=text],textarea{font-family:var(--ui)}
       <div class="frow2"><span class="mono-lab">Ollama model</span>
         <input type="text" id="cfgModel" placeholder="qwen2.5:1.5b"></div>
       <div class="frow2"><span class="mono-lab">App allow-list</span>
-        <textarea id="cfgAllow" placeholder="One app per line — empty means allow all"></textarea></div>
+        <textarea id="cfgAllow" placeholder="One app per line - empty means allow all"></textarea></div>
       <div class="frow2"><span class="mono-lab">Sandbox / VM mode</span>
         <label class="switch"><input type="checkbox" id="cfgSandbox"><i></i></label></div>
       <div class="frow2"><span class="mono-lab">Voice updates</span>
@@ -1140,9 +1140,9 @@ input[type=text],textarea{font-family:var(--ui)}
         <span class="hint">Applies immediately and is remembered. Light is the default.</span></div>
       <div class="frow2"><span class="mono-lab">Your name</span>
         <input type="text" id="cfgName" placeholder="e.g. Ada" autocomplete="name" maxlength="80">
-        <span class="hint">From the setup wizard — used only to greet you there. Saved with SAVE SETTINGS.</span></div>
+        <span class="hint">From the setup wizard - used only to greet you there. Saved with SAVE SETTINGS.</span></div>
       <div class="frow2"><span class="mono-lab">Driver</span>
-        <span class="set-note" id="cfgDriverNote">Auto — override with “driver” in the config file.</span></div>
+        <span class="set-note" id="cfgDriverNote">Auto - override with “driver” in the config file.</span></div>
       <div class="frow2"><span class="mono-lab">Confirmations</span>
         <span class="set-note">Always on for delete / send / submit / install.</span></div>
       <div class="frow2"><span class="mono-lab"></span>
@@ -1154,19 +1154,19 @@ input[type=text],textarea{font-family:var(--ui)}
     </div>
 
     <div style="margin-top:38px" id="settingsProviders">
-      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">AI PROVIDERS</span><span class="rule"></span><span class="sec-note">OPT-IN — YOUR OWN KEYS</span></div>
-      <p class="set-note" style="margin:0 0 14px">The brain can run offline on this computer — Ollama, LM Studio, or the built-in planner — or online through a cloud provider with your own API key. When a cloud planner is active, your goal and a text summary of your screen are sent to that provider.</p>
+      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">AI PROVIDERS</span><span class="rule"></span><span class="sec-note">OPT-IN - YOUR OWN KEYS</span></div>
+      <p class="set-note" style="margin:0 0 14px">The brain can run offline on this computer - Ollama, LM Studio, or the built-in planner - or online through a cloud provider with your own API key. When a cloud planner is active, your goal and a text summary of your screen are sent to that provider.</p>
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Provider</span>
           <span><div class="dd" id="provSelect" data-dd aria-label="Provider to configure"></div></span>
           <span class="hint" id="provState"></span></div>
         <div class="frow2"><span class="mono-lab">Base URL</span>
           <input type="text" id="provBase" placeholder="https://…">
-          <span class="hint">Preset default — edit to override (Azure, proxies, gateways).</span></div>
+          <span class="hint">Preset default - edit to override (Azure, proxies, gateways).</span></div>
         <div class="frow2"><span class="mono-lab">Model</span>
           <span><div class="dd" id="provModel" data-dd aria-label="Model"></div></span></div>
         <div class="frow2"><span class="mono-lab">Custom model ID</span>
-          <input type="text" id="provModelCustom" placeholder="Optional — overrides the list above"></div>
+          <input type="text" id="provModelCustom" placeholder="Optional - overrides the list above"></div>
         <div class="frow2"><span class="mono-lab">API key</span>
           <input type="password" id="provKey" placeholder="Paste API key" autocomplete="off">
           <span class="hint" id="provKeyState"></span></div>
@@ -1184,7 +1184,7 @@ input[type=text],textarea{font-family:var(--ui)}
           </span></div>
         <div class="frow2"><span class="mono-lab"></span>
           <span style="display:flex;gap:10px;flex-wrap:wrap">
-            <input type="text" id="custBase" placeholder="Base URL — https://…" style="flex:2;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
+            <input type="text" id="custBase" placeholder="Base URL - https://…" style="flex:2;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
             <input type="text" id="custModel" placeholder="Model ID" style="flex:1;min-width:140px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
             <input type="password" id="custKey" placeholder="API key (optional)" style="flex:1;min-width:140px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px">
             <button class="pill-btn lime" id="custAdd">ADD CUSTOM</button>
@@ -1222,13 +1222,13 @@ input[type=text],textarea{font-family:var(--ui)}
           <span class="set-note" id="apiKeyState">No API key.</span></div>
         <div class="frow2" id="apiKeyShowRow" hidden><span class="mono-lab"></span>
           <input type="text" id="apiKeyShow" readonly>
-          <span class="hint">Shown once — copy it now.</span></div>
+          <span class="hint">Shown once - copy it now.</span></div>
         <div class="frow2"><span class="mono-lab"></span>
           <span><button class="pill-btn lime" id="apiKeyGen">GENERATE KEY</button>
           <button class="pill-btn ghosty" id="apiKeyRevoke">REVOKE</button>
           <span class="shot-lab" id="apiKeyMsg" style="margin-left:12px"></span></span></div>
         <div class="frow2"><span class="mono-lab">MCP server</span>
-          <span class="set-note">Connect an MCP client with the command <span class="mono">deskdora-mcp</span> — setup in the README.</span></div>
+          <span class="set-note">Connect an MCP client with the command <span class="mono">deskdora-mcp</span> - setup in the README.</span></div>
         <div class="frow2"><span class="mono-lab">Screen share</span>
           <span><label class="switch"><input type="checkbox" id="shareToggle"><i></i></label>
           <span class="shot-lab" id="shareState" style="margin-left:12px">OFF</span></span>
@@ -1240,14 +1240,14 @@ input[type=text],textarea{font-family:var(--ui)}
       <div class="sec-head"><span class="sec-no">05</span><span class="sec-name">PROACTIVE &amp; COMPANION</span><span class="rule"></span></div>
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Watch folders</span>
-          <textarea id="cfgWatch" placeholder="One folder per line — DeskDora proposes an organise when one fills with loose files"></textarea>
+          <textarea id="cfgWatch" placeholder="One folder per line - DeskDora proposes an organise when one fills with loose files"></textarea>
           <span class="hint">Proposals appear on the Run screen.</span></div>
         <div class="frow2"><span class="mono-lab">Companion PIN</span>
           <input type="text" id="cfgPin" placeholder="PIN for phone control over the local network" autocomplete="off">
-          <span class="hint">Open <span class="mono">/companion.html</span> on your phone — this PIN unlocks its controls.</span></div>
+          <span class="hint">Open <span class="mono">/companion.html</span> on your phone - this PIN unlocks its controls.</span></div>
         <div class="frow2"><span class="mono-lab">Edge light</span>
           <div class="dd" id="cfgEdge" data-dd aria-label="Edge light"><span data-dd-option data-value="off">Off</span><span data-dd-option data-value="single">Single line</span><span data-dd-option data-value="double">Double lines</span><span data-dd-option data-value="flow">Flowing gradient</span></div>
-          <span class="hint">A border of light around the screen while the agent works. Click-through — it never takes a click or the focus.</span></div>
+          <span class="hint">A border of light around the screen while the agent works. Click-through - it never takes a click or the focus.</span></div>
         <div class="frow2"><span class="mono-lab"></span>
           <span><button class="pill-btn lime" id="cfgSave2">SAVE SETTINGS</button>
           <span class="shot-lab" id="cfgMsg2" style="margin-left:12px"></span></span></div>
@@ -1388,7 +1388,7 @@ input[type=text],textarea{font-family:var(--ui)}
       <div class="sec-head"><span class="sec-no">07</span><span class="sec-name">APP PERMISSIONS</span><span class="rule"></span><span class="sec-note">DENIED APPS ARE UNTOUCHABLE</span></div>
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Deny list</span>
-          <textarea id="cfgDenyApps" rows="3" placeholder="One app name per line — matched against the app's identity in the accessibility tree"></textarea>
+          <textarea id="cfgDenyApps" rows="3" placeholder="One app name per line - matched against the app's identity in the accessibility tree"></textarea>
           <span class="hint">The agent refuses any step targeting a denied app, with the reason stated in the log.</span></div>
         <div class="frow2"><span class="mono-lab">Suggestions</span>
           <span>
@@ -1397,7 +1397,7 @@ input[type=text],textarea{font-family:var(--ui)}
             <button class="chip" data-deny-suggest="Bitwarden">+ Bitwarden</button>
             <button class="chip" data-deny-suggest="GNOME Keyring">+ GNOME Keyring</button>
           </span>
-          <span class="hint">Password managers, offered — not imposed. Saved with SAVE SETTINGS.</span></div>
+          <span class="hint">Password managers, offered - not imposed. Saved with SAVE SETTINGS.</span></div>
       </div>
     </div>
 
@@ -1406,7 +1406,7 @@ input[type=text],textarea{font-family:var(--ui)}
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Sound tones</span>
           <label class="switch"><input type="checkbox" id="sndMaster"><i></i></label>
-          <span class="hint">Master switch — off silences every tone below. Each event picks its own tone, or Off; PLAY previews the pick.</span></div>
+          <span class="hint">Master switch - off silences every tone below. Each event picks its own tone, or Off; PLAY previews the pick.</span></div>
         <div class="frow2"><span class="mono-lab">Volume</span>
           <input type="range" id="sndVolume" min="0" max="100" step="5" style="max-width:220px"></div>
         <div id="sndRows"></div>
@@ -1414,7 +1414,7 @@ input[type=text],textarea{font-family:var(--ui)}
     </div>
 
     <div style="margin-top:38px">
-      <div class="sec-head"><span class="sec-no">09</span><span class="sec-name">NOTIFICATIONS</span><span class="rule"></span><span class="sec-note">DESKTOP — ONE PER EVENT</span></div>
+      <div class="sec-head"><span class="sec-no">09</span><span class="sec-name">NOTIFICATIONS</span><span class="rule"></span><span class="sec-note">DESKTOP - ONE PER EVENT</span></div>
       <div class="form-rows" id="ntfRows"></div>
       <p class="hint" style="margin-top:10px">The master switch is Features → Notifications above.</p>
     </div>
@@ -1424,7 +1424,7 @@ input[type=text],textarea{font-family:var(--ui)}
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Hotkey</span>
           <label class="switch"><input type="checkbox" id="hkEnabled"><i></i></label>
-          <span class="hint">Master switch — off releases the shortcut completely.</span></div>
+          <span class="hint">Master switch - off releases the shortcut completely.</span></div>
         <div class="frow2"><span class="mono-lab">Shortcut</span>
           <span><input type="text" id="hkCombo" readonly style="max-width:220px">
           <button class="pill-btn ghosty" id="hkRecord" type="button">RECORD</button></span>
@@ -1437,7 +1437,7 @@ input[type=text],textarea{font-family:var(--ui)}
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Export</span>
           <span><a class="pill-btn lime" href="/api/backup/export" download="deskdora-backup.json" style="text-decoration:none;display:inline-block">EXPORT BACKUP</a></span>
-          <span class="hint">Downloads deskdora-backup.json: your settings, provider configuration, routines and templates. API keys and the companion PIN are NOT included — you&rsquo;ll re-enter them after an import. Audit logs and run history aren&rsquo;t setup, so they aren&rsquo;t included.</span></div>
+          <span class="hint">Downloads deskdora-backup.json: your settings, provider configuration, routines and templates. API keys and the companion PIN are NOT included - you&rsquo;ll re-enter them after an import. Audit logs and run history aren&rsquo;t setup, so they aren&rsquo;t included.</span></div>
         <div class="frow2"><span class="mono-lab">Import</span>
           <input type="text" id="bkPath" placeholder="Path to deskdora-backup.json on this computer">
           <span class="hint">Point at a backup file, preview what it would change, then confirm. Before anything is applied, your current setup is saved as a pre-import backup.</span></div>
@@ -1461,7 +1461,7 @@ input[type=text],textarea{font-family:var(--ui)}
 <div id="loader" hidden>
   <div class="ld-word">PREPARING</div>
   <div class="ld-num" id="ldNum">00</div>
-  <div class="ld-sub">READING THE DESKTOP — BUILDING THE PLAN</div>
+  <div class="ld-sub">READING THE DESKTOP - BUILDING THE PLAN</div>
 </div>
 
 <!-- ======================= CONNECTION MODAL (v3.3) ======================= -->
@@ -1509,7 +1509,7 @@ input[type=text],textarea{font-family:var(--ui)}
       <button type="button" class="wiz-btn" id="perrSettings">OPEN PROVIDER SETTINGS</button>
       <button type="button" class="wiz-btn primary" id="perrCheck">CHECK AGAIN</button>
     </div>
-    <p class="m-note">DESKDORA NEVER SWITCHES THE PLANNER OR MODEL BEHIND YOUR BACK — WHAT YOU CONFIGURED IS STILL WHAT&rsquo;S CONFIGURED</p>
+    <p class="m-note">DESKDORA NEVER SWITCHES THE PLANNER OR MODEL BEHIND YOUR BACK - WHAT YOU CONFIGURED IS STILL WHAT&rsquo;S CONFIGURED</p>
   </div>
 </div>
 
@@ -1536,7 +1536,7 @@ input[type=text],textarea{font-family:var(--ui)}
       <h2 class="wiz-title">Welcome to<br>DeskDora<span class="lime-dot">.</span></h2>
       <p class="wiz-lede">Four quick things and you&rsquo;re running: your name,
         how it should look, which AI does the thinking, and how the safety
-        net works. Every step is optional &mdash; skip and the defaults stand.</p>
+        net works. Every step is optional - skip and the defaults stand.</p>
       <div class="wiz-panel">
         <div class="frow2"><span class="mono-lab">Your name</span>
           <input type="text" id="wizName" placeholder="e.g. Ada" autocomplete="name" maxlength="80"></div>
@@ -1547,7 +1547,7 @@ input[type=text],textarea{font-family:var(--ui)}
 
     <section class="wiz-step" data-wiz-step="1" hidden>
       <h2 class="wiz-title">Pick a<br>look<span class="lime-dot">.</span></h2>
-      <p class="wiz-lede">The whole app re-skins the moment you choose &mdash;
+      <p class="wiz-lede">The whole app re-skins the moment you choose -
         this page included, so you see the result before you commit.
         Light is the default.</p>
       <div class="wiz-panel">
@@ -1562,17 +1562,17 @@ input[type=text],textarea{font-family:var(--ui)}
       <h2 class="wiz-title">Choose the<br>brain<span class="lime-dot">.</span></h2>
       <p class="wiz-lede">DeskDora&rsquo;s brain can run offline on this
         computer, or online through a cloud provider with your own API
-        key &mdash; the choice is yours, and you can change it later.
+        key - the choice is yours, and you can change it later.
         Offline is the default: nothing leaves this machine unless you
         choose a cloud provider.</p>
       <div class="wiz-panel">
         <div class="frow2"><span class="mono-lab">Provider</span>
           <span><div class="dd wiz-input" id="wizProvider" data-dd aria-label="AI provider"></div></span></div>
         <div id="wizAiGroups">
-          <p class="hint"><strong>Offline &mdash; on this computer:</strong>
+          <p class="hint"><strong>Offline - on this computer:</strong>
             runs locally, nothing leaves the machine. Ollama needs a
             one-time model download.</p>
-          <p class="hint"><strong>Online &mdash; cloud, your API key:</strong>
+          <p class="hint"><strong>Online - cloud, your API key:</strong>
             cloud providers receive your goal and a text summary of your
             screen. Needs internet and your own key.</p>
         </div>
@@ -1580,7 +1580,7 @@ input[type=text],textarea{font-family:var(--ui)}
         <div class="wiz-err" id="wizAiError" role="alert"></div>
         <div id="wizCustomBlock">
           <p class="hint" style="margin-top:20px"><strong>Add a custom
-            provider</strong> — a provider that isn&rsquo;t in the list?
+            provider</strong> - a provider that isn&rsquo;t in the list?
             Add its API address and your key.</p>
           <div class="frow2"><span class="mono-lab">Name</span>
             <input type="text" id="wizCustName" placeholder="e.g. My gateway"></div>
@@ -1603,7 +1603,7 @@ input[type=text],textarea{font-family:var(--ui)}
       <h2 class="wiz-title">How confirmation<br>works<span class="lime-dot">.</span></h2>
       <div class="wiz-panel">
         <p><strong>DeskDora asks before it acts.</strong> Before anything
-          deleting, sending, submitting or installing &mdash; it
+          deleting, sending, submitting or installing - it
           stops and shows you the exact step. Nothing happens until you say
           yes, and no answer means no.</p>
         <p><strong>Money always asks.</strong> Payments and purchases can
@@ -1611,7 +1611,7 @@ input[type=text],textarea{font-family:var(--ui)}
           every time.</p>
         <p><strong>Every action is on the record.</strong> Each step is
           written to an audit log with a screenshot, so you can replay
-          exactly what happened &mdash; and the stop control is always on
+          exactly what happened - and the stop control is always on
           screen when you want to stop a run.</p>
         <p class="hint">You can adjust how often it asks per kind of task later, in Settings. Money actions always ask.</p>
       </div>
@@ -1971,7 +1971,7 @@ function stepTargetName(step) {
   return "";
 }
 function describeStep(step) {
-  if (!step) return "—";
+  if (!step) return "-";
   const t = stepTargetName(step);
   switch (step.action) {
     case "launch": return "Launch " + baseName(step.command);
@@ -1991,7 +1991,7 @@ function describeStep(step) {
     case "browser_goto": return "Open " + (step.url || "") +
       " in the browser";
     case "done": return "Finish";
-    case "fail": return "Give up — " + (step.reason || "");
+    case "fail": return "Give up - " + (step.reason || "");
     default: return step.action || "step";
   }
 }
@@ -2002,9 +2002,9 @@ function eventRow(ev) {
   const idx = ev.index != null ? ev.index + 1 : null;
   switch (ev.kind) {
     case "run_start": return {cls:"", pill:"RUN",
-      text:"Run started — " + (ev.goal || ""), res:""};
+      text:"Run started - " + (ev.goal || ""), res:""};
     case "plan": return {cls:"", pill:"PLAN",
-      text:"Plan ready — " + countable(ev.steps).length + " steps (" +
+      text:"Plan ready - " + countable(ev.steps).length + " steps (" +
         (ev.planner_mode || "") + ")", res:""};
     case "step_start": return {cls:"live", pill:"STEP " + pad2(idx),
       text: describeStep(ev.step), res:"···"};
@@ -2015,30 +2015,30 @@ function eventRow(ev) {
          text: ev.error || "Failed", res:"FAIL"};
     case "confirmation": return {cls:"warn", pill:"CONFIRM",
       text:"Confirmation " + (ev.approved ? "approved" : "DENIED") +
-        " — " + describeStep(ev.step), res: ev.approved ? "YES" : "NO"};
+        " - " + describeStep(ev.step), res: ev.approved ? "YES" : "NO"};
     case "autonomy": return ev.decision === "deny"
       ? {cls:"err", pill:"POLICY",
          text:"Autonomy policy refused a " + (ev.category || "") +
-           " action — " + describeStep(ev.step), res:"NEVER"}
+           " action - " + describeStep(ev.step), res:"NEVER"}
       : {cls:"quiet", pill:"POLICY",
          text:"Auto-approved by policy (" + (ev.category || "") +
-           " is free-run) — " + describeStep(ev.step), res:"FREE"};
+           " is free-run) - " + describeStep(ev.step), res:"FREE"};
     case "focus_guard": return {cls:"quiet", pill:"FOCUS",
       text:"Focus guard: " + (ev.result || "") +
-        (ev.window ? " — " + ev.window : ""), res:""};
+        (ev.window ? " - " + ev.window : ""), res:""};
     case "target": return {cls:"quiet", pill:"TARGET",
       text:(ev.element?.role || "") + " '" + (ev.element?.name || "") +
-        "' — " + (ev.element?.app || ""), res:""};
+        "' - " + (ev.element?.app || ""), res:""};
     case "macro_substeps": return {cls:"quiet", pill:"MACRO",
-      text:"Spreadsheet macro — " + (ev.cells || []).length + " cells entered", res:""};
+      text:"Spreadsheet macro - " + (ev.cells || []).length + " cells entered", res:""};
     case "replan": return {cls:"warn", pill:"REPLAN",
-      text:"Replanned after step " + (ev.after_step + 1) + " — " + (ev.error || ""), res:""};
+      text:"Replanned after step " + (ev.after_step + 1) + " - " + (ev.error || ""), res:""};
     case "plan_failed": return {cls:"err", pill:"PLAN",
-      text:"Planning failed — " + (ev.error || ""), res:"FAIL"};
+      text:"Planning failed - " + (ev.error || ""), res:"FAIL"};
     case "run_end": return {cls: ev.status === "success" ? "ok" : "err",
       pill:"END", text:"Run finished: " + ev.status +
-        (ev.answer ? " — " + ev.answer : "") +
-        (ev.reason ? " — " + ev.reason : ""), res:(ev.status || "").toUpperCase()};
+        (ev.answer ? " - " + ev.answer : "") +
+        (ev.reason ? " - " + ev.reason : ""), res:(ev.status || "").toUpperCase()};
     default: return {cls:"quiet", pill:(ev.kind || "").toUpperCase().slice(0, 7),
       text: ev.kind || "", res:""};
   }
@@ -2074,7 +2074,7 @@ function resetRunUI(goal) {
   $("#feed").innerHTML = "<div id='feedSkl'><div class='skl sklrow'></div>" +
     "<div class='skl sklrow'></div><div class='skl sklrow'></div></div>";
   $("#insAction").textContent = "Planning";
-  $("#insApp").textContent = "—"; $("#insWindow").textContent = "—";
+  $("#insApp").textContent = "-"; $("#insWindow").textContent = "-";
   updateCapacity(); updateNext();
   $("#nextList").innerHTML = "<li class='dim'>Building the plan…</li>";
   if (S.view === "run") $("#tsName").textContent = trunc(goal, 44);
@@ -2084,7 +2084,7 @@ function updateCapacity() {
   // finished, the count is a fact, not an animation: set it at once.
   // (A tween left the finished frame showing 138 / 139 while the
   // completion card, stamped instantly from the server payload,
-  // already read 139 — proven in the 2026-12-08 audit repro.)
+  // already read 139 - proven in the 2026-12-08 audit repro.)
   if (S.running) tweenNum($("#capDone"), S.planDone);
   else {
     const capD = $("#capDone");
@@ -2112,7 +2112,7 @@ function updateNext() {
   const upcoming = S.plan.slice(S.curIdx + 1, S.curIdx + 6);
   if (!upcoming.length) {
     list.innerHTML = S.running
-      ? "<li class='dim'>Nothing queued — finishing.</li>"
+      ? "<li class='dim'>Nothing queued - finishing.</li>"
       : "<li class='dim'>Nothing in flight.</li>";
     return;
   }
@@ -2125,7 +2125,7 @@ function handleEvent(ev, fromLog) {
   if (!ev || !ev.kind) return;
   // Dedupe key deliberately excludes ts: the same event reaches us twice
   // (live via /api/status, reconciled via the run log) with different
-  // timestamps. Target events are exempt — they only feed the instrument
+  // timestamps. Target events are exempt - they only feed the instrument
   // panel and must never be swallowed.
   if (ev.kind !== "target") {
     const key = ev.kind + "|" + (ev.index ?? "") + "|" +
@@ -2165,9 +2165,9 @@ function handleEvent(ev, fromLog) {
       const pill = $("#stepPill");
       if (!S.result) {  // a post-run backfill must not un-finish the header
         pill.textContent = "Step " + pad2(ev.index + 1) + " / " + pad2(S.planTotal) +
-          " — " + describeStep(ev.step);
+          " - " + describeStep(ev.step);
         pill.className = "step-pill";
-        setVoice("&ldquo;Now — " + esc(lowFirst(describeStep(ev.step))) + ".&rdquo;");
+        setVoice("&ldquo;Now - " + esc(lowFirst(describeStep(ev.step))) + ".&rdquo;");
       }
       updateCapacity(); updateNext();
       const srow = addRow(true);
@@ -2176,7 +2176,7 @@ function handleEvent(ev, fromLog) {
       break; }
     case "step_result": {
       if (ev.ok) S.planDone = Math.max(S.planDone, ev.index + 1);
-      S.lastAction = ev.ok ? (ev.detail || "Done") : ("Failed — " + (ev.error || ""));
+      S.lastAction = ev.ok ? (ev.detail || "Done") : ("Failed - " + (ev.error || ""));
       $("#insAction").textContent = trunc(S.lastAction, 90);
       if (ev.ok && !S.result)
         setVoice("&ldquo;" + esc(capFirst(trunc(ev.detail || "Done", 110))) + ".&rdquo;");
@@ -2198,7 +2198,7 @@ function handleEvent(ev, fromLog) {
         if (ev.element.app) $("#insApp").textContent = ev.element.app;
         if (ev.element.window) $("#insWindow").textContent = ev.element.window;
       }
-      break;  // instrument only — too frequent for the timeline
+      break;  // instrument only - too frequent for the timeline
     case "confirmation":
       addRow(true);
       if (!ev.approved)
@@ -2223,8 +2223,8 @@ async function backfill(runId) {
 
 let syncBusy = false;
 async function syncEvents(runId) {
-  // Polling last_event alone misses short-lived events — a step_result is
-  // replaced by the next step_start within milliseconds — so while a run
+  // Polling last_event alone misses short-lived events - a step_result is
+  // replaced by the next step_start within milliseconds - so while a run
   // is live, reconcile against the run's own event log. S.evKeys dedupe
   // makes this incremental and safe to repeat every poll.
   if (!runId || syncBusy) return;
@@ -2238,7 +2238,7 @@ async function syncEvents(runId) {
 
 /* ================= status polling ================= */
 function fmtElapsed(s) {
-  if (s == null) return "—";
+  if (s == null) return "-";
   s = Math.round(s);
   const m = Math.floor(s / 60), ss = s % 60;
   if (m >= 60) return Math.floor(m / 60) + " H " + (m % 60) + " MIN";
@@ -2276,15 +2276,15 @@ async function pollStatus() {
     const dismissed = !!S.dismissed && S.dismissed === S.runId;
     if (!dismissed) S.result = st.state.result || S.result;
     // Run composition sync (v3.7.1): the run panel stands for a run
-    // that exists — running now, or finished with a result.  A goal
+    // that exists - running now, or finished with a result.  A goal
     // left in state by a FAILED attempt (planner / connection error)
     // is not a run: the error page or pop-up carries it, and the
     // entry form stays up.  Symmetrically, when the server returns
     // to fully idle (a reset after failed attempts did exactly
-    // this), the form comes back — the panel must never strand the
+    // this), the form comes back - the panel must never strand the
     // user on a stale "Now running" composition with no way back.
     // A completion (v3.7.2) implies a result, so it changes nothing
-    // here — it is named anyway so the interplay stays explicit:
+    // here - it is named anyway so the interplay stays explicit:
     // while a completion stands, the settle-to-idle branch below
     // cannot fire (it requires no result), and the entry form only
     // returns when the user dismisses the completion or starts
@@ -2354,7 +2354,7 @@ async function pollStatus() {
       $("#connModal").classList.add("open");
     }
     if (!ce) { $("#connModal").classList.remove("open"); S.connShown = ""; }
-    // Planner error page (v3.7): a definitive setup problem —
+    // Planner error page (v3.7): a definitive setup problem -
     // full page, raised while state carries it.  Dismissal is
     // local and per-problem: a different problem, or a fresh
     // run attempt, raises it again; a pass clears it server-side.
@@ -2405,17 +2405,17 @@ async function pollStatus() {
       const pill2 = $("#stepPill");
       $("#runKicker").textContent = "Run finished";
       if (r.status === "success") {
-        pill2.textContent = "Complete — " + S.planDone + " / " + S.planTotal + " steps";
+        pill2.textContent = "Complete - " + S.planDone + " / " + S.planTotal + " steps";
         pill2.className = "step-pill done";
-        setVoice("&ldquo;Done" + (r.answer ? " — " + esc(r.answer) : "") +
+        setVoice("&ldquo;Done" + (r.answer ? " - " + esc(r.answer) : "") +
           ". The full story is in the log.&rdquo;");
       } else if (r.status === "blocked") {
-        pill2.textContent = "Blocked — confirmation denied";
+        pill2.textContent = "Blocked - confirmation denied";
         pill2.className = "step-pill blocked";
       } else {
-        pill2.textContent = "Stopped — " + (r.status || "failed");
+        pill2.textContent = "Stopped - " + (r.status || "failed");
         pill2.className = "step-pill failed";
-        if (r.reason) setVoice("&ldquo;I stopped — " + esc(r.reason) + ".&rdquo;");
+        if (r.reason) setVoice("&ldquo;I stopped - " + esc(r.reason) + ".&rdquo;");
       }
       $("#runAgainBtn").hidden = false;
       if (S.runId) { S.backfilledFor = null; backfill(S.runId); }
@@ -2425,8 +2425,8 @@ async function pollStatus() {
     // since the last poll (completion, failure, confirmation…).
     consumeToneEvents(st);
     // Completion card (v3.7.2): a successful finish is a server
-    // state of its own — goal, steps and elapsed as the service
-    // measured them — and this renders exactly that payload, on
+    // state of its own - goal, steps and elapsed as the service
+    // measured them - and this renders exactly that payload, on
     // every poll, so the moment survives reloads and runs started
     // from elsewhere.  It stands until the next run starts, a
     // reset, or Dismiss.  Failed and killed runs never set it:
@@ -2436,7 +2436,7 @@ async function pollStatus() {
       $("#runKicker").textContent = "Work done";
       $("#goalHead").textContent = comp.goal || st.state.goal || "";
       const cpill = $("#stepPill");
-      cpill.textContent = "Complete — " + comp.steps + " steps";
+      cpill.textContent = "Complete - " + comp.steps + " steps";
       cpill.className = "step-pill done";
       $("#segText").textContent =
         "STEPS " + comp.steps + " / " + comp.steps;
@@ -2447,7 +2447,7 @@ async function pollStatus() {
       capD2.textContent = comp.steps;
       $("#capTotal").textContent = comp.steps;
       setVoice("&ldquo;Done" +
-        (comp.answer ? " — " + esc(comp.answer) : "") + ".&rdquo;");
+        (comp.answer ? " - " + esc(comp.answer) : "") + ".&rdquo;");
       $("#doneMeta").textContent = comp.steps + " STEPS · TOOK " +
         fmtElapsed(comp.elapsed_seconds) + (comp.finished_at
           ? " · FINISHED " + new Date(comp.finished_at * 1000)
@@ -2471,7 +2471,7 @@ async function pollStatus() {
       // of the pending step; the raw step data is never shown.
       $("#confirmStep").textContent =
         p.summary || describeStep(p.step) + ".";
-      setVoice("&ldquo;I've paused — the next step needs your word first.&rdquo;");
+      setVoice("&ldquo;I've paused - the next step needs your word first.&rdquo;");
     } else modal.classList.remove("open");
   } catch (e) { /* server busy; next poll retries */ }
 }
@@ -2631,7 +2631,7 @@ function renderThread(data) {
   for (const ev of evs) {
     if (ev.kind === "plan") {
       html += `<div class="msg agent"><div class="msg-lab">DESKDORA</div>` +
-        `<div class="msg-body">Plan ready — ` +
+        `<div class="msg-body">Plan ready - ` +
         `${countable(ev.steps).length} steps.</div></div>`;
     } else if (ev.kind === "step_result") {
       const r = eventRow(ev);
@@ -2645,7 +2645,7 @@ function renderThread(data) {
       const r = eventRow(ev);
       html += steps; steps = "";
       html += `<div class="msg sys"><div class="msg-body">` +
-        `${esc(r.pill)} — ${esc(r.text)}</div></div>`;
+        `${esc(r.pill)} - ${esc(r.text)}</div></div>`;
     }
   }
   html += steps;
@@ -2655,10 +2655,10 @@ function renderThread(data) {
     html += `<div class="msg agent final ${ok ? "ok" : "bad"}">` +
       `<div class="msg-lab">DESKDORA · ${esc((end.status || "").toUpperCase())}</div>` +
       `<div class="msg-body">&ldquo;${esc(ok ? "Done" : "Stopped")}` +
-      `${tail ? " — " + esc(tail) : ""}.&rdquo;</div></div>`;
+      `${tail ? " - " + esc(tail) : ""}.&rdquo;</div></div>`;
   } else if (start) {
     html += `<div class="msg sys"><div class="msg-body">` +
-      `NO END RECORDED — RUN INTERRUPTED</div></div>`;
+      `NO END RECORDED - RUN INTERRUPTED</div></div>`;
   }
   $("#threadFeed").innerHTML = html ||
     "<div class='thread-empty'>Nothing in this thread.</div>";
@@ -2710,7 +2710,7 @@ $("#runDeleteBtn").addEventListener("click", async () => {
     replayRunId = "";
     loadRuns();
   } else {
-    $("#threadMsg").textContent = "DELETE FAILED — " +
+    $("#threadMsg").textContent = "DELETE FAILED - " +
       (await res.text()).slice(0, 60);
   }
 });
@@ -2722,7 +2722,7 @@ function showShot() {
   replayIdx = Math.max(0, Math.min(replayIdx, replayShots.length - 1));
   $("#replayImg").src = `/api/runs/${replayRunId}/screenshots/${replayShots[replayIdx]}`;
   $("#shotLabel").textContent =
-    pad2(replayIdx + 1) + " / " + pad2(replayShots.length) + " — " + replayShots[replayIdx];
+    pad2(replayIdx + 1) + " / " + pad2(replayShots.length) + " - " + replayShots[replayIdx];
 }
 $("#shotPrev").addEventListener("click", () => { replayIdx--; showShot(); });
 $("#shotNext").addEventListener("click", () => { replayIdx++; showShot(); });
@@ -2733,7 +2733,7 @@ $("#fromRunSave").addEventListener("click", async () => {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({ name, run_id: replayRunId }) });
   $("#fromRunMsg").textContent = res.ok ? "SAVED" :
-    "FAILED — " + (await res.text()).slice(0, 60);
+    "FAILED - " + (await res.text()).slice(0, 60);
   if (res.ok) $("#fromRunName").value = "";
 });
 
@@ -2828,9 +2828,9 @@ $("#connSettings").addEventListener("click", () => {
 /* ================= planner error page (v3.7) =================
    Raised by pre-run validation (server: validation.py) when the
    configured planner has a DEFINITIVE setup problem.  The run
-   never started; this page is where it gets fixed — download
+   never started; this page is where it gets fixed - download
    the missing model, pick a working one, or open provider
-   settings — and CHECK AGAIN re-runs the same validation.
+   settings - and CHECK AGAIN re-runs the same validation.
    Nothing here changes the configured planner on its own:
    every fix is an explicit user action, and switching to a
    different provider is never offered (no silent fallback). */
@@ -2883,7 +2883,7 @@ async function perrCheckAgain() {
       body: JSON.stringify({ planner: pe.planner || pe.provider }) });
     data = await res.json();
   } catch (e) {
-    perrFixMsg("Couldn't reach DeskDora to re-check — try again.");
+    perrFixMsg("Couldn't reach DeskDora to re-check - try again.");
     return;
   }
   if (data.ok) {
@@ -2923,7 +2923,7 @@ $("#perrUseModel").addEventListener("click", async () => {
     if (!res.ok)
       throw new Error("the save failed (HTTP " + res.status + ")");
   } catch (e) {
-    perrFixMsg("Couldn't save that model choice — " + e.message +
+    perrFixMsg("Couldn't save that model choice - " + e.message +
       " Fix it in provider settings instead.");
     return;
   }
@@ -2946,7 +2946,7 @@ async function perrPullModel() {
     await streamNdjson("/api/providers/ollama/pull",
                        { model: pe.model },
                        ev => prog.update(ev));
-    prog.done("Downloaded — " + pe.model + " is ready.");
+    prog.done("Downloaded - " + pe.model + " is ready.");
     perrCheckAgain();
   } catch (e) {
     perrFixMsg(String(e.message || e) + " Fix the problem and "
@@ -2984,7 +2984,7 @@ $("#runUndoBtn").addEventListener("click", async () => {
   if (!replayRunId) return;
   const res = await fetch(`/api/runs/${replayRunId}/undo?confirm=true`, { method: "POST" });
   const msg = $("#undoMsg");
-  if (!res.ok) { msg.textContent = "UNDO REFUSED — " + (await res.text()).slice(0, 60); return; }
+  if (!res.ok) { msg.textContent = "UNDO REFUSED - " + (await res.text()).slice(0, 60); return; }
   const r = await res.json();
   msg.textContent = `UNDONE ${r.undone.length}/${r.total}` +
     (r.conflicts.length ? ` · ${r.conflicts.length} CONFLICTS` : "") +
@@ -2993,11 +2993,11 @@ $("#runUndoBtn").addEventListener("click", async () => {
 
 /* ================= tones (v3.7.2) =================
    Playback lives here, in the window: WebAudio synthesis of the
-   sketches below — the same table the server keeps in
+   sketches below - the same table the server keeps in
    sounds.TONES (a source guard keeps the ids identical).  The
    pre-v3.7.2 server-side paplay path was silently dead wherever
-   paplay or an audio server was missing — which was every
-   environment the app was used in — so the server now only
+   paplay or an audio server was missing - which was every
+   environment the app was used in - so the server now only
    RESOLVES each event to its configured tone and queues it in
    the status payload; this page plays what it finds there. */
 const TONES_JS = {
@@ -3063,7 +3063,7 @@ function playTone(toneId, volume) {
 }
 /* The poll side: play tone events the server queued since the
    last poll.  Stale entries (an event from before this window
-   opened, beyond a few seconds) are marked seen, not played —
+   opened, beyond a few seconds) are marked seen, not played -
    opening the app must not replay history. */
 function consumeToneEvents(st) {
   const tones = (st.state && st.state.tone_events) || [];
@@ -3092,7 +3092,7 @@ function buildSoundRows(snd) {
   $("#sndRows").innerHTML = SOUND_EVENTS_UI.map(([ev, label]) => {
     let val = events[ev];
     /* Pre-v3.7.2 configs stored booleans; the server migrates
-       them on save — mirror that here for display. */
+       them on save - mirror that here for display. */
     if (val === true) val = DEFAULT_TONE_JS[ev] === "off"
       ? "chime" : DEFAULT_TONE_JS[ev];
     else if (val === false) val = "off";
@@ -3118,7 +3118,7 @@ function collectSounds() {
 document.addEventListener("click", (e) => {
   const t = e.target.closest(".snd-test");
   /* Preview is local WebAudio: it auditions the tone currently
-     picked in the row (saved or not) — the old server round-trip
+     picked in the row (saved or not) - the old server round-trip
      went through paplay and was silently dead. */
   if (t) {
     const sel = document.querySelector(
@@ -3148,7 +3148,7 @@ $("#describeBtn").addEventListener("click", async () => {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({ text }) });
   if (!res.ok) {
-    msg.textContent = "COULDN'T — " + (await res.text()).slice(0, 140);
+    msg.textContent = "COULDN'T - " + (await res.text()).slice(0, 140);
     $("#describeDraft").hidden = true;
     return;
   }
@@ -3175,7 +3175,7 @@ $("#draftSave").addEventListener("click", async () => {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify(body) });
   $("#describeMsg").textContent = res.ok ? "SAVED" :
-    "FAILED — " + (await res.text()).slice(0, 80);
+    "FAILED - " + (await res.text()).slice(0, 80);
   if (res.ok) { $("#describeDraft").hidden = true; loadRoutines(); }
 });
 
@@ -3219,7 +3219,7 @@ async function loadTemplates() {
     || "<div class='tl-empty'>No built-in templates.</div>";
   $("#personalTemplateList").innerHTML = (data.personal || []).length
     ? (data.personal || []).map(t => card(t, true)).join("")
-    : "<div class='tl-empty' style='border-top:1px solid var(--line)'>None yet — open a run in History and save it as a template.</div>";
+    : "<div class='tl-empty' style='border-top:1px solid var(--line)'>None yet - open a run in History and save it as a template.</div>";
 }
 function useTemplate(id) {
   const t = (S.templatesCache || []).find(x => x.id === id);
@@ -3240,7 +3240,7 @@ $("#fromTplSave").addEventListener("click", async () => {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({ name, run_id: replayRunId }) });
   $("#fromTplMsg").textContent = res.ok ? "SAVED" :
-    "FAILED — " + (await res.text()).slice(0, 60);
+    "FAILED - " + (await res.text()).slice(0, 60);
   if (res.ok) $("#fromTplName").value = "";
 });
 
@@ -3254,8 +3254,8 @@ async function loadDiagnostics() {
   const healthPill = h => h === "rich" ? "RICH" : h === "sparse" ? "SPARSE" : "EMPTY";
   body.innerHTML = `
     <div class="panel instrument" style="margin-bottom:18px">
-      ${row("Session", d.session.type + (d.session.declared ? " (" + d.session.declared + ")" : "") + " · " + (d.session.desktop || "—"))}
-      ${row("Compositor", (d.compositor.name || "none found") + " — " + (d.compositor.present ? "present" : "absent"))}
+      ${row("Session", d.session.type + (d.session.declared ? " (" + d.session.declared + ")" : "") + " · " + (d.session.desktop || "-"))}
+      ${row("Compositor", (d.compositor.name || "none found") + " - " + (d.compositor.present ? "present" : "absent"))}
       ${row("Portals", (d.portals.responding ? "service responding" : "service not responding") + " · screenshot " + (d.portals.interfaces.screenshot ? "yes" : "no") + " · remotedesktop " + (d.portals.interfaces.remotedesktop ? "yes" : "no"))}
       ${row("Edge light", "setting " + d.overlay.edge_light_setting + " · capable " + (d.overlay.capable ? "yes" : "no"))}
     </div>
@@ -3265,7 +3265,7 @@ async function loadDiagnostics() {
     </div>
     <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">PROVIDERS</span><span class="rule"></span></div>
     <div class="panel instrument">
-      ${(d.providers || []).map(p => row(p.display, (p.ok ? "OK" : "FAIL") + " — " + p.detail)).join("")}
+      ${(d.providers || []).map(p => row(p.display, (p.ok ? "OK" : "FAIL") + " - " + p.detail)).join("")}
     </div>`;
   $("#diagMsg").textContent = "MEASURED JUST NOW";
 }
@@ -3276,7 +3276,7 @@ $("#diagCopy").addEventListener("click", async () => {
     await navigator.clipboard.writeText(S.diagSummary);
     $("#diagMsg").textContent = "SUMMARY COPIED";
   } catch (e) {
-    $("#diagMsg").textContent = "COPY FAILED — " + e.message;
+    $("#diagMsg").textContent = "COPY FAILED - " + e.message;
   }
 });
 
@@ -3314,15 +3314,15 @@ function renderQueue(q) {
   if (S.view !== "queue") return;
   const el = $("#queueList");
   if (!q.items.length) {
-    el.innerHTML = "<div class='tl-empty' style='border-top:1px solid var(--line)'>Queue is empty — add a task above.</div>";
+    el.innerHTML = "<div class='tl-empty' style='border-top:1px solid var(--line)'>Queue is empty - add a task above.</div>";
     return;
   }
   el.innerHTML = q.items.map((it, i) => `
     <div class="rrow">
-      <span class="rr-idx">Q—${pad2(i + 1)}</span>
+      <span class="rr-idx">Q-${pad2(i + 1)}</span>
       <div>
         <div class="rr-goal" style="font-family:var(--ui);font-size:14.5px;text-transform:none">${esc(it.goal)}</div>
-        <div class="rr-meta">${esc((it.planner || "auto").toUpperCase())} · QUEUED ${it.queued_at ? new Date(it.queued_at * 1000).toLocaleTimeString("en-GB") : "—"}</div>
+        <div class="rr-meta">${esc((it.planner || "auto").toUpperCase())} · QUEUED ${it.queued_at ? new Date(it.queued_at * 1000).toLocaleTimeString("en-GB") : "-"}</div>
       </div>
       <div class="rr-actions">
         ${queueStatusPill(it)}
@@ -3402,7 +3402,7 @@ async function loadRoutines() {
   S.routinesCache = list;
   el.innerHTML = list.length ? list.map((r, i) => `
     <div class="rrow">
-      <span class="rr-idx">R—${pad2(i + 1)}</span>
+      <span class="rr-idx">R-${pad2(i + 1)}</span>
       <div>
         <div class="rr-name">${esc(r.name)}</div>
         <div class="rr-goal">${esc(r.goal_template || r.goal)}</div>
@@ -3416,7 +3416,7 @@ async function loadRoutines() {
         <button class="pill-btn ghosty" data-act="deleteRoutine" data-arg="${esc(r.name)}">DELETE</button>
       </div>
     </div>`).join("")
-    : "<div class='tl-empty' style='border-top:1px solid var(--line)'>No routines yet — create one below, or save a finished run from the Action log.</div>";
+    : "<div class='tl-empty' style='border-top:1px solid var(--line)'>No routines yet - create one below, or save a finished run from the Action log.</div>";
   loadSchedulerEvents();
 }
 async function loadSchedulerEvents() {
@@ -3433,7 +3433,7 @@ async function loadSchedulerEvents() {
       const cls = e.kind === "fired" ? "ok" : "warn";
       return `<div class="tl-row ${cls}"><span class="tl-time">${t}</span>` +
         `<span class="tl-pill">${esc(e.kind.toUpperCase())}</span>` +
-        `<span class="tl-text">${esc(e.routine)} — ${esc(e.detail || "")}</span>` +
+        `<span class="tl-text">${esc(e.routine)} - ${esc(e.detail || "")}</span>` +
         `<span class="tl-res"></span></div>`;
     }).join("");
   } catch (e) { /* scheduler not started in this process */ }
@@ -3479,7 +3479,7 @@ async function loadMemory() {
   const places = Object.entries(data.places || {});
   $("#placeList").innerHTML = places.length ? places.map(([alias, e], i) => `
     <div class="rrow">
-      <span class="rr-idx">P—${pad2(i + 1)}</span>
+      <span class="rr-idx">P-${pad2(i + 1)}</span>
       <div>
         <div class="rr-name">${esc(alias)}</div>
         <div class="rr-goal mono" style="font-size:12px">${esc(e.path)}</div>
@@ -3489,33 +3489,33 @@ async function loadMemory() {
         <button class="pill-btn ghosty" data-act="forgetPlace" data-arg="${esc(alias)}">FORGET</button>
       </div>
     </div>`).join("")
-    : "<div class='tl-empty' style='border-top:1px solid var(--line)'>No places yet — teach one below, or organise a folder and it will be learned.</div>";
+    : "<div class='tl-empty' style='border-top:1px solid var(--line)'>No places yet - teach one below, or organise a folder and it will be learned.</div>";
   const apps = Object.entries(data.apps || {});
   const goals = Object.entries(data.habits?.goals || {})
     .sort((a, b) => b[1] - a[1]).slice(0, 8);
   const routines = Object.entries(data.habits?.routines || {});
   let rows = "";
   apps.forEach(([cmd, e], i) => {
-    rows += `<div class="rrow"><span class="rr-idx">A—${pad2(i + 1)}</span>
+    rows += `<div class="rrow"><span class="rr-idx">A-${pad2(i + 1)}</span>
       <div><div class="rr-goal mono" style="font-size:12.5px">${esc(cmd)}</div>
       <div class="rr-meta">LAUNCHED ${e.count}&times;</div></div>
       <div class="rr-actions"><button class="pill-btn ghosty"
         data-act="forgetEntry" data-arg="apps" data-arg2="${esc(cmd)}">FORGET</button></div></div>`;
   });
   goals.forEach(([goal, count], i) => {
-    rows += `<div class="rrow"><span class="rr-idx">G—${pad2(i + 1)}</span>
+    rows += `<div class="rrow"><span class="rr-idx">G-${pad2(i + 1)}</span>
       <div><div class="rr-goal">${esc(goal)}</div>
       <div class="rr-meta">SUCCEEDED ${count}&times;</div></div>
       <div class="rr-actions"></div></div>`;
   });
   routines.forEach(([name, e], i) => {
-    rows += `<div class="rrow"><span class="rr-idx">R—${pad2(i + 1)}</span>
+    rows += `<div class="rrow"><span class="rr-idx">R-${pad2(i + 1)}</span>
       <div><div class="rr-goal">${esc(name)}</div>
       <div class="rr-meta">ROUTINE RAN ${e.count}&times;</div></div>
       <div class="rr-actions"></div></div>`;
   });
   $("#habitList").innerHTML = rows ||
-    "<div class='tl-empty' style='border-top:1px solid var(--line)'>Nothing learned yet — habits appear after successful runs.</div>";
+    "<div class='tl-empty' style='border-top:1px solid var(--line)'>Nothing learned yet - habits appear after successful runs.</div>";
 }
 async function forgetPlace(alias) {
   await fetch("/api/memory/forget", { method: "POST",
@@ -3661,8 +3661,8 @@ async function loadBenchmark() {
   const data = await (await fetch("/api/benchmark")).json();
   const el = $("#benchRows");
   if (!data.length) {
-    $("#kpiPass").textContent = "—"; $("#kpiFail").textContent = "—";
-    $("#kpiVerified").textContent = "—";
+    $("#kpiPass").textContent = "-"; $("#kpiFail").textContent = "-";
+    $("#kpiVerified").textContent = "-";
     $("#benchNote").textContent = "NO BENCHMARK RUN RECORDED YET";
     el.innerHTML = "<div class='tl-empty' style='border-top:1px solid var(--line)'>No benchmark run recorded yet.</div>";
     return;
@@ -3679,13 +3679,13 @@ async function loadBenchmark() {
   $("#benchNote").textContent = "EVERY RESULT CHECKED AGAINST THE TASK'S END STATE";
   el.innerHTML = data.map((r, i) => `
     <div class="brow">
-      <span class="b-idx">B—${pad2(i + 1)}</span>
+      <span class="b-idx">B-${pad2(i + 1)}</span>
       <div>
         <div class="b-title">${esc(r.title)}</div>
         <div class="b-cap ${r.verdict === "PASS" ? "" : "fail"}"><i data-w="${r.verdict === "PASS" ? 100 : 6}"></i></div>
         <div class="b-detail">${esc(r.assertion_detail || "")}</div>
       </div>
-      <div class="b-nums">${r.steps ?? "—"} STEPS<br>${r.seconds ?? "—"} S</div>
+      <div class="b-nums">${r.steps ?? "-"} STEPS<br>${r.seconds ?? "-"} S</div>
       <span class="pill st-${r.verdict === "PASS" ? "pass" : "fail"}">${esc(r.verdict)}</span>
     </div>`).join("");
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -3735,7 +3735,7 @@ $("#fixtureRunBtn").addEventListener("click", async () => {
    the document, refreshes the localStorage paint hint (read by
    the head script before first paint), and syncs the Settings
    segmented control.  Anything that is not exactly "dark" is
-   light — the product default. */
+   light - the product default. */
 function applyTheme(theme) {
   const t = theme === "dark" ? "dark" : "light";
   document.documentElement.dataset.theme = t;
@@ -3845,7 +3845,7 @@ async function saveConfig(msgEl) {
   const res = await fetch("/api/config", { method: "POST",
     headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
   msgEl.textContent = res.ok ? "SAVED" :
-    "REFUSED — " + (await res.text()).slice(0, 80);
+    "REFUSED - " + (await res.text()).slice(0, 80);
   pollStatus();
 }
 $("#cfgSave").addEventListener("click", () => saveConfig($("#cfgMsg")));
@@ -3996,7 +3996,7 @@ $("#bkPreviewBtn").addEventListener("click", async () => {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({ path: $("#bkPath").value.trim() }) });
   if (!res.ok) {
-    msg.textContent = "REFUSED — " + (await res.text()).slice(0, 140);
+    msg.textContent = "REFUSED - " + (await res.text()).slice(0, 140);
     $("#bkPreviewRow").hidden = true;
     $("#bkImportBtn").hidden = true;
     return;
@@ -4010,10 +4010,10 @@ $("#bkPreviewBtn").addEventListener("click", async () => {
     + (p.providers.join(", ") || "none") + "), " + p.routines
     + " routines and " + p.templates + " templates. API keys and "
     + "the companion PIN are not in the file, so importing clears "
-    + "the ones saved here — you'll set them again.";
+    + "the ones saved here - you'll set them again.";
   $("#bkPreviewRow").hidden = false;
   $("#bkImportBtn").hidden = false;
-  msg.textContent = "PREVIEWED — CONFIRM WHEN READY";
+  msg.textContent = "PREVIEWED - CONFIRM WHEN READY";
 });
 $("#bkImportBtn").addEventListener("click", async () => {
   const msg = $("#bkMsg");
@@ -4023,11 +4023,11 @@ $("#bkImportBtn").addEventListener("click", async () => {
     body: JSON.stringify({ path: $("#bkPath").value.trim(),
                             confirm: true }) });
   if (!res.ok) {
-    msg.textContent = "REFUSED — " + (await res.text()).slice(0, 140);
+    msg.textContent = "REFUSED - " + (await res.text()).slice(0, 140);
     return;
   }
   const data = await res.json();
-  msg.textContent = "IMPORTED — your previous setup was saved to "
+  msg.textContent = "IMPORTED - your previous setup was saved to "
     + data.pre_import_backup;
   $("#bkImportBtn").hidden = true;
   loadConfig();
@@ -4039,7 +4039,7 @@ $("#bkRestoreBtn").addEventListener("click", async () => {
   const res = await fetch("/api/backup/restore-preimport?confirm=true",
     { method: "POST" });
   if (!res.ok) {
-    msg.textContent = "REFUSED — " + (await res.text()).slice(0, 140);
+    msg.textContent = "REFUSED - " + (await res.text()).slice(0, 140);
     return;
   }
   const data = await res.json();
@@ -4058,9 +4058,9 @@ const PROTOCOL_LABEL = { openai: "OpenAI-compatible protocol",
 function fillPlannerSelect(el, autoValue) {
   if (!el || !PROV) return;
   const current = el.value;
-  const groups = [["Offline — on this computer",
+  const groups = [["Offline - on this computer",
                    [[autoValue, "Auto"], ["builtin", "Built-in"]]],
-                  ["Online — cloud, your API key", []], ["Custom", []]];
+                  ["Online - cloud, your API key", []], ["Custom", []]];
   PROV.registry.forEach(p => groups[p.local ? 0 : 1][1].push(
     [p.id, p.label.replace(/ \(local\)$/, "")]));
   PROV.customs.forEach(c => groups[2][1].push([c.id, c.name]));
@@ -4128,8 +4128,8 @@ function fillProviderForm(pid) {
 }
 
 /* Settings → AI Providers, Ollama (v3.7.2): the model picker
-   groups what Ollama actually has — live from /api/tags,
-   including models the registry doesn't know — above the
+   groups what Ollama actually has - live from /api/tags,
+   including models the registry doesn't know - above the
    curated download list.  The same behaviour as the wizard's
    picker and the error page's working-model picker. */
 async function regroupSettingsOllamaModels(currentModel) {
@@ -4145,19 +4145,19 @@ async function regroupSettingsOllamaModels(currentModel) {
   const curated = (spec.models || [])
     .filter(m => !installed.includes(m));
   const downloaded = !data.reachable
-    ? [{ value: "Ollama isn't running — start it to see "
+    ? [{ value: "Ollama isn't running - start it to see "
           + "your downloaded models",
-         label: "Ollama isn't running — start it to see "
+         label: "Ollama isn't running - start it to see "
           + "your downloaded models", disabled: true }]
     : !installed.length
     ? [{ value: "No models downloaded yet",
          label: "No models downloaded yet", disabled: true }]
     : installed.map(name => ({ value: name,
         label: name + " · on this computer" }));
-  const groups = [{ label: "Already downloaded — on this computer",
+  const groups = [{ label: "Already downloaded - on this computer",
                     options: downloaded }];
   if (curated.length)
-    groups.push({ label: "Download — needs internet",
+    groups.push({ label: "Download - needs internet",
       options: curated.map(m => ({ value: m, label: m })) });
   ddSetOptions(sel, groups);
   if (currentModel
@@ -4184,7 +4184,7 @@ async function saveProvider() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body) });
   $("#provMsg").textContent = res.ok ? "SAVED" :
-    "REFUSED — " + (await res.text()).slice(0, 80);
+    "REFUSED - " + (await res.text()).slice(0, 80);
   if (res.ok) { $("#provKey").value = ""; await loadProviders(); }
 }
 
@@ -4197,8 +4197,8 @@ async function testProvider() {
                              { method: "POST" });
     const body = await res.json();
     $("#provMsg").textContent = body.ok ? "CONNECTED" :
-      "FAILED — " + (body.detail || "").slice(0, 110);
-  } catch (e) { $("#provMsg").textContent = "FAILED — no response"; }
+      "FAILED - " + (body.detail || "").slice(0, 110);
+  } catch (e) { $("#provMsg").textContent = "FAILED - no response"; }
 }
 
 async function fetchModels() {
@@ -4209,7 +4209,7 @@ async function fetchModels() {
     const res = await fetch("/api/providers/" + pid + "/models",
                              { method: "POST" });
     if (!res.ok) {
-      $("#provMsg").textContent = "FAILED — " +
+      $("#provMsg").textContent = "FAILED - " +
         (await res.text()).slice(0, 100);
       return;
     }
@@ -4219,9 +4219,9 @@ async function fetchModels() {
       fillProviderForm(pid);
       $("#provMsg").textContent = body.models.length + " MODELS";
     } else {
-      $("#provMsg").textContent = "THIS PROVIDER LISTS NO MODELS — TYPE ANY MODEL ID";
+      $("#provMsg").textContent = "THIS PROVIDER LISTS NO MODELS - TYPE ANY MODEL ID";
     }
-  } catch (e) { $("#provMsg").textContent = "FAILED — no response"; }
+  } catch (e) { $("#provMsg").textContent = "FAILED - no response"; }
 }
 
 function renderCustoms() {
@@ -4257,7 +4257,7 @@ async function addCustom() {
       id => { $("#" + id).value = ""; });
     loadProviders();
   } else {
-    $("#custMsg").textContent = "REFUSED — " +
+    $("#custMsg").textContent = "REFUSED - " +
       (await res.text()).slice(0, 80);
   }
 }
@@ -4461,8 +4461,8 @@ function wizFinishSummary() {
 }
 
 /* Persist what the wizard has collected.  The provider's own
-   settings (model / API key) go through the providers endpoint —
-   the same path Settings uses, with the same key masking — and
+   settings (model / API key) go through the providers endpoint -
+   the same path Settings uses, with the same key masking - and
    choosing a provider in the wizard makes it the planner. */
 async function wizFlush(done) {
   const sel = $("#wizProvider");
@@ -4472,7 +4472,7 @@ async function wizFlush(done) {
     const keyEl = $("#wizKey");
     if (keyEl && keyEl.value) body.api_key = keyEl.value;
     try {
-      /* Saved customs save through their own endpoint — the
+      /* Saved customs save through their own endpoint - the
          same split Settings uses; one record, one code path. */
       const url = pid.startsWith("custom-")
         ? "/api/custom-providers/" + pid
@@ -4514,7 +4514,7 @@ $("#wizBack").addEventListener("click", () => {
 });
 $("#cfgRunSetup").addEventListener("click", openWizard);
 
-/* --- step 2: theme — re-skins the whole app (this wizard
+/* --- step 2: theme - re-skins the whole app (this wizard
    included) the moment it is tapped, and persists at once,
    exactly like the Settings control. --- */
 function wizSyncThemeSeg(theme) {
@@ -4536,22 +4536,22 @@ function fillWizardProviders() {
     sel.disabled = true; wizRenderAi(); return; }
   sel.disabled = false;
   /* The picker is grouped the way the step explains the choice:
-     Offline — on this computer (the local servers) and Online —
+     Offline - on this computer (the local servers) and Online -
      cloud, your API key (the cloud presets).  Ollama stays the
      preselected default; grouping changes nothing about what is
      chosen, only that the choice is explained before it is made. */
-  const groups = [["Offline — on this computer", []],
-                  ["Online — cloud, your API key", []]];
+  const groups = [["Offline - on this computer", []],
+                  ["Online - cloud, your API key", []]];
   WIZPROV.registry.forEach(p =>
     groups[p.local ? 0 : 1][1].push(p));
   /* Saved custom providers (v3.7.3) ride along as their own
-     group — the same records Settings manages. */
+     group - the same records Settings manages. */
   const customs = WIZPROV.customs || [];
   const ddGroups = groups.filter(([, providers]) => providers.length)
     .map(([label, providers]) => ({ label, options:
       providers.map(p => ({ value: p.id, label: p.label })) }));
   if (customs.length)
-    ddGroups.push({ label: "Custom — your providers", options:
+    ddGroups.push({ label: "Custom - your providers", options:
       customs.map(c => ({ value: c.id, label: c.name })) });
   ddSetOptions(sel, ddGroups);
   const cur = (WIZ.cfgAtOpen || {}).planner;
@@ -4582,7 +4582,7 @@ function wizRenderAi() {
   const custom = WIZPROV
     ? (WIZPROV.customs || []).find(c => c.id === pid) : null;
   if (!spec && !custom) {
-    body.innerHTML = "<p class=\"hint\">Provider list unavailable — "
+    body.innerHTML = "<p class=\"hint\">Provider list unavailable - "
       + "you can configure the AI later in Settings.</p>";
     return;
   }
@@ -4593,42 +4593,42 @@ function wizRenderAi() {
   let html = `<div class="frow2"><span class="mono-lab">Model</span>
       <span><div class="dd wiz-input" id="wizModel" data-dd aria-label="Model"></div></span></div>
     <div class="frow2"><span class="mono-lab">Custom model ID</span>
-      <input type="text" id="wizModelCustom" placeholder="Optional — overrides the list above"></div>`;
+      <input type="text" id="wizModelCustom" placeholder="Optional - overrides the list above"></div>`;
   if (spec && spec.protocol === "ollama") {
     html += `<div id="wizDownloadBlock">
       <div class="frow2"><span class="mono-lab">Download</span>
       <span><button type="button" class="pill-btn lime" id="wizPull">DOWNLOAD MODEL</button></span></div>
       <p class="hint">The model runs on this machine; downloads are
-      several GB, so this can take a while. Skip it if you like —
+      several GB, so this can take a while. Skip it if you like -
       you can download later from Settings → AI Providers.</p>
       </div>
       <p class="hint" id="wizInstalledNote" hidden>Already on this
-      computer — no download needed.</p>
+      computer - no download needed.</p>
       <div class="wiz-prog" id="wizProgWrap" hidden><i id="wizProg"></i></div>
       <p class="hint" id="wizPullMsg"></p>
       <div class="frow2"><span class="mono-lab">Model file</span>
-      <input type="text" id="wizImportPath" placeholder="Path to a .gguf file — e.g. /home/you/Downloads/model.gguf"></div>
+      <input type="text" id="wizImportPath" placeholder="Path to a .gguf file - e.g. /home/you/Downloads/model.gguf"></div>
       <p class="hint">Have a model file already? Point at a .gguf
       file and DeskDora will register it with Ollama.
       DeskDora checks the file's header; Ollama loads and runs
       the model. The file stays on this computer.</p>
       <p class="hint" id="wizImportInfo"></p>
       <div class="frow2"><span class="mono-lab">Import as</span>
-      <input type="text" id="wizImportName" placeholder="Model name — from the file name"></div>
+      <input type="text" id="wizImportName" placeholder="Model name - from the file name"></div>
       <div class="frow2"><span class="mono-lab"></span>
       <span><button type="button" class="pill-btn ghosty" id="wizImportBtn">IMPORT MODEL FILE</button></span></div>
       <div class="wiz-prog" id="wizImportProgWrap" hidden><i id="wizImportProg"></i></div>
       <p class="hint" id="wizImportMsg"></p>`;
   } else if (spec && spec.local) {
     html += `<p class="hint">LM Studio serves the models it has
-      downloaded itself — pick above the one you have loaded there.
+      downloaded itself - pick above the one you have loaded there.
       There is nothing to download from here.</p>`;
   } else if (custom) {
     const keyNote = custom.has_key
       ? `Its key is saved (ends ${esc(custom.key_last4 || "")}).`
-      : "No key saved for it yet — add one in Settings → "
+      : "No key saved for it yet - add one in Settings → "
         + "AI Providers.";
-    html += `<p class="hint">Added by you as a custom provider —
+    html += `<p class="hint">Added by you as a custom provider -
       it speaks the ${esc(custom.protocol)} protocol via
       ${esc(custom.base_url)}. ${keyNote} Edit it any time in
       Settings → AI Providers.</p>
@@ -4636,8 +4636,8 @@ function wizRenderAi() {
       summary of your screen to that provider.</p>`;
   } else {
     const keyNote = st.has_key
-      ? `A key is already saved (ends ${esc(st.key_last4 || "")}) — leave blank to keep it.`
-      : "Stored only in DeskDora's config file on this machine — "
+      ? `A key is already saved (ends ${esc(st.key_last4 || "")}) - leave blank to keep it.`
+      : "Stored only in DeskDora's config file on this machine - "
         + "never logged, never shown again in full.";
     html += `<div class="frow2"><span class="mono-lab">API key</span>
       <input type="password" id="wizKey" class="wiz-input" placeholder="Paste API key" autocomplete="off">
@@ -4666,9 +4666,9 @@ function wizRenderAi() {
 }
 
 /* --- step 3 (Ollama): downloaded models, grouping, import ---
-   The model picker lists what Ollama ACTUALLY has first —
+   The model picker lists what Ollama ACTUALLY has first -
    live from /api/tags via the installed endpoint, including
-   models the curated registry has never heard of — and the
+   models the curated registry has never heard of - and the
    not-yet-downloaded curated models below.  Picking a
    downloaded model needs no pull at all: the step's normal
    save (wizFlush) stores it as the active model. */
@@ -4693,9 +4693,9 @@ function wizFillModelOptions(spec, cur) {
   const installed = wizInstalledNames();
   const reachable = !WIZ.installed || WIZ.installed.reachable;
   const downloaded = !reachable
-    ? [{ value: "Ollama isn't running — start it to see "
+    ? [{ value: "Ollama isn't running - start it to see "
           + "your downloaded models",
-         label: "Ollama isn't running — start it to see "
+         label: "Ollama isn't running - start it to see "
           + "your downloaded models", disabled: true }]
     : !installed.length
     ? [{ value: "No models downloaded yet",
@@ -4704,10 +4704,10 @@ function wizFillModelOptions(spec, cur) {
         label: name + " · on this computer" }));
   const curated = (spec.models || [])
     .filter(m => !installed.includes(m));
-  const groups = [{ label: "Already downloaded — on this computer",
+  const groups = [{ label: "Already downloaded - on this computer",
                     options: downloaded }];
   if (curated.length)
-    groups.push({ label: "Download — needs internet",
+    groups.push({ label: "Download - needs internet",
       options: curated.map(m => ({ value: m, label: m })) });
   ddSetOptions(sel, groups);
   if (cur && [...sel.options].some(o => o.value === cur))
@@ -4790,7 +4790,7 @@ async function wizImportModel() {
   try {
     await streamNdjson("/api/providers/ollama/import",
                        { path, name }, ev => prog.update(ev));
-    prog.done("Imported — " + (name || "the model")
+    prog.done("Imported - " + (name || "the model")
       + " is ready and selected.");
     WIZ.providerDirty = true;
     await wizLoadInstalled(true);
@@ -4800,7 +4800,7 @@ async function wizImportModel() {
       wizFillModelOptions(spec, name);
   } catch (e) {
     wizAiError(String(e.message || e) + " Fix the problem and "
-      + "retry — importing needs Ollama running.");
+      + "retry - importing needs Ollama running.");
     if (msg) msg.textContent = "";
   } finally {
     WIZ.importing = false;
@@ -4816,7 +4816,7 @@ $("#wizProvider").addEventListener("change", () => {
 });
 
 /* Add a custom provider from the wizard (v3.7.3): the SAME
-   POST /api/custom-providers Settings uses — one save path,
+   POST /api/custom-providers Settings uses - one save path,
    one record, keys masked by the same public view.  On
    success the provider joins the picker and is selected, so
    finishing the wizard can make it the active planner. */
@@ -4847,20 +4847,20 @@ async function wizAddCustom() {
     $("#wizProvider").value = created.id;
     WIZ.providerDirty = true;
     wizRenderAi();
-    msg.textContent = "ADDED — SELECTED ABOVE";
+    msg.textContent = "ADDED - SELECTED ABOVE";
   } catch (e) {
-    msg.textContent = "REFUSED — " + String(e.message || e);
+    msg.textContent = "REFUSED - " + String(e.message || e);
   }
 }
 $("#wizCustAdd").addEventListener("click", wizAddCustom);
 
 /* ============ pull / import progress (v3.7.2) ============
-   One renderer + one stream reader for every model transfer —
+   One renderer + one stream reader for every model transfer -
    the wizard download, the error-page download, the .gguf
    import.  The server aggregates Ollama's per-layer bytes into
    whole-model completed_all / total_all / percent; when no
    total is known yet the line shows the downloaded size and
-   the status word, and NO percentage — never an invented one.
+   the status word, and NO percentage - never an invented one.
    (Before this, each consumer rendered a single layer's
    numbers, so the bar restarted per layer and the figures
    never described the model.) */
@@ -4892,11 +4892,11 @@ function makePullProgress(wrap, bar, msg) {
       if (!msg) return;
       const word = pullStatusWord(ev.status);
       if (ev.total_all) {
-        msg.textContent = word + " — "
+        msg.textContent = word + " - "
           + wizBytes(ev.completed_all || 0) + " of "
           + wizBytes(ev.total_all) + " · " + ev.percent + "%";
       } else if (ev.completed_all) {
-        msg.textContent = word + " — "
+        msg.textContent = word + " - "
           + wizBytes(ev.completed_all) + " downloaded";
       } else if (ev.status) {
         msg.textContent = word + "…";
@@ -4916,7 +4916,7 @@ async function streamNdjson(url, body, onEvent) {
   if (!res.ok || !res.body) {
     let detail = "";
     try { detail = (await res.json()).detail || ""; }
-    catch (e) { /* not JSON — the status line will have to do */ }
+    catch (e) { /* not JSON - the status line will have to do */ }
     throw new Error(detail || ("The transfer failed to start "
                                + "(HTTP " + res.status + ")."));
   }
@@ -4951,7 +4951,7 @@ function wizBytes(n) {
 /* The download streams NDJSON progress from the server (which
    streams Ollama's own pull API and aggregates its per-layer
    bytes into whole-model progress).  Any failure lands in the
-   step's inline error box with the way out — retry, or continue
+   step's inline error box with the way out - retry, or continue
    without downloading.  (The full provider error page is a
    separate, later build.) */
 async function wizPullModel() {
@@ -4968,7 +4968,7 @@ async function wizPullModel() {
   try {
     await streamNdjson("/api/providers/ollama/pull", { model },
                        ev => prog.update(ev));
-    prog.done("Downloaded — " + model + " is ready.");
+    prog.done("Downloaded - " + model + " is ready.");
     WIZ.providerDirty = true;
     /* The model is on the machine now: refresh the picker so
        it lands in the downloaded group, selected. */
@@ -4978,7 +4978,7 @@ async function wizPullModel() {
     if (spec && $("#wizModel")) wizFillModelOptions(spec, model);
   } catch (e) {
     wizAiError(String(e.message || e) + " Fix the problem and "
-      + "retry, or continue without downloading — the model can "
+      + "retry, or continue without downloading - the model can "
       + "be fetched later.");
     msg.textContent = "";
   } finally {
@@ -4996,7 +4996,7 @@ async function checkFirstRun() {
   try {
     const cfg = await (await fetch("/api/config")).json();
     if (!cfg.setup_complete) openWizard();
-  } catch (e) { /* no config reachable — no gate */ }
+  } catch (e) { /* no config reachable - no gate */ }
 }
 checkFirstRun();
 </script>

@@ -1,6 +1,6 @@
 #!/bin/sh
 # DeskDora post-install: build the private virtualenv from the bundled
-# wheelhouse.  Fully offline — no package index is contacted.
+# wheelhouse.  Fully offline - no package index is contacted.
 set -e
 
 APP=/opt/deskdora

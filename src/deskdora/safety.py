@@ -4,7 +4,7 @@ and the application allow-list.
 Design rule: the agent may look at anything, but actions that delete,
 send, submit, or install must pass the confirmation gate first.  Who
 approves is a *policy* (a human at the UI, a human at the terminal, or an
-explicitly-configured auto-approver for unattended benchmark runs) — the
+explicitly-configured auto-approver for unattended benchmark runs) - the
 gate itself is always exercised and always logged.
 """
 from __future__ import annotations
@@ -167,7 +167,7 @@ class PauseGate:
 
     Pausing never freezes a half-executed action: the current step
     finishes, then the run waits at the boundary.  A kill that lands
-    while paused still aborts the run — wait() returns False and the
+    while paused still aborts the run - wait() returns False and the
     agent treats it exactly like a kill at any other boundary."""
 
     def __init__(self):

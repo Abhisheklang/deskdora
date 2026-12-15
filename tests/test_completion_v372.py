@@ -1,17 +1,17 @@
-"""Completion response (v3.7.2) — regression tests.
+"""Completion response (v3.7.2) - regression tests.
 
 User order, 2026-11-19: when the app finishes a task it "just
-stops" — no acknowledgement.  A successful run now ends in a
+stops" - no acknowledgement.  A successful run now ends in a
 completion moment of its own:
 
 * the server records a completion payload (goal, steps executed,
-  elapsed — measured server-side) in the run state, riding
+  elapsed - measured server-side) in the run state, riding
   /api/status; the Run view's WORK DONE card and the floating
   window's DONE state render exactly that payload;
 * the existing run-completed tone (v3.3 sounds) and desktop
-  notification (v3.4) fire on success — and only on success, and
+  notification (v3.4) fire on success - and only on success, and
   only when their Settings toggles allow them;
-* a failed or killed run NEVER sets the completion state — it
+* a failed or killed run NEVER sets the completion state - it
   keeps its own honest end state;
 * the next run (including a queued task starting through the
   same start_run path), a reset, and the dismiss endpoint each
@@ -35,7 +35,7 @@ from deskdora.safety import KillSwitch
 # ----------------------------------------------------------------------
 # Harness (modelled on test_wedge_fix): a real RunManager against a
 # fake driver and a static planner, with the REAL sounds / notify
-# modules in the path — tones are observed at the server's
+# modules in the path - tones are observed at the server's
 # dispatch queue (the window plays them; dispatch is the provable
 # layer) and notify-send is replaced by a recorder, so the
 # Settings-toggle gating inside those modules is exercised, not
@@ -199,7 +199,7 @@ def test_completion_tone_and_notification_fire_on_success(
     run_and_wait(mgr, "organise the folder")
     # The default completion tone, dispatched on success.
     assert ("run_completed", "chime") in tones()
-    assert "DeskDora — run completed" in notes
+    assert "DeskDora - run completed" in notes
 
 
 def test_failure_fires_its_own_tone_not_the_completion_one(
@@ -209,8 +209,8 @@ def test_failure_fires_its_own_tone_not_the_completion_one(
     run_and_wait(mgr, "do the impossible")
     assert ("run_failed", "low") in tones()
     assert all(ev != "run_completed" for ev, _t in tones())
-    assert "DeskDora — run failed" in notes
-    assert "DeskDora — run completed" not in notes
+    assert "DeskDora - run failed" in notes
+    assert "DeskDora - run completed" not in notes
 
 
 def test_killed_run_dispatches_no_completion_tone(rig, monkeypatch):
@@ -233,7 +233,7 @@ def test_completion_tone_and_notification_respect_toggles(
     mgr, tones, notes = rig
     # The run-completed tone set to Off and its notification
     # toggled off in the user's config.  The completion STATE is
-    # not gated (it is the app answering in its own window) —
+    # not gated (it is the app answering in its own window) -
     # the sound and the system notification are.
     (tmp_path / "config.json").write_text(json.dumps({
         "sounds": {"events": {"run_completed": "off"}},
@@ -244,7 +244,7 @@ def test_completion_tone_and_notification_respect_toggles(
     assert result["status"] == "success"
     assert mgr.state["completion"] is not None
     assert all(ev != "run_completed" for ev, _t in tones())
-    assert "DeskDora — run completed" not in notes
+    assert "DeskDora - run completed" not in notes
 
 
 # ----------------------------------------------------------------------
@@ -256,7 +256,7 @@ def test_next_run_clears_completion(rig, monkeypatch):
     install(mgr, monkeypatch, FakeDriver(), KEY_PLAN)
     run_and_wait(mgr, "first goal")
     assert mgr.state["completion"]["goal"] == "first goal"
-    # start_run clears synchronously — this is also the exact
+    # start_run clears synchronously - this is also the exact
     # mechanism by which a queued task starting clears it (the
     # queue starts every item through start_run).
     assert mgr.start_run("second goal", "builtin")["ok"]
@@ -300,7 +300,7 @@ def test_dismiss_completion(rig, monkeypatch):
     run_and_wait(mgr, "organise the folder")
     assert mgr.dismiss_completion() == {"ok": True}
     assert mgr.state["completion"] is None
-    # The result itself stays — History and the state pill keep it
+    # The result itself stays - History and the state pill keep it
     # until reset or the next run, as before this change.
     assert mgr.state["result"]["status"] == "success"
 
@@ -421,7 +421,7 @@ def test_ui_completion_card_source_guards():
     assert 'id="doneMeta"' in html
     assert 'id="doneDismissBtn"' in html
     assert "WORK DONE" in html
-    # The card renders the server payload — not client step counts.
+    # The card renders the server payload - not client step counts.
     assert "st.state.completion" in html
     assert "comp.steps" in html
     assert "comp.elapsed_seconds" in html

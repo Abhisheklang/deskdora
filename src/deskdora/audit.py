@@ -51,7 +51,7 @@ class RunLog:
         # Cleanup-path hardening (v3.4.1): finishing the log is
         # what run teardown calls last, so a broken audit sink
         # (full disk, EPERM write block) must never raise here and
-        # strand the run's state — the server's finally owns the
+        # strand the run's state - the server's finally owns the
         # state, and this method must not fight it.
         try:
             self.event("run_end", status=status, **fields)

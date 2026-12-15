@@ -25,7 +25,7 @@ autonomous mistake costs real money.
 
 Non-consequential steps (waits, reads, navigation inside an app)
 are not gated by the policy except that `never` still blocks them
-when they belong to that category — `web: never` means the agent
+when they belong to that category - `web: never` means the agent
 does not browse at all, not merely that it asks before paying.
 """
 from __future__ import annotations

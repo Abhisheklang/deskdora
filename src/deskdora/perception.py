@@ -1,6 +1,6 @@
 """Perception: read the desktop through the AT-SPI accessibility tree.
 
-The tree is flattened into a numbered list of *elements* — the same trick
+The tree is flattened into a numbered list of *elements* - the same trick
 browser-automation tools use with the DOM.  The planner picks an element
 (by number, or by a role/name query resolved at execution time) instead of
 guessing pixels, which is what makes the agent reliable.

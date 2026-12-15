@@ -3,7 +3,7 @@ drives the agent and serves the web UI.
 
 One run at a time.  When a run reaches a destructive step, the agent
 thread blocks inside the confirmation policy until the user approves or
-denies in the UI (or a timeout denies it) — the mandatory-confirmation
+denies in the UI (or a timeout denies it) - the mandatory-confirmation
 safety layer, wired end to end.
 """
 from __future__ import annotations
@@ -115,7 +115,7 @@ DEFAULT_CONFIG = {
     "theme": "light",
     # First-run setup (v3.6): the setup wizard is required until
     # the user finishes or skips it once; setup_complete is that
-    # marker.  user_name is the optional name from wizard step 1 —
+    # marker.  user_name is the optional name from wizard step 1 -
     # used for the wizard's finish greeting and editable later in
     # Settings.  Nothing else reads it.
     "setup_complete": False,
@@ -163,7 +163,7 @@ def theme_of(cfg):
 def setup_required(cfg):
     """True when the first-run setup wizard (v3.6) must run: the
     config carries no completed-setup marker.  Every pre-v3.6
-    install has no marker, so it sees the wizard exactly once —
+    install has no marker, so it sees the wizard exactly once -
     finishing or skipping sets setup_complete and it never
     auto-appears again (Settings can re-open it on demand)."""
     return not (cfg or {}).get("setup_complete")
@@ -224,12 +224,12 @@ def save_config(cfg):
     The pre-3.4.4 code truncated config.json in place: a failed
     write (crash, full disk, write block) left an empty file, and
     load_config's silent fallback then reset the user to defaults
-    — one bad write blanked their settings.  Write to a temp file
+    - one bad write blanked their settings.  Write to a temp file
     in the SAME directory as CONFIG_PATH, fsync, then os.replace()
     onto the real path: on POSIX the replace is atomic, so
     config.json always holds a complete old or new document,
     never a partial one.  A temp file orphaned by a crash is
-    harmless — load_config only ever reads CONFIG_PATH.
+    harmless - load_config only ever reads CONFIG_PATH.
     """
     os.makedirs(DATA_DIR, exist_ok=True)
     config_dir = os.path.dirname(CONFIG_PATH) or "."
@@ -250,14 +250,14 @@ def save_config(cfg):
         raise
 
 
-# DeskDora's own API key (v3.1) — hash-only store next to the config.
+# DeskDora's own API key (v3.1) - hash-only store next to the config.
 API_KEYS = ApiKeyStore(os.path.join(DATA_DIR, "api-key.json"))
 
 
 def public_config(cfg):
     """Config as the API may show it: provider API keys are masked to
     a last-4 + has_key flag.  The full keys never leave the config
-    file — not in API responses, logs, or run records.  The companion
+    file - not in API responses, logs, or run records.  The companion
     PIN is masked the same way (has_pin flag only): the API cannot
     tell the local Settings page from a stranger on the LAN, so the
     PIN value itself never leaves in a response."""
@@ -388,11 +388,11 @@ class RunManager:
             # Planner error-page payload (v3.7): a definitive setup
             # problem found by pre-run validation.  Rides /api/status
             # alongside connection_error; the UI routes on which of
-            # the two is set — page for definitive, pop-up for
+            # the two is set - page for definitive, pop-up for
             # unreachable.
             "planner_error": None,
             # Completion payload (v3.7.2): set ONLY when a run
-            # finishes successfully — goal, steps executed and
+            # finishes successfully - goal, steps executed and
             # elapsed time as measured here, never guessed by the
             # client.  The Run view's "work done" card and the
             # floating window's DONE state render this; a failed or
@@ -402,11 +402,11 @@ class RunManager:
             "completion": None,
             # Tone dispatch queue (v3.7.2): the server resolves
             # each sound event to its configured tone (sounds
-            # module — master switch + per-event selection) and
+            # module - master switch + per-event selection) and
             # queues it here; the app window plays what it finds
             # via WebAudio.  Playback moved into the window
             # because the old paplay path was silently dead
-            # wherever paplay or an audio server was missing —
+            # wherever paplay or an audio server was missing -
             # which included every environment the user ran in.
             "tone_events": [],
             "source": "ui",
@@ -416,7 +416,7 @@ class RunManager:
         self.pause_gate = PauseGate()
         # Kill-switch wedge fix (v3.4.1): the kill switch used to
         # be checked only between steps, so a step that never
-        # returned wedged the run forever — running stayed True,
+        # returned wedged the run forever - running stayed True,
         # reset was refused, only a server restart recovered.
         # Now every run gets a generation number and a per-run
         # cancel event; tripping the kill starts a watchdog that
@@ -601,12 +601,12 @@ class RunManager:
                 "steps": perm["steps"],
                 "platform": perm["platform"]})
         # Planner validation (v3.7), BEFORE pre-flight: a
-        # definitive setup problem — unknown provider or model,
-        # model not installed, API key missing or rejected — is a
+        # definitive setup problem - unknown provider or model,
+        # model not installed, API key missing or rejected - is a
         # full error page, not a pop-up, and the run never starts.
         # Validation never changes the configured planner (no
-        # silent fallback, ever).  What it cannot decide —
-        # unreachable — returns None here and falls through to
+        # silent fallback, ever).  What it cannot decide -
+        # unreachable - returns None here and falls through to
         # the pop-up path below, unchanged.
         problem = validation.validate_planner(mode, cfg)
         if problem is not None:
@@ -619,7 +619,7 @@ class RunManager:
             return {"ok": False, "planner_error": problem}
         # Connection pre-flight (v3.3): an Ollama/cloud planner that
         # can't be reached fails HERE, in seconds, with a plain-
-        # language payload for the pop-up — never as a cryptic log
+        # language payload for the pop-up - never as a cryptic log
         # line mid-task, and never via a silent planner switch.
         failure = connfail.preflight(mode, cfg)
         if failure is not None:
@@ -667,7 +667,7 @@ class RunManager:
                 if kind == "plan":
                     steps = fields.get("steps") or []
                     # The trailing "done" marker is not a step the
-                    # user watches execute — the app instrument
+                    # user watches execute - the app instrument
                     # excludes it, and so does this counter.
                     total = len(steps) - (
                         1 if steps and steps[-1].get("action") == "done"
@@ -696,7 +696,7 @@ class RunManager:
             # sit outside any cleanup, so a setup failure (e.g. a
             # RunLog PermissionError from a failing audit disk)
             # killed this thread and stranded running=True forever.
-            # The finally below owns the state — and only for THIS
+            # The finally below owns the state - and only for THIS
             # run's generation: a force-cleared zombie finishing
             # late must not clear a newer run's state.
             result = {"status": "failed",
@@ -803,13 +803,13 @@ class RunManager:
                     if result.get("status") == "success":
                         notify.notify(
                             "run_completed", cfg,
-                            body=(goal[:80] + " — "
+                            body=(goal[:80] + " - "
                                   + (result.get("answer")
                                      or ""))[:140])
                     elif result.get("status") == "failed":
                         notify.notify(
                             "run_failed", cfg,
-                            body=(goal[:80] + " — "
+                            body=(goal[:80] + " - "
                                   + (result.get("reason")
                                      or ""))[:140])
                     # Resident memory learns from finished runs
@@ -832,7 +832,7 @@ class RunManager:
             except Exception as exc:
                 # Run SETUP failed (planner init, RunLog creation,
                 # audit write, driver construction): the run never
-                # started, but running=True was already published —
+                # started, but running=True was already published -
                 # the finally below is what keeps that from
                 # stranding the manager in "a run is in progress"
                 # forever (the RunLog PermissionError wedge).
@@ -847,7 +847,7 @@ class RunManager:
                         if result.get("status") == "success":
                             # The completion moment (v3.7.2): a
                             # successful finish is its own state,
-                            # with the numbers as measured here —
+                            # with the numbers as measured here -
                             # the UIs render this payload instead of
                             # reconstructing an ending from client-
                             # side step tracking.  Failed and killed
@@ -880,7 +880,7 @@ class RunManager:
     def _dry_run(self, agent, goal, log):
         """Dry-run plan approval (v3.3): build the plan, park it in
         state for the UI, and wait for the user's decision.  The
-        ENGINE executes with the user's skip set — unticked steps
+        ENGINE executes with the user's skip set - unticked steps
         are never performed, and the audit log records them as
         skipped by the user."""
         try:
@@ -940,7 +940,7 @@ class RunManager:
         if running:
             # A healthy worker notices the kill between steps and
             # finishes on its own; the watchdog exists for the one
-            # that cannot — a step that never returns (v3.4.1).
+            # that cannot - a step that never returns (v3.4.1).
             self._start_watchdog(generation)
         return {"ok": True, "tripped": True}
 
@@ -973,7 +973,7 @@ class RunManager:
         self._force_clear(
             generation,
             "stopped, but the current step did not "
-            f"return within {self.kill_grace_seconds:g}s — the "
+            f"return within {self.kill_grace_seconds:g}s - the "
             "run was force-cleared by the kill watchdog")
 
     def _force_clear(self, generation, reason):
@@ -981,7 +981,7 @@ class RunManager:
 
         The state is cleared HERE, not by the worker: running
         becomes False, the result is recorded as killed, and the
-        generation bump fences the stuck worker — its per-run
+        generation bump fences the stuck worker - its per-run
         cancel event is set permanently (the agent checks it
         before every action dispatch, so when the hung call
         eventually returns, the worker unwinds without acting),
@@ -1032,7 +1032,7 @@ class RunManager:
 
     def resume_all(self):
         """Resume a frozen run and/or the queue.  After a kill this
-        continues the QUEUE with its next item — a killed run is
+        continues the QUEUE with its next item - a killed run is
         never resumed mid-action; it restarts cleanly or not at all."""
         self.pause_gate.clear()
         self.queue.resume()
@@ -1041,7 +1041,7 @@ class RunManager:
     def reset_state(self):
         """Clear a finished/stopped run back to idle.
 
-        A live, unkilled run still refuses (409) — reset is not a
+        A live, unkilled run still refuses (409) - reset is not a
         second stop button.  But a KILLED run can never refuse
         permanently (v3.4.1): if the worker has not finished, reset
         gives it the rest of the kill grace period to die on its
@@ -1069,7 +1069,7 @@ class RunManager:
                     "on reset after the grace period")
             with self.lock:
                 if self.state["running"]:
-                    # A newer run took over while we waited — its
+                    # A newer run took over while we waited - its
                     # state is not ours to clear.
                     raise HTTPException(409, "a run is in progress")
         with self.lock:
@@ -1090,7 +1090,7 @@ class RunManager:
     def dismiss_completion(self):
         """Dismiss the completion state (v3.7.2): the user has seen
         the "work done" moment and moved on.  Only the completion
-        marker clears — the run's result stays for History and the
+        marker clears - the run's result stays for History and the
         state pill until reset or the next run, exactly as before.
         A live run refuses: there is nothing to dismiss yet."""
         with self.lock:
@@ -1251,7 +1251,7 @@ def _pin_matches(request, pin):
 
 def _api_key_ok(request):
     """DeskDora API-key authentication.  Refused entirely when API
-    access is switched off in Settings > Features — the key stops
+    access is switched off in Settings > Features - the key stops
     working everywhere, not just in one place."""
     if not load_config().get("feature_api", True):
         return False
@@ -1261,7 +1261,7 @@ def _api_key_ok(request):
 @app.middleware("http")
 async def _companion_guard(request, call_next):
     # Features panel: with the companion switched off, its page and
-    # its dedicated endpoints refuse — for local clients too.  The
+    # its dedicated endpoints refuse - for local clients too.  The
     # shared /api/* surface the desktop app itself uses stays up.
     if request.url.path in ("/companion.html", "/api/companion/auth",
                             "/api/screen.mjpg") \
@@ -1520,7 +1520,7 @@ def run(req: RunRequest, request: Request):
     if source not in ("ui", "mcp", "api", "companion"):
         source = "api"
     # Features panel: with the MCP server switched off, runs that
-    # arrive through it are refused at the service — the MCP process
+    # arrive through it are refused at the service - the MCP process
     # also checks on startup, but the service is the enforcement.
     if source == "mcp" and not load_config().get("feature_mcp", True):
         raise HTTPException(403, "MCP server is switched off in "
@@ -1615,7 +1615,7 @@ def pause():
 @app.post("/api/resume")
 def resume():
     """Resume a frozen run and/or the queue.  After a kill, this
-    continues the queue — a killed run never resumes mid-action."""
+    continues the queue - a killed run never resumes mid-action."""
     return MANAGER.resume_all()
 
 
@@ -1627,7 +1627,7 @@ def reset():
 
 @app.post("/api/completion/dismiss")
 def completion_dismiss():
-    """Dismiss the success completion state (v3.7.2) — the user
+    """Dismiss the success completion state (v3.7.2) - the user
     has seen the "work done" moment and moved on."""
     return MANAGER.dismiss_completion()
 
@@ -1717,7 +1717,7 @@ def run_delete(run_id: str, confirm: bool = False):
 def sound_test(req: SoundRequest):
     """Queue one event tone for the window to play (the app
     window's app-opened tone, posted by the window shell at
-    launch).  Settings previews no longer come through here —
+    launch).  Settings previews no longer come through here -
     they play locally in the page, so a preview can audition the
     tone currently picked, saved or not."""
     cfg = load_config()
@@ -1872,7 +1872,7 @@ def templates_delete(template_id: str, confirm: bool = False):
 @app.post("/api/templates/from-run")
 def templates_from_run(req: FromRunRequest):
     """Save a history run as a personal template (its goal,
-    verbatim — running it goes through the normal path)."""
+    verbatim - running it goes through the normal path)."""
     run_dir = _safe_run_dir(req.run_id)
     if not os.path.isdir(run_dir):
         raise HTTPException(404, "run not found")
@@ -1889,7 +1889,7 @@ def templates_from_run(req: FromRunRequest):
 
 @app.get("/api/estimate")
 def estimate_get(goal: str = ""):
-    """History-derived estimate, or null — never invented."""
+    """History-derived estimate, or null - never invented."""
     cfg = load_config()
     if not cfg.get("feature_estimates", True) or not goal.strip():
         return {"estimate": None}
@@ -1914,7 +1914,7 @@ def routines_from_run_parameterized(req: FromRunRequest):
 
 
 # ---------------------------------------------------------------------------
-# Task queue (v3.2): multiple works, executed in order — one desktop
+# Task queue (v3.2): multiple works, executed in order - one desktop
 # has one pointer and one keyboard, so queued tasks take turns.
 # ---------------------------------------------------------------------------
 
@@ -1999,7 +1999,7 @@ def mcp_info():
 def _screen_auth_ok(request):
     """Screen share is paired-only: DeskDora API key, companion PIN
     header, or a companion session cookie (from /api/companion/auth).
-    Loopback is NOT exempt — a live screen is not a read endpoint."""
+    Loopback is NOT exempt - a live screen is not a read endpoint."""
     if _api_key_ok(request):
         return True
     pin = load_config().get("companion_pin", "")
@@ -2433,14 +2433,14 @@ class PlannerValidateRequest(BaseModel):
 
 # ---------------------------------------------------------------------------
 # Settings backup: export / import (v3.7.3).  The document carries
-# setup only — config (secrets scrubbed by backup.py), routines,
+# setup only - config (secrets scrubbed by backup.py), routines,
 # personal templates.  Import is preview-then-confirm, and every
 # apply first snapshots the CURRENT state as a pre-import backup
 # the same section can restore.
 # ---------------------------------------------------------------------------
 
 def _backup_stores():
-    # The same stores the rest of the API reads and writes —
+    # The same stores the rest of the API reads and writes -
     # one source of truth for routines and templates.
     return MANAGER.routines, MANAGER.templates
 
@@ -2611,7 +2611,7 @@ def backup_preview(req: BackupPathRequest):
 def backup_import(req: BackupPathRequest):
     if not req.confirm:
         raise HTTPException(
-            400, "Import needs the confirmation step — preview "
+            400, "Import needs the confirmation step - preview "
                  "the backup and confirm before applying it.")
     doc = _read_backup_file(req.path)
     pre_path = _apply_backup(doc)
@@ -2649,7 +2649,7 @@ def planner_validate(req: PlannerValidateRequest | None = None):
     into state: a definitive problem (re)raises the error page, a
     pass clears it.  Validates the configured planner unless the
     caller names the mode the failed run used (a per-run planner
-    override).  Changes nothing else — validation is read-only,
+    override).  Changes nothing else - validation is read-only,
     and the fixes themselves go through the provider endpoints."""
     cfg = load_config()
     mode = (req.planner if req else None) or cfg["planner"]
@@ -2812,8 +2812,8 @@ def providers_pull_ollama(req: PullRequest):
     Each line is one Ollama pull event enriched by PullAggregator
     (v3.7.2): Ollama reports bytes per layer, so the raw events
     carry completed_all / total_all / percent for the WHOLE
-    model alongside the layer's own numbers — the UI renders the
-    aggregates.  A failure — Ollama down, model unknown — arrives
+    model alongside the layer's own numbers - the UI renders the
+    aggregates.  A failure - Ollama down, model unknown - arrives
     as a final {"error": ...} event rather than a hung or
     half-dead stream, so the wizard can show it inline and offer
     retry/skip.  Local path only: cloud providers have nothing
@@ -2850,7 +2850,7 @@ class ImportRequest(BaseModel):
 def providers_ollama_import_check(req: ImportCheckRequest):
     """Verify a .gguf file BEFORE importing (v3.7.2): existence,
     extension, GGUF magic, and the header's declared name /
-    architecture.  Only the header is read — never the weights."""
+    architecture.  Only the header is read - never the weights."""
     try:
         info = check_model_file(req.path or "")
     except GgufError as exc:
@@ -2864,7 +2864,7 @@ def providers_ollama_import(req: ImportRequest):
     """Import a local .gguf file into Ollama (v3.7.2), streamed
     as NDJSON progress in the same shape as the pull endpoint so
     one UI renderer serves both.  The file is validated first
-    (header check); Ollama's create API does the importing —
+    (header check); Ollama's create API does the importing -
     DeskDora never loads the model itself."""
     try:
         check_model_file(req.path or "")

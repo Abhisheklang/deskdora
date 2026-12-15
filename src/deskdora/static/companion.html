@@ -6,7 +6,7 @@
 <title>DeskDora Companion</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <script>
-/* Appearance (v3.5): same paint-hint as the main window — the
+/* Appearance (v3.5): same paint-hint as the main window - the
    server config is the truth (applied in poll()); this only
    avoids a wrong-theme first paint.  Default: light. */
 try { document.documentElement.dataset.theme =
@@ -14,7 +14,7 @@ try { document.documentElement.dataset.theme =
 catch (e) { document.documentElement.dataset.theme = "light"; }
 </script>
 <style>
-/* DeskDora Companion — the phone-sized face of the Control Room.
+/* DeskDora Companion - the phone-sized face of the Control Room.
    Same system: near-black, hairlines, one lime accent, mustard only
    for stop.  Served by the DeskDora service itself on the local
    network; mutating actions from a non-local client require the
@@ -30,7 +30,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
   --disp:"Oswald","Arial Narrow",sans-serif;--ui:"Inter",system-ui,sans-serif;
   --mono:"JetBrains Mono",ui-monospace,monospace}
 /* Light theme (v3.5): the same daylight palette as the main
-   window (BRAND.md) — bright accent fills unchanged, accent text
+   window (BRAND.md) - bright accent fills unchanged, accent text
    deepened (--mustard-ink, --ok, --bad) for contrast on white. */
 :root[data-theme="light"]{color-scheme:light;--void:#F2F2EC;--panel:#FFFFFF;
   --panel2:#F5F5EF;--line:rgba(92,92,91,.38);--text:#191A14;--text2:#54554C;
@@ -145,18 +145,18 @@ pre{overflow-wrap:anywhere}
 
 <div class="card">
   <div class="lab">Agent state</div>
-  <span class="pill" id="statePill"><i></i><span id="stateTxt">—</span></span>
+  <span class="pill" id="statePill"><i></i><span id="stateTxt">-</span></span>
   <div class="goal" id="goalText" style="margin-top:12px">No run yet</div>
-  <div class="meta" id="plannerLine">—</div>
+  <div class="meta" id="plannerLine">-</div>
   <div class="bar"><i id="progFill" style="width:0%"></i></div>
-  <div class="meta" id="progLine">—</div>
-  <div class="event" id="lastEvent">—</div>
+  <div class="meta" id="progLine">-</div>
+  <div class="event" id="lastEvent">-</div>
   <div class="ctlrow">
     <button class="ghostbtn" id="freezeBtn">FREEZE</button>
     <button class="resume" id="resumeBtn">RESUME</button>
     <button class="ghostbtn" id="resetBtn">RESET</button>
   </div>
-  <div class="meta" id="ctlNote">—</div>
+  <div class="meta" id="ctlNote">-</div>
   <button class="stop" id="stopBtn">■ STOP THE AGENT</button>
 </div>
 
@@ -174,12 +174,12 @@ pre{overflow-wrap:anywhere}
 <div class="card" id="connCard" hidden>
   <div class="lab">Connection problem</div>
   <div class="goal" id="connTitle">Couldn’t connect</div>
-  <div class="event" id="connBody">—</div>
+  <div class="event" id="connBody">-</div>
 </div>
 
 <div class="card" id="screenCard">
   <div class="lab">Live screen</div>
-  <div id="screenOff" class="event">Screen sharing is off — turn it on in DeskDora Settings → Access.</div>
+  <div id="screenOff" class="event">Screen sharing is off - turn it on in DeskDora Settings → Access.</div>
   <div id="screenWrap" hidden>
     <img id="screenImg" alt="Shared desktop screen">
     <div class="meta" id="screenMeta">VIEW ONLY</div>
@@ -201,7 +201,7 @@ pre{overflow-wrap:anywhere}
 
 <div class="card" id="mcpCard">
   <div class="lab">MCP access</div>
-  <div class="event" id="mcpState">—</div>
+  <div class="event" id="mcpState">-</div>
   <pre id="mcpConfig"></pre>
 </div>
 
@@ -291,7 +291,7 @@ $("#resetBtn").addEventListener("click", async () => {
 });
 
 /* New task from the phone (v3.4): enters the same run/queue flow
-   as a desktop goal — same planner resolution, confirmations and
+   as a desktop goal - same planner resolution, confirmations and
    autonomy.  The X-DeskDora-Client header marks the source so the
    run is badged "companion" everywhere it appears. */
 async function submitGoal(queueIt) {
@@ -306,18 +306,18 @@ async function submitGoal(queueIt) {
     if (res.status === 401) { $("#pinCard").hidden = false; return; }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      $("#goalMsg").textContent = "REFUSED — " +
+      $("#goalMsg").textContent = "REFUSED - " +
         ((data && data.detail) || res.status);
       return;
     }
     if (data && data.ok === false) {
-      $("#goalMsg").textContent = "COULDN'T START — CONNECTION PROBLEM (SEE ABOVE)";
+      $("#goalMsg").textContent = "COULDN'T START - CONNECTION PROBLEM (SEE ABOVE)";
       return;
     }
     $("#goalMsg").textContent = queueIt ? "QUEUED" : "STARTED";
     $("#goalInput").value = "";
   } catch (e) {
-    $("#goalMsg").textContent = "FAILED — " + e.message;
+    $("#goalMsg").textContent = "FAILED - " + e.message;
   }
   poll();
 }
@@ -344,7 +344,7 @@ $("#screenImg").addEventListener("error", () => {
   if (screenOn) {
     $("#screenOff").hidden = false;
     $("#screenOff").textContent =
-      "Screen stream refused — unlock with the PIN, and check sharing is on in Settings → Access.";
+      "Screen stream refused - unlock with the PIN, and check sharing is on in Settings → Access.";
     $("#screenWrap").hidden = true;
     screenOn = false;
   }
@@ -379,7 +379,7 @@ async function renderThread(id) {
           `<span class="${ev.ok ? "ok-t" : "bad-t"}">${ev.ok ? "DONE" : "FAILED"}</span></div>`;
     }
     if (end)
-      html += `<div class="tstep"><b>RESULT</b> ${esc((end.status || "").toUpperCase())}${end.answer ? " — " + esc(end.answer) : ""}</div>`;
+      html += `<div class="tstep"><b>RESULT</b> ${esc((end.status || "").toUpperCase())}${end.answer ? " - " + esc(end.answer) : ""}</div>`;
     box.innerHTML = html;
   } catch (e) {
     box.innerHTML = "<div class='tstep'>Could not load this thread.</div>";
@@ -463,14 +463,14 @@ function describeStepPlain(step) {
 }
 
 function describeEvent(ev) {
-  if (!ev) return "—";
+  if (!ev) return "-";
   switch (ev.kind) {
-    case "step_start": return "Working — step " + ((ev.index ?? 0) + 1);
-    case "step_result": return ev.ok ? "Step done" : "Step failed — " + (ev.error || "");
+    case "step_start": return "Working - step " + ((ev.index ?? 0) + 1);
+    case "step_result": return ev.ok ? "Step done" : "Step failed - " + (ev.error || "");
     case "run_end": return "Run finished: " + (ev.status || "");
     case "confirmation": return "Confirmation " + (ev.approved ? "approved" : "denied");
-    case "plan": return "Plan ready — " + (ev.steps || []).length + " steps";
-    default: return ev.kind || "—";
+    case "plan": return "Plan ready - " + (ev.steps || []).length + " steps";
+    default: return ev.kind || "-";
   }
 }
 
@@ -492,13 +492,13 @@ async function poll() {
       document.documentElement.dataset.theme = theme;
       try { localStorage.setItem("deskdora-theme", theme); } catch (e) {}
     }
-    const pm = (st.state.planner_mode || st.config.planner || "—")
+    const pm = (st.state.planner_mode || st.config.planner || "-")
       .toString().toUpperCase();
     const provId = pm.split(":")[0];
     let suffix = "";
     if (cloudIds && cloudIds.has(provId)) suffix = " · CLOUD";
     else if (provId === "LMSTUDIO") suffix = " · LOCAL";
-    else if (provId && provId !== "BUILTIN" && provId !== "—")
+    else if (provId && provId !== "BUILTIN" && provId !== "-")
       suffix = st.ollama_available ? " · OLLAMA UP" : " · OLLAMA DOWN";
     $("#connNote").textContent = "CONNECTED · PLANNER " + pm + suffix;
     const pill = $("#statePill"), txt = $("#stateTxt");
@@ -526,9 +526,9 @@ async function poll() {
     $("#plannerLine").textContent = prog.planner_display
       ? "PLANNER " + prog.planner_display.toUpperCase() +
         (prog.source ? " · VIA " + prog.source.toUpperCase() : "")
-      : "—";
+      : "-";
     $("#progFill").style.width = (prog.percent || 0) + "%";
-    let progTxt = "—";
+    let progTxt = "-";
     if (prog.running) {
       progTxt = (prog.step_total
         ? `STEP ${prog.steps_done}/${prog.step_total} · ${prog.percent}%`
@@ -554,8 +554,8 @@ async function poll() {
                     prog.queue_halted);
     rx.disabled = !(!prog.running && st.state.result);
     $("#ctlNote").textContent = st.kill_tripped
-      ? "STOPPED — RESUME CONTINUES THE QUEUE; THE STOPPED RUN DOES NOT RESUME"
-      : prog.paused ? "FROZEN — TAKES EFFECT BETWEEN STEPS"
+      ? "STOPPED - RESUME CONTINUES THE QUEUE; THE STOPPED RUN DOES NOT RESUME"
+      : prog.paused ? "FROZEN - TAKES EFFECT BETWEEN STEPS"
       : prog.running ? "FREEZE PAUSES AT THE NEXT STEP BOUNDARY"
       : st.state.result ? "RESET CLEARS THIS RUN BACK TO IDLE"
       : "IDLE";
@@ -616,7 +616,7 @@ async function poll() {
     ).join("");
     } catch (e) { /* proposals section failed this cycle */ }
   } catch (e) {
-    $("#connNote").textContent = "CANNOT REACH DESKDORA — IS IT RUNNING?";
+    $("#connNote").textContent = "CANNOT REACH DESKDORA - IS IT RUNNING?";
   }
 }
 async function getJson(path) {

@@ -1,6 +1,6 @@
 """Template gallery (v3.4): ready-made tasks as *goals*.
 
-A template is not a macro and not a safety bypass — one click
+A template is not a macro and not a safety bypass - one click
 loads its goal into the Run view, editable, and execution goes
 through the normal planner + confirmation + autonomy path like
 any typed goal.  Built-ins ship with DeskDora; personal templates
@@ -101,7 +101,7 @@ class TemplateStore:
 
     def replace_all(self, items):
         """Replace the whole personal-template set (backup
-        import, v3.7.3).  Only well-formed entries survive —
+        import, v3.7.3).  Only well-formed entries survive -
         a name and a goal are the minimum a template is."""
         kept = []
         for it in items or []:

@@ -4,7 +4,7 @@
 Run INSIDE a Wayland session (e.g. headless sway) with the session's
 environment (WAYLAND_DISPLAY, DBUS_SESSION_BUS_ADDRESS,
 XDG_RUNTIME_DIR).  Prints the linux-wayland driver's probe() result
-as JSON — verbatim, including failures.  The probe:
+as JSON - verbatim, including failures.  The probe:
 
 * checks the portal bus name is owned,
 * counts AT-SPI elements (perception under Wayland),

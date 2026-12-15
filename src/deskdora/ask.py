@@ -5,7 +5,7 @@ from the accessibility tree's text.  With an LLM planner the
 question + a text digest of the screen go to that provider and
 the reply is labelled with the provider/model that produced it.
 In built-in mode the answer is a simple extractive lookup over
-on-screen text — and says exactly that.  Nothing is sent anywhere
+on-screen text - and says exactly that.  Nothing is sent anywhere
 in built-in mode.  No actions are ever taken: this module only
 observes.
 """
@@ -21,7 +21,7 @@ _STOPWORDS = {
     "this", "that", "please",
 }
 
-BUILTIN_NOTE = "Built-in planner — simple on-screen text lookup only."
+BUILTIN_NOTE = "Built-in planner - simple on-screen text lookup only."
 
 
 def build_digest(observation, limit=6000):
@@ -78,7 +78,7 @@ def answer_question(question, observation, provider_display,
     callable(system, user) -> str from the active LLM planner;
     when it exists and succeeds, its answer is returned labelled
     with the provider.  Otherwise the built-in extractive lookup
-    answers — labelled as such."""
+    answers - labelled as such."""
     if completer is not None:
         digest = build_digest(observation)
         try:

@@ -6,11 +6,11 @@ content hash where feasible).  Undo replays that journal in
 reverse on the real filesystem.
 
 Honesty rules:
-- A destination that no longer exists is reported as *missing* —
+- A destination that no longer exists is reported as *missing* -
   nothing is invented to replace it.
 - A destination whose content changed since the run (hash
-  mismatch) is a *conflict* — it is never silently overwritten.
-- An original location that has been reoccupied is a *conflict* —
+  mismatch) is a *conflict* - it is never silently overwritten.
+- An original location that has been reoccupied is a *conflict* -
   the newer file is never silently overwritten either.
 - Only operations this module can reverse safely are attempted;
   everything else is reported, not forced.
@@ -61,7 +61,7 @@ def undo_run(run_dir):
         if os.path.exists(src):
             conflicts.append({**entry, "reason":
                               "a file exists at the original "
-                              "location again — not overwriting it"})
+                              "location again - not overwriting it"})
             continue
         recorded = record.get("sha256")
         if recorded:
@@ -69,7 +69,7 @@ def undo_run(run_dir):
                 if _hash(dst) != recorded:
                     conflicts.append({**entry, "reason":
                                       "the file changed since the "
-                                      "run — not overwriting it"})
+                                      "run - not overwriting it"})
                     continue
             except Exception:
                 conflicts.append({**entry, "reason":

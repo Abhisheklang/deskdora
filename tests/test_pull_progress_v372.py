@@ -5,24 +5,24 @@ Three user orders, 2026-11-19:
 1. "When the app downloads a model, there is no visible
    progress."  The server stream was proven live (a timed
    experiment: NDJSON chunks arrive at the sender's cadence),
-   but the UI rendered ONE LAYER's bytes — Ollama reports per
-   layer — so the bar restarted per layer and the numbers never
+   but the UI rendered ONE LAYER's bytes - Ollama reports per
+   layer - so the bar restarted per layer and the numbers never
    described the model.  PullAggregator now sums per-digest
    progress into whole-model completed_all / total_all /
-   percent (percent None — never invented — when no total is
+   percent (percent None - never invented - when no total is
    known), and one shared renderer draws bar + "X of Y · Z%" +
    status word for the wizard, the error page, and the import.
 
 2. "The model picker does not let the user choose a model they
    have ALREADY downloaded."  The pickers now lead with an
-   "Already downloaded — on this computer" group, live from
-   /api/tags (the source — including models the curated
+   "Already downloaded - on this computer" group, live from
+   /api/tags (the source - including models the curated
    registry doesn't know), and say in plain words when Ollama
    isn't running.
 
 3. "A user may have a model they obtained OUTSIDE the app"
-   (.gguf on disk).  DeskDora checks the file's header only —
-   magic, declared name/architecture, size — then hands the
+   (.gguf on disk).  DeskDora checks the file's header only -
+   magic, declared name/architecture, size - then hands the
    file to Ollama's create API; Ollama loads and runs it.
 """
 import io
@@ -417,7 +417,7 @@ def test_ui_shared_progress_renderer():
     assert "function streamNdjson(" in html
     assert "completed_all" in html
     assert "ev.percent" in html
-    # Both pull consumers use the shared pair — no per-layer
+    # Both pull consumers use the shared pair - no per-layer
     # rendering left in either.
     assert html.count("streamNdjson(\"/api/providers/ollama/pull\"") \
         == 2
@@ -426,8 +426,8 @@ def test_ui_shared_progress_renderer():
 
 def test_ui_downloaded_group_in_wizard_and_settings():
     html = _read_index()
-    assert html.count("Already downloaded — on this computer") >= 2
-    assert "Ollama isn't running — start it to see " in html
+    assert html.count("Already downloaded - on this computer") >= 2
+    assert "Ollama isn't running - start it to see " in html
     assert "· on this computer" in html
     assert "wizFillModelOptions" in html
     assert "wizLoadInstalled" in html
@@ -436,7 +436,7 @@ def test_ui_downloaded_group_in_wizard_and_settings():
     # Selecting a downloaded model hides the download block.
     assert "wizSyncDownloadBlock" in html
     assert 'id="wizInstalledNote"' in html
-    assert "Already on this computer — no download needed." in \
+    assert "Already on this computer - no download needed." in \
         " ".join(html.split())
 
 

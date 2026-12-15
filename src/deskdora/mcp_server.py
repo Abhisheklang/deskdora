@@ -1,17 +1,17 @@
 """DeskDora MCP server (v3.1): exposes DeskDora to MCP clients
 (Claude Desktop, IDEs, other agents) over stdio.
 
-The server is a thin client of DeskDora's own HTTP API — every tool
+The server is a thin client of DeskDora's own HTTP API - every tool
 call goes through the running DeskDora service, so the mandatory
 confirmations, the per-category autonomy policy and the stop control
 apply to MCP clients exactly as they do to the UI.  There is no
 bypass: a step that deletes or sends still waits until
 a human approves it (via any surface: UI, companion, or the
-approve_confirmation tool below — which is itself a human-driven
+approve_confirmation tool below - which is itself a human-driven
 client action).
 
 Protocol: MCP over stdio (newline-delimited JSON-RPC 2.0),
-implemented on the standard library only — DeskDora's install stays
+implemented on the standard library only - DeskDora's install stays
 dependency-light.
 
 Configuration (environment):
@@ -64,7 +64,7 @@ class DeskDoraClient:
                 pass
             raise ServiceError(
                 f"DeskDora service: HTTP {exc.code}"
-                + (f" — {detail}" if detail else ""))
+                + (f" - {detail}" if detail else ""))
         except (urllib.error.URLError, TimeoutError) as exc:
             raise ServiceError(
                 f"cannot reach the DeskDora service at {self.base}: "
@@ -284,7 +284,7 @@ class McpServer:
 
 def main():
     # Features panel: if the user switched the MCP server off, do
-    # not serve.  Only an explicit "disabled" answer refuses — if
+    # not serve.  Only an explicit "disabled" answer refuses - if
     # the service is unreachable we still start (its tools will
     # surface their own connection errors).  The service ALSO
     # refuses MCP-tagged runs while disabled, so this check is a

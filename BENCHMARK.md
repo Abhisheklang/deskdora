@@ -2,11 +2,11 @@
 
 Standard desktop tasks executed by the agent in a virtualised
 Ubuntu/XFCE desktop (Xorg session), each verified by an external
-end-state assertion — never by the agent's own claim.
+end-state assertion - never by the agent's own claim.
 
 **Score: 20/25 tasks passed.** (v3.0.0, commit `d6255aa`;
 v1.0 also scored 20/25 with identical per-task verdicts. The
-first v3.0.0 run scored 18/25 — two spreadsheet tasks flipped
+first v3.0.0 run scored 18/25 - two spreadsheet tasks flipped
 because the save macro *assumed* a save that never happened;
 the fix and the confirmation re-runs are documented in the
 release FINAL-REPORT.md.)
@@ -34,7 +34,7 @@ release FINAL-REPORT.md.)
 | 19 | Terminal: mkdir and write | PASS | success | 4 | 5.8s | made/ok.txt contains 'ok' |
 | 20 | Open the terminal | PASS | success | 2 | 3.5s | app xfce4-terminal: running |
 | 21 | Open the spreadsheet app | PASS | success | 2 | 3.5s | app gnumeric: running |
-| 22 | Unsupported goal (defragment) | FAIL | failed | 0 | 0.2s | no end state — unsupported goal |
-| 23 | Web: article that does not exist | FAIL | failed | 2 | 6.8s | extracted capital == '', want '—' |
+| 22 | Unsupported goal (defragment) | FAIL | failed | 0 | 0.2s | no end state - unsupported goal |
+| 23 | Web: article that does not exist | FAIL | failed | 2 | 6.8s | extracted capital == '', want '-' |
 | 24 | Organise with pre-existing subfolder | FAIL | success | 59 | 54.8s | doc.txt not in Documents/; song.mp3 not in Audio/ |
 | 25 | Spreadsheet from PDF (other filename) | PASS | success | 31 | 26.2s | all 6 rows present |

@@ -1,13 +1,13 @@
-"""Positioning rewrite (v3.7.2) — copy guards.
+"""Positioning rewrite (v3.7.2) - copy guards.
 
-User order, 2026-11-19: DeskDora is no longer offline-only —
+User order, 2026-11-19: DeskDora is no longer offline-only -
 online AI is available via the user's own API key (the v3.1
-provider registry) and the phone companion exists — so the
+provider registry) and the phone companion exists - so the
 README, the description, and the app copy must match.
 
 The position these guards pin: local-first BY DEFAULT (fully
 working offline with Ollama or the built-in planner); OPTIONAL
-online paths — cloud planners with the user's own API key, and
+online paths - cloud planners with the user's own API key, and
 the phone companion over the local network.  One app with
 optional online paths, not a separate "online version".  The
 disclosure standard is the one Settings already carries: when a
@@ -15,11 +15,11 @@ cloud planner is active, your goal and a text summary of your
 screen are sent to that provider.
 
 Amendment (user order, 2026-11-20): the description line was
-reworded — it now leads with whole-PC control and says the
+reworded - it now leads with whole-PC control and says the
 planning "runs fully offline" as a scoped capability, with the
 optional online paths named in the same sentence. The guards
 below pin that exact line on every surface, and keep
-"offline-only" — and any other "fully offline" — out of the
+"offline-only" - and any other "fully offline" - out of the
 README.
 
 Amendment (2026-12-07, salesman-copy sweep): the description
@@ -120,7 +120,7 @@ def test_wizard_copy_is_scoped_and_discloses():
            "cloud provider" in _flat(html)
     assert "receive your goal and a text summary of your screen" \
         in _flat(html)
-    # The Settings disclosure itself is the standard — untouched.
+    # The Settings disclosure itself is the standard - untouched.
     assert "When a cloud planner is active, your goal and a text " \
            "summary of your screen are sent to that provider." \
         in _flat(html)
@@ -128,7 +128,7 @@ def test_wizard_copy_is_scoped_and_discloses():
 
 def test_wizard_ai_step_explains_the_choice_before_picking():
     # User order, 2026-11-19 (~17:12): the wizard's AI step must
-    # EXPLAIN the offline/online choice before the user picks —
+    # EXPLAIN the offline/online choice before the user picks -
     # framing at the top, a grouped picker, one line per group.
     html = _read(os.path.join(STATIC, "index.html"))
     flat = _flat(html)
@@ -138,8 +138,8 @@ def test_wizard_ai_step_explains_the_choice_before_picking():
     assert "Offline is the default" in flat
     # The two group labels, in the wizard picker and in the
     # planner selects (where the built-in planner appears).
-    assert html.count("Offline — on this computer") >= 2
-    assert html.count("Online — cloud, your API key") >= 2
+    assert html.count("Offline - on this computer") >= 2
+    assert html.count("Online - cloud, your API key") >= 2
     # One-line explanation per group.
     assert "runs locally, nothing leaves the machine" in flat
     assert "Ollama needs a one-time model download" in flat
@@ -151,8 +151,8 @@ def test_wizard_ai_step_explains_the_choice_before_picking():
     assert 'id="wizAiGroups"' in html
     # Settings → AI Providers mirrors the same one-line framing,
     # ahead of the disclosure sentence it already carried.
-    assert "The brain can run offline on this computer — " \
-           "Ollama, LM Studio, or the built-in planner — or " \
+    assert "The brain can run offline on this computer - " \
+           "Ollama, LM Studio, or the built-in planner - or " \
            "online through a cloud provider with your own API " \
            "key." in flat
 

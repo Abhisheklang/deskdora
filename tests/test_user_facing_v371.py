@@ -1,4 +1,4 @@
-"""v3.7.1 — user-facing audit: internal names out of the UI,
+"""v3.7.1 - user-facing audit: internal names out of the UI,
 README claims cut to what the code does, and the stale run-view
 glitch fixed.
 
@@ -9,8 +9,8 @@ feature claims that don't hold up.
 Pinned here:
 * the failed-attempts -> reset -> idle sequence at the /api/status
   level (exactly what the Run view polls): a failed attempt leaves
-  a goal in state with NO run and NO result — a goal alone is not
-  a run — and after reset the status is fully idle;
+  a goal in state with NO run and NO result - a goal alone is not
+  a run - and after reset the status is fully idle;
 * the Run view's sync logic in index.html: the run panel is only
   adopted for a run that exists (running / result / pending plan),
   and a settle-to-idle branch returns the entry form when the
@@ -18,7 +18,7 @@ Pinned here:
 * the rendered copy of both pages carries no internal vocabulary
   (rig / verdict / assertion / endpoint / stdio / dev rationale);
 * an unknown planner-error class can never render its raw internal
-  name — the page falls back to a plain label;
+  name - the page falls back to a plain label;
 * the README claims match the code (vision fallback, PyPI install,
   an exact-sounding provider count that is wrong, or end-to-end
   Wayland verification.
@@ -45,7 +45,7 @@ def _read(path):
 
 
 # ----------------------------------------------------------------------
-# Part 3 — the failed-attempts -> reset -> idle sequence
+# Part 3 - the failed-attempts -> reset -> idle sequence
 # ----------------------------------------------------------------------
 
 @pytest.fixture
@@ -98,7 +98,7 @@ def test_failed_attempts_then_reset_status_is_fully_idle(
     assert st["connection_error"]["cause"] == "ollama_down"
     assert st["planner_error"] is None
 
-    # Reset: the status the fixed Run view settles on — fully idle.
+    # Reset: the status the fixed Run view settles on - fully idle.
     res = client.post("/api/reset")
     assert res.status_code == 200
     payload = client.get("/api/status").json()
@@ -137,7 +137,7 @@ def test_run_view_settles_back_to_entry_form_when_idle():
 
 
 # ----------------------------------------------------------------------
-# Part 1 + 4 — rendered copy carries no internal vocabulary
+# Part 1 + 4 - rendered copy carries no internal vocabulary
 # ----------------------------------------------------------------------
 
 INDEX_BANNED = [
@@ -184,7 +184,7 @@ def test_planner_error_class_never_renders_raw():
 
 
 # ----------------------------------------------------------------------
-# Part 2 — README claims match the code
+# Part 2 - README claims match the code
 # ----------------------------------------------------------------------
 
 def test_readme_vision_fallback_claim_matches_code():
@@ -216,7 +216,7 @@ def test_readme_wayland_not_claimed_verified():
     text = _read(README)
     assert "Wayland is supported through the desktop" not in text
     assert "where every feature is verified" not in text
-    # Owner's order (2026-11-19): the test-status hedges came out —
+    # Owner's order (2026-11-19): the test-status hedges came out -
     # the README states what the driver does, not its test status.
     assert "not verified end-to-end" not in text
     assert "has not been verified" not in text

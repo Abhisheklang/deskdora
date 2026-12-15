@@ -6,7 +6,7 @@ Usage (with the desktop session environment sourced):
 
 Writes gate-results.json next to this script's evidence output directory
 and prints a per-task PASS/FAIL table.  Exit code is 0 only if all tasks
-pass — the report, not the exit code, is the deliverable.
+pass - the report, not the exit code, is the deliverable.
 """
 import argparse
 import json

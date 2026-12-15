@@ -1,12 +1,12 @@
 """GGUF model files: header inspection + import naming (v3.7.2).
 
-A user may already have a model file on disk — a ``.gguf``
+A user may already have a model file on disk - a ``.gguf``
 downloaded from Hugging Face or anywhere else.  DeskDora can
 point Ollama at it (``POST /api/create`` with a Modelfile whose
 only line is ``FROM <path>``), after which it is a normal local
 model.  DeskDora itself NEVER reads or loads the weights: it
-reads only the file's header — magic bytes and the declared
-metadata — so the user can see the file was verified before the
+reads only the file's header - magic bytes and the declared
+metadata - so the user can see the file was verified before the
 import, and Ollama does all the loading and running.
 
 GGUF header layout (little-endian throughout):
@@ -52,7 +52,7 @@ class _Reader:
                             "inspect safely.")
         data = self._fh.read(n)
         if len(data) != n:
-            raise GgufError("The file ends inside its header — "
+            raise GgufError("The file ends inside its header - "
                             "it looks truncated or corrupt.")
         self.read_bytes += n
         return data
@@ -94,7 +94,7 @@ def _skip_value(reader, vtype):
 def read_header(path):
     """Read ONLY the header of the .gguf at ``path``.
 
-    Returns {"name", "architecture", "version", "size_bytes"} —
+    Returns {"name", "architecture", "version", "size_bytes"} -
     name/architecture are the file's own declared metadata, or
     None when the header doesn't declare them.  Raises GgufError
     with a plain-words reason for anything that is not a GGUF
@@ -109,7 +109,7 @@ def read_header(path):
                             "marker). Only .gguf files work with "
                             "the local engine.")
         version = reader.u32()
-        reader.u64()  # tensor count — not needed for the check
+        reader.u64()  # tensor count - not needed for the check
         kv_count = reader.u64()
         name = architecture = None
         for _ in range(kv_count):
@@ -131,7 +131,7 @@ def check_model_file(path):
 
     Returns the read_header() info dict.  Raises GgufError with
     the plain-words reason (missing file, wrong extension, not
-    GGUF) — the messages are written for the UI verbatim.
+    GGUF) - the messages are written for the UI verbatim.
     """
     path = (path or "").strip()
     if not path:
@@ -141,7 +141,7 @@ def check_model_file(path):
                         "path and try again.")
     if not path.lower().endswith(".gguf"):
         raise GgufError("Only .gguf model files work with the "
-                        "local engine — this file's name doesn't "
+                        "local engine - this file's name doesn't "
                         "end in .gguf.")
     try:
         return read_header(path)
@@ -168,7 +168,7 @@ def validate_model_name(name):
         raise GgufError("Give the imported model a name.")
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*(:[a-z0-9._-]+)?",
                         name.lower()):
-        raise GgufError("That name won't work as a model name — "
+        raise GgufError("That name won't work as a model name - "
                         "use lowercase letters, numbers, dots, "
                         "dashes or underscores.")
     return name.lower()

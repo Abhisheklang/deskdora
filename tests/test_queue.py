@@ -1,6 +1,6 @@
 """Task queue (v3.2): multiple works, executed in order.
 
-The queue is exercised against a fake runner — no desktop — that
+The queue is exercised against a fake runner - no desktop - that
 records the order runs start in and finishes them on demand.  The
 contract under test: strict FIFO execution, one run at a time,
 pause/resume, reorder and removal of queued items, the kill switch

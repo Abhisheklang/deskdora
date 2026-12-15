@@ -7,7 +7,7 @@ raises) and is driven by the ``hotkey`` config section:
 Platform truth, stated plainly: on **X11** a global grab works
 through libkeybinder (the ``Keybinder`` GObject typelib) while
 the app runs.  Under **Wayland**, global hotkeys are restricted
-by the compositor — a client cannot grab keys like this, and
+by the compositor - a client cannot grab keys like this, and
 the binding will simply not register there.  Nothing in this
 module pretends otherwise: when the backend is unavailable,
 ``available`` is False and no registration is faked.
@@ -83,7 +83,7 @@ class KeybinderBackend:
     """The real backend: libkeybinder on X11.  Imported lazily so
     this module (and its tests) never needs a display or the
     typelib.  ``available`` is False wherever Keybinder can't
-    init — Wayland included."""
+    init - Wayland included."""
 
     def __init__(self):
         self._kb = None
@@ -120,7 +120,7 @@ class KeybinderBackend:
 class HotkeyBinding:
     """Owns one global binding: bind a combo to a callback,
     re-bind on change, release on demand.  With the toggle off
-    (or an unavailable backend) nothing is registered — the
+    (or an unavailable backend) nothing is registered - the
     release path is the same code the Settings toggle drives."""
 
     def __init__(self, backend=None):
@@ -139,7 +139,7 @@ class HotkeyBinding:
 
     def bind(self, combo_text, callback):
         """(Re)bind.  Returns True when a grab is registered.
-        Raises ValueError for a malformed combo — validation is
+        Raises ValueError for a malformed combo - validation is
         the caller's first line, this is the second."""
         accel = parse_combo(combo_text)
         if accel == self._accel and self._callback is callback:
@@ -160,7 +160,7 @@ class HotkeyBinding:
             self._callback = None
 
     def sync(self, config, callback):
-        """Make the binding match a hotkey config section —
+        """Make the binding match a hotkey config section -
         what the window's watcher calls as Settings change.
         Returns the registered accelerator, or None."""
         cfg = config or {}

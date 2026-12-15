@@ -1,5 +1,5 @@
 """Diagnostics (v3.4): a truthful, measured picture of the current
-machine — session type, compositor, accessibility-tree health per
+machine - session type, compositor, accessibility-tree health per
 app, portal availability, provider connectivity, and overlay
 capability.  Every value is measured at call time; nothing is
 hard-coded, and each probe reports *how* it knows (or that it
@@ -145,7 +145,7 @@ def portal_info():
 def providers_info(config):
     """Connectivity of the planners the user actually has set up:
     the built-in (always fine), Ollama (server + model), and every
-    cloud/custom provider with a stored key — each bounded."""
+    cloud/custom provider with a stored key - each bounded."""
     out = [{"id": "builtin", "display": "Built-in", "ok": True,
             "detail": "no network involved"}]
     ollama_model = (config.get("providers", {}).get("ollama", {})
@@ -197,7 +197,7 @@ def collect(driver, config):
             "capable": comp["present"],
             "note": "transparent overlays need a compositor"
             if not comp["present"] else
-            "compositor present — transparent overlays can render",
+            "compositor present - transparent overlays can render",
         },
     }
 
@@ -207,11 +207,11 @@ def summary_text(diag):
     s = diag["session"]
     lines = [
         "DeskDora diagnostics",
-        f"Session: {s['type']} (declared {s['declared'] or '—'}), "
-        f"desktop {s['desktop'] or '—'}, DISPLAY {s['display'] or '—'}",
+        f"Session: {s['type']} (declared {s['declared'] or '-'}), "
+        f"desktop {s['desktop'] or '-'}, DISPLAY {s['display'] or '-'}",
         f"Compositor: {diag['compositor']['name'] or 'none found'} "
         f"({'present' if diag['compositor']['present'] else 'absent'}"
-        f" — {diag['compositor']['how']})",
+        f" - {diag['compositor']['how']})",
     ]
     at = diag["atspi"]
     if at["reachable"]:
@@ -233,7 +233,7 @@ def summary_text(diag):
         f"({p['how']})")
     for prov in diag["providers"]:
         lines.append(f"Provider {prov['display']}: "
-                     f"{'OK' if prov['ok'] else 'FAIL'} — "
+                     f"{'OK' if prov['ok'] else 'FAIL'} - "
                      f"{prov['detail']}")
     o = diag["overlay"]
     lines.append(f"Edge light: setting {o['edge_light_setting']}, "

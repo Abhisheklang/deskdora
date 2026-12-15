@@ -3,7 +3,7 @@
 # start the local service if it is not already running, wait until it
 # answers, then open the DeskDora application window.
 #
-# The default — and what the desktop entry runs — is the native GTK
+# The default - and what the desktop entry runs - is the native GTK
 # window (deskdora.window).  `--browser` exists only as a debugging
 # fallback that opens the UI in the default browser instead; it is
 # not the default anywhere.
@@ -39,7 +39,7 @@ fi
 # Rendering guards for virtualised desktops: WebKitGTK's DMABUF
 # renderer needs a GPU; without a DRI render node (VMs, Xvfb) ask for
 # the software path.  Only set when unset, and never on a machine
-# with a real GPU device — real desktops keep their defaults.
+# with a real GPU device - real desktops keep their defaults.
 if [ ! -e /dev/dri/renderD128 ]; then
   : "${WEBKIT_DISABLE_DMABUF_RENDERER:=1}"
   export WEBKIT_DISABLE_DMABUF_RENDERER

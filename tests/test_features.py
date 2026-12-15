@@ -1,5 +1,5 @@
 """Features panel (v3.2): master switches must stop the machinery,
-not just the UI — companion routes refuse, MCP runs are refused,
+not just the UI - companion routes refuse, MCP runs are refused,
 API-key auth dies, the watcher stops scanning, settings persist."""
 import pytest
 from fastapi.testclient import TestClient

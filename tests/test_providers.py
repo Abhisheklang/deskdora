@@ -4,7 +4,7 @@ The registry ships 20+ named presets over three wire protocols
 (OpenAI-compatible chat completions, Gemini generateContent,
 Anthropic messages) plus user-defined custom providers.  Everything
 here runs against a LOCAL MOCK server implementing each documented
-protocol — request shape, response parsing, model fetching and error
+protocol - request shape, response parsing, model fetching and error
 handling are verified for real; the live providers are never
 contacted (no keys exist in the test environment).
 """
@@ -303,7 +303,7 @@ def test_get_planner_modes():
 
 
 # ---------------------------------------------------------------------------
-# Custom providers (configuration only — never user code)
+# Custom providers (configuration only - never user code)
 # ---------------------------------------------------------------------------
 
 def test_validate_custom_provider():

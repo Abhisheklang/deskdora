@@ -297,7 +297,7 @@ def test_fixture_tasks_score_every_check(tmp_path):
     assert all(r["executor"] == "fixture_executor" for r in results)
     report = bench.render_report(results)
     assert "8/8" in report
-    assert "—" not in report
+    assert "\u2014" not in report
     paths = bench.write_report(results, str(tmp_path / "out"))
     assert os.path.isfile(paths["markdown"])
     assert os.path.isfile(paths["json"])

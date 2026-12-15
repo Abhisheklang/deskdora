@@ -2,13 +2,13 @@
 
 A routine may carry:
 
-* ``schedule`` — a five-field cron expression (the dialect in
+* ``schedule`` - a five-field cron expression (the dialect in
   routines.cron_matches), checked once per minute, and/or
-* ``trigger`` — ``{"type": "folder_change", "path": ...}``: fires
+* ``trigger`` - ``{"type": "folder_change", "path": ...}``: fires
   when the watched folder's top-level contents change (name, size or
   mtime).  The first sighting of a folder is a baseline, never a fire.
 
-Firing means asking the run manager to start the routine's goal —
+Firing means asking the run manager to start the routine's goal -
 the *same* path as pressing RUN NOW, so confirmation prompts,
 autonomy policy, the kill switch, and the audit log all apply
 unchanged.  If a run is already active the firing is skipped and the
@@ -153,7 +153,7 @@ class Scheduler:
                 return fired
             # The folder changed.  Fire only when armed: after a
             # firing, the next change is absorbed as the new
-            # baseline — it is usually the fired run's own work
+            # baseline - it is usually the fired run's own work
             # (e.g. the organise it performed), and absorbing it
             # keeps a self-watching routine from refiring on
             # itself forever.

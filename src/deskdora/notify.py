@@ -2,7 +2,7 @@
 
 One notification per event, fired from exactly one call site per
 event (run finish, confirmation creation, queue drain, connection
-failure) — no duplicates by construction.  Everything is
+failure) - no duplicates by construction.  Everything is
 fire-and-forget: a missing notify-send or notification server
 fails silently and never delays the agent.
 
@@ -12,8 +12,8 @@ config["notifications"]["events"] in Settings → Notifications.
 The confirmation-waiting notification additionally offers a
 "Show DeskDora" action where the notification server supports
 actions: picking it tries to raise the app window with wmctrl.
-That part is best-effort by nature — it depends on the desktop's
-notification server — and is reported as such.
+That part is best-effort by nature - it depends on the desktop's
+notification server - and is reported as such.
 """
 from __future__ import annotations
 
@@ -32,11 +32,11 @@ DEFAULT_NOTIFICATIONS = {
 }
 
 EVENT_TITLES = {
-    "run_completed": "DeskDora — run completed",
-    "run_failed": "DeskDora — run failed",
-    "confirmation_waiting": "DeskDora — confirmation waiting",
-    "queue_finished": "DeskDora — queue finished",
-    "connection_failed": "DeskDora — connection problem",
+    "run_completed": "DeskDora - run completed",
+    "run_failed": "DeskDora - run failed",
+    "confirmation_waiting": "DeskDora - confirmation waiting",
+    "queue_finished": "DeskDora - queue finished",
+    "connection_failed": "DeskDora - connection problem",
 }
 
 

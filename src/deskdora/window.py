@@ -4,7 +4,7 @@
 DeskDora is an app, not a web page: this module opens a real GTK
 window (WebKit2GTK embedded) that displays the local control UI served
 by the DeskDora service.  There is no browser chrome, no URL bar, and
-no browser involved — the window *is* the application.
+no browser involved - the window *is* the application.
 
 Run via the installed launcher (`deskdora-launcher`, the desktop
 entry's Exec), which starts the service first and waits until it
@@ -17,7 +17,7 @@ import sys
 # WebKitGTK's DMABUF renderer needs a GPU/DRI device; on virtual
 # desktops (Xvfb, VMs without /dev/dri) it renders a blank window.
 # Only when there is no DRI render node do we ask WebKit/Mesa for the
-# software path, and only when the user hasn't set these themselves —
+# software path, and only when the user hasn't set these themselves -
 # a real GPU desktop is left completely untouched.
 if not os.path.exists("/dev/dri/renderD128"):
     os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
@@ -89,7 +89,7 @@ class DeskDoraWindow(Gtk.Window):
                     continue
 
     def summon(self):
-        """Raise the main window and focus the goal box — the
+        """Raise the main window and focus the goal box - the
         global hotkey's action (v3.7.3).  Restores the window
         when it is hidden to the floating state, then asks the
         page to show the Run view with the goal input focused."""
@@ -140,14 +140,14 @@ class DeskDoraWindow(Gtk.Window):
 # while the agent works.  It is a pure view + remote control over
 # the service: it polls /api/status and its buttons POST to the same
 # /api/kill, /api/pause, /api/resume and /api/reset endpoints the
-# companion uses — there is no second control path.
+# companion uses - there is no second control path.
 #
 # Focus safety: the window never accepts keyboard focus
 # (accept_focus False, focus_on_map False), so clicking Freeze can
 # never become the target of the agent's next typing step.  On a
 # window manager that focuses it anyway, the agent's focus guard
 # sees an unexpected active window and fails the step safe instead
-# of typing into the wrong place — the designed behaviour.
+# of typing into the wrong place - the designed behaviour.
 OVERLAY_CSS_DARK = """
 #overlay-card{background:#12140F;border:2px solid #CEDE62;
   border-radius:14px;padding:12px 14px;
@@ -175,7 +175,7 @@ button.ov-resume{background:#CEDE62;border-color:#CEDE62;color:#040404;
   font-weight:700}
 button.ov-resume:hover{background:#DAF64C;color:#040404}
 """
-# Light theme (v3.5): the same card on a paper-white surface —
+# Light theme (v3.5): the same card on a paper-white surface -
 # off-white fill, an olive border (bright lime on a light desktop
 # would wash out), ink text, and the deepened accent inks of the
 # light palette (BRAND.md).  The resume fill stays bright lime
@@ -363,7 +363,7 @@ class ControlOverlay(Gtk.Window):
         # Features panel: the floating window's master switch.  Off
         # means the window never appears, whatever the agent does.
         cfg = (self._hub.status or {}).get("config") or {}
-        # Appearance (v3.5): follow the config theme live — a
+        # Appearance (v3.5): follow the config theme live - a
         # switch in Settings restyles the card on the next tick.
         theme = overlay_theme(cfg)
         if theme != self._theme:
@@ -457,7 +457,7 @@ class ControlOverlay(Gtk.Window):
 # A neon border around the screen edges while the agent works, in
 # the spirit of phone edge-notification lighting.  The window is
 # full-screen-sized, override-redirect (v3.4.3: placed by raw X
-# geometry, outside window-manager policy — see _place),
+# geometry, outside window-manager policy - see _place),
 # transparent and CLICK-THROUGH: its X11 input shape is
 # set to an empty region (XShape), so it can never intercept a
 # click or a key, never takes focus, and the agent's own work is
@@ -465,7 +465,7 @@ class ControlOverlay(Gtk.Window):
 #
 # Rendering is GTK CSS, not Cairo: the shipped runtime has no
 # pycairo, and PyGObject cannot marshal a cairo context without it
-# (measured — the draw signal raises TypeError).  Four gradient
+# (measured - the draw signal raises TypeError).  Four gradient
 # strips (core line + fading glow) are restyled by the state tick;
 # like any transparency effect it wants a compositor (XFCE's or
 # GNOME's) for the soft falloff.
@@ -474,7 +474,7 @@ class ControlOverlay(Gtk.Window):
 # floating window): running = lime, awaiting confirmation = amber
 # fast pulse, paused = amber steady, finished/idle = off.  The
 # style (off|single|double|flow) is the user's Settings choice;
-# "off" keeps the window hidden at all times — no animation runs.
+# "off" keeps the window hidden at all times - no animation runs.
 LIME = (0.808, 0.871, 0.384)        # #CEDE62
 LIME_HOT = (0.855, 0.965, 0.298)    # #DAF64C
 GREEN = (0.45, 0.83, 0.32)
@@ -554,8 +554,8 @@ class EdgeLight(Gtk.Window):
         # for the measured failures of every managed alternative).
         # The flag can only be set while the window is unmapped,
         # so realize now, before the first show.  The window is
-        # still what it always was — undecorated paint with an
-        # empty input shape and no focus — just placed by raw X
+        # still what it always was - undecorated paint with an
+        # empty input shape and no focus - just placed by raw X
         # geometry instead of by WM policy.
         self.realize()
         gdk_win = self.get_window()
@@ -569,9 +569,9 @@ class EdgeLight(Gtk.Window):
 
         The edge window must cover the MONITOR, not the window
         manager's work area.  Measured live on v3.4.2: xfwm4 placed
-        the 1920x1080 window at the work-area origin (0,27) — just
-        below the top panel — so the bottom strip painted at screen
-        y ≈1081–1107, off-screen, and the running screenshot had
+        the 1920x1080 window at the work-area origin (0,27) - just
+        below the top panel - so the bottom strip painted at screen
+        y ≈1081-1107, off-screen, and the running screenshot had
         lime on only 3 of 4 edges (bottom: 100 px, corners only).
         Sizing and placing from the monitor geometry keeps all
         four strips on the physical screen at any resolution."""
@@ -596,7 +596,7 @@ class EdgeLight(Gtk.Window):
         from the monitor geometry, on every tick while visible.
 
         These are raw X operations on an override-redirect
-        window, which the window manager cannot refuse or undo —
+        window, which the window manager cannot refuse or undo -
         unlike every managed-window mechanism, each measured live
         on the test rig before this one was adopted:
         - move()/resize() on the managed window: xfwm4 clamped
@@ -605,7 +605,7 @@ class EdgeLight(Gtk.Window):
           alike), leaving the bottom strip off-screen.
         - the _NET_WM_STATE fullscreen state: honoured for a
           standalone window, but with the app's main window
-          present xfwm4 dropped the request — at show time,
+          present xfwm4 dropped the request - at show time,
           re-issued per tick, even sent as a raw client
           message; during live runs it landed only at a pause
           or a re-show, never during active agent work.
@@ -633,7 +633,7 @@ class EdgeLight(Gtk.Window):
         # left/right edges stack HORIZONTALLY.  This was inverted
         # until v3.4.2: with the axis swapped, each strip collapsed
         # to zero size along the stack and the border painted
-        # nothing at all — the window mapped, the state logic ran,
+        # nothing at all - the window mapped, the state logic ran,
         # and the screen showed no light (measured in the v3.2
         # videos: run-active frames have no lime pixel on any edge).
         box = Gtk.Box(
@@ -686,10 +686,10 @@ class EdgeLight(Gtk.Window):
         # Empty X11 input shape (ShapeInput, 0 rectangles): every
         # click and key passes straight through to the window
         # beneath.  This is the whole safety story of the edge
-        # light — it is paint, not a surface.  X11-only; on a
+        # light - it is paint, not a surface.  X11-only; on a
         # non-X11 backend the window still never requests focus.
         # GTK re-applies its own (full-window) input shape after
-        # map/configure, which silently undid a one-shot call —
+        # map/configure, which silently undid a one-shot call -
         # measured live: the mapped window reported 1 full-screen
         # input rectangle and swallowed every desktop click.  So
         # the shape is re-applied on EVERY tick while visible:
@@ -699,7 +699,7 @@ class EdgeLight(Gtk.Window):
             gdk_win = self.get_window()
             if gdk_win is None:
                 return False
-            # Instance method on the X11 subclass — the
+            # Instance method on the X11 subclass - the
             # GdkX11.Window class attribute does not exist in
             # this GDK build (it is X11Window), and the
             # AttributeError was silently swallowed here for
@@ -840,7 +840,7 @@ class HotkeyWatcher:
     the binding's own callback marshals the summon back here
     with GLib.idle_add.  On platforms where the backend is
     unavailable (Wayland's compositor restrictions included),
-    sync() simply never registers — no fake binding."""
+    sync() simply never registers - no fake binding."""
 
     def __init__(self, hub, window):
         self._hub = hub

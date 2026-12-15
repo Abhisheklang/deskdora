@@ -3,10 +3,10 @@
 A planner that cannot connect must never surface as a cryptic log
 line or a silent stall.  This module provides:
 
-- ``preflight(mode, config)`` — a fast, bounded connectivity check
+- ``preflight(mode, config)`` - a fast, bounded connectivity check
   run BEFORE a run starts with an Ollama or cloud planner.  Returns
   None when the planner is reachable, else a failure payload.
-- ``classify(message, ...)`` — turns a planner error (an HTTP
+- ``classify(message, ...)`` - turns a planner error (an HTTP
   status, a refused connection, a timeout) into the payload the
   app pop-up and the companion both render: provider name, a
   human cause, and one line on what to check.
@@ -130,7 +130,7 @@ def classify(message, mode, config):
         cause = "provider_error"
     elif "timed out" in text.rsplit(":", 1)[-1] \
             or "errno 110" in text.lower():
-        # "{label} unreachable or timed out: {exc}" — the segment
+        # "{label} unreachable or timed out: {exc}" - the segment
         # after the last colon carries the actual cause.
         cause = "timeout"
     elif "unreachable" in text or "urlopen error" in text \

@@ -2,7 +2,7 @@
 
 Each task is data plus a setup and an assertion.  The assertion checks
 *externally observable end state* (files on disk, a settings read-back, a
-saved submission, an extracted answer) — never the agent's own claim.
+saved submission, an extracted answer) - never the agent's own claim.
 This module is shared by the v0.1 gate runner and the v1.0 benchmark.
 """
 from __future__ import annotations

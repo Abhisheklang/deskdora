@@ -20,7 +20,7 @@ interface and report their own hardware status.
 
 Honesty rule: ``implemented`` lists the methods a driver *contains
 code for*; ``verified_on_hardware`` says whether that code has ever
-run against the real platform.  The two are never conflated — the UI
+run against the real platform.  The two are never conflated - the UI
 and the reports show both.
 """
 from __future__ import annotations

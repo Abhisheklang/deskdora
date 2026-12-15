@@ -1,8 +1,8 @@
 """The agent loop: observe -> plan -> act -> verify.
 
 One step at a time, re-observing after every action.  The loop stops
-honestly — on failure, on a denied confirmation, or when the kill switch
-trips — and never improvises clicks the planner did not ask for.
+honestly - on failure, on a denied confirmation, or when the kill switch
+trips - and never improvises clicks the planner did not ask for.
 """
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def _bounded_extract_search(pattern, texts):
 
 
 def describe_step(step):
-    """A plan step as one readable line — used by the dry-run
+    """A plan step as one readable line - used by the dry-run
     approval view and the exported run report, so a human can
     judge a plan without reading JSON."""
     action = step.get("action", "?")
@@ -253,7 +253,7 @@ def confirmation_summary(step):
 
 def _launch_app_hint(command):
     """The app a launch command means to raise, for focus adoption:
-    the program's basename — or, for interpreter launches
+    the program's basename - or, for interpreter launches
     (``python3 form_app.py``), the script's basename."""
     tokens = (command or "").split()
     if not tokens:
@@ -298,7 +298,7 @@ class Agent:
         self.kill = kill_switch
         # Per-run cancellation (v3.4.1): set permanently by the
         # server watchdog when this run is force-cleared.  Unlike
-        # the shared kill switch — which the NEXT run resets — this
+        # the shared kill switch - which the NEXT run resets - this
         # event is never cleared, so a worker that was stuck inside
         # a step when its run was force-cleared can never dispatch
         # another desktop action after it wakes up.
@@ -685,15 +685,15 @@ class Agent:
     # currently holds focus*.  v1.0 shipped with the known failure that
     # typing followed focus into the wrong window (e.g. a duplicate
     # form window) and the run still reported success.  The guard pins
-    # an intended app/window — from the last targeted interaction, or
-    # from the window a launch step brought up — and before every
+    # an intended app/window - from the last targeted interaction, or
+    # from the window a launch step brought up - and before every
     # untargeted input step verifies that focus really is there.  If
     # it is not, it tries to raise the intended window; if focus still
     # cannot be verified there, the step fails honestly instead of
     # typing into the void.
     #
     # Matching is by *application* when an AT-SPI focused element is
-    # visible (window titles legitimately change as an app navigates —
+    # visible (window titles legitimately change as an app navigates -
     # Thunar retitles itself per folder), and by window title via the
     # driver's active-window query otherwise.  On platforms with no
     # focus query at all (Wayland), the guard degrades to the AT-SPI
@@ -712,8 +712,8 @@ class Agent:
 
     # DeskDora's own desktop furniture (v3.2): the floating control
     # window and the edge light belong to the agent, not to the
-    # user's work.  The overlay maps when a run starts — after a
-    # launch step's snapshot — so its elements otherwise look like
+    # user's work.  The overlay maps when a run starts - after a
+    # launch step's snapshot - so its elements otherwise look like
     # "the new window the launch raised", and adoption would pin
     # the run to the overlay and then refuse to type into the real
     # app (measured live on the organise task).  Furniture is
@@ -732,7 +732,7 @@ class Agent:
         raise.  Signals, in order: the focused element if it is new
         or belongs to the launched app; any element in a new window;
         any element of the launched app (its window may predate the
-        launch — a leftover instance)."""
+        launch - a leftover instance)."""
         try:
             obs = self.d.observe()
         except Exception:
@@ -772,7 +772,7 @@ class Agent:
             if not adopted and self._launch_hint:
                 # The launched app may still be starting; give it a
                 # moment, then refuse rather than verify against the
-                # previous app's pin — that stale-pin pass is how a
+                # previous app's pin - that stale-pin pass is how a
                 # spreadsheet's cells once got typed into a browser.
                 for _ in range(4):
                     time.sleep(0.5)
@@ -789,7 +789,7 @@ class Agent:
             if self._launch_snapshot is not None:
                 # A launched app has not shown a window yet.  Do not
                 # pin whatever happens to hold focus now (it may be
-                # DeskDora's own window); proceed unpinned this once —
+                # DeskDora's own window); proceed unpinned this once -
                 # the next untargeted step retries the adoption.
                 self._emit("focus_guard", result="awaiting-launch-window")
                 return
@@ -811,7 +811,7 @@ class Agent:
             return
         # Verify.  The window manager's active window is where X11
         # keystrokes actually land; an AT-SPI "focused" element can
-        # be stale — WebKitGTK keeps reporting its web view as
+        # be stale - WebKitGTK keeps reporting its web view as
         # focused long after the window loses activation (measured
         # with DeskDora's own window: the WM active
         # window was Thunar while AT-SPI still claimed DeskDora).
@@ -841,7 +841,7 @@ class Agent:
                 f"working in '{self.focus_app}' ({self.focus_window!r})")
         # No focused element visible (transient dialogs report focus
         # poorly).  Map the active window to its owning application
-        # through the observation and judge at app level — a dialog
+        # through the observation and judge at app level - a dialog
         # of the right app must not trip the guard just because its
         # title differs from the main window's.
         active = self.d.active_window_title()
@@ -878,7 +878,7 @@ class Agent:
     def _try_refocus(self):
         """Raise the intended window and give the desktop a moment
         to actually move focus (AT-SPI focus state lags the window
-        manager under load — a single instant recheck produced
+        manager under load - a single instant recheck produced
         false refusals on a busy desktop).  True only when focus is
         *seen* in the intended app/window afterwards."""
         if not self.focus_window:
@@ -912,7 +912,7 @@ class Agent:
     def _window_owner(self, obs, active_title):
         """Which app owns the window whose AT-SPI title matches the
         WM's active-window title (exact match first, then the
-        contains rule — the WM appends app names, AT-SPI does not)."""
+        contains rule - the WM appends app names, AT-SPI does not)."""
         for el in obs.elements:
             if el.window and el.window == active_title:
                 return el.app
@@ -924,7 +924,7 @@ class Agent:
     # -- primitive execution ----------------------------------------------
     # -- per-app permissions (v3.3) -----------------------------------
     def _check_app_allowed(self, app_name):
-        """Refuse to touch a denied application — enforcement at
+        """Refuse to touch a denied application - enforcement at
         the action layer, the same place the money floor lives.
         A planner (built-in or LLM) that targets a denied app gets
         this stated refusal, never a silent workaround."""
@@ -935,7 +935,7 @@ class Agent:
             if denied in low:
                 raise StepFailure(
                     f"per-app permissions: '{app_name}' is on the "
-                    "deny list (Settings → App permissions) — "
+                    "deny list (Settings → App permissions) - "
                     "the agent will not interact with it")
 
     def _exec_primitive(self, step):
@@ -1144,7 +1144,7 @@ class Agent:
         if save_buttons:
             # A save dialog is open: focus its location/name entry,
             # type the filename, confirm.  GTK save dialogs append the
-            # format extension themselves, so type the bare stem —
+            # format extension themselves, so type the bare stem -
             # typing "name.gnumeric" produces "name.gnumeric.gnumeric"
             # (observed with Gnumeric).
             stem = save_as
@@ -1170,7 +1170,7 @@ class Agent:
                 self._check_kill()
                 self.d.click(*replaces[0].center)
                 time.sleep(0.8)
-        # Verify the save actually produced the file — never assume.
+        # Verify the save actually produced the file - never assume.
         # The v3.0 final benchmark caught the previous behaviour
         # ("no save dialog appeared, direct save assumed") reporting
         # success for spreadsheets that were never written.  An
@@ -1318,7 +1318,7 @@ class Agent:
     # -- failure self-recovery (v3.3) ----------------------------------
     def _attempt_recovery(self, step, exc):
         """ONE alternative attempt for a failed step: re-observe,
-        then a strategy matched to the failure — focus retry for
+        then a strategy matched to the failure - focus retry for
         focus-guard failures, scroll-into-view + fresh element
         match for targeted steps, a plain fresh attempt otherwise.
         Returns (ok, detail, strategy).  Never loops: the caller
@@ -1379,7 +1379,7 @@ class Agent:
             detail = self._exec_primitive(step)
         # A step that was stuck when its run was force-cleared
         # returns here eventually (v3.4.1): refuse to verify it or
-        # let the run continue — the run is over, and the next
+        # let the run continue - the run is over, and the next
         # thing this worker would do is another desktop action.
         self._check_kill()
         if step.get("expect_text"):
@@ -1412,7 +1412,7 @@ class Agent:
     def execute_plan(self, goal, plan, skip=frozenset()):
         """Execute a built plan.  ``skip`` is the dry-run contract:
         indices the user unticked are logged as skipped-by-user
-        and never reach the executor — enforcement here, in the
+        and never reach the executor - enforcement here, in the
         engine, not in any UI."""
         status, answer, reason = "failed", None, ""
         self._recovered = set()
@@ -1449,7 +1449,7 @@ class Agent:
                 if action == "fail":
                     raise StepFailure(step.get("reason", "planner gave up"))
                 # Safety gate: the per-category autonomy policy
-                # decides — deny (category set to never), confirm
+                # decides - deny (category set to never), confirm
                 # (ask the human through the gate), or allow (safe
                 # step, or a significant step in a free-run category,
                 # which is logged as an auto-approval).  With no
@@ -1464,7 +1464,7 @@ class Agent:
                                decision="deny")
                     status = "blocked"
                     reason = (f"autonomy policy: '{category}' actions "
-                              "are set to never — step refused")
+                              "are set to never - step refused")
                     break
                 if decision == "confirm":
                     desc = describe_step(step)

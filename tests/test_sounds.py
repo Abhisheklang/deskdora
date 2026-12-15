@@ -4,7 +4,7 @@ The history these tests pin: up to v3.7.1 the server rendered
 WAVs and played them through paplay, fire-and-forget with every
 failure swallowed.  paplay is absent on many machines (including
 this one) and headless desktops have no audio server, so the
-tones were silently dead everywhere — the user reported never
+tones were silently dead everywhere - the user reported never
 hearing a single one.  Playback now lives in the app window
 (WebAudio synthesis), and this module owns the part that can be
 proven here: WHAT may sound.  The server resolves each event to
@@ -49,7 +49,7 @@ def test_defaults_match_spec():
     assert ev["command_received"] == "ping"
     for off in ("command_sent",):
         assert ev[off] == "off", off
-    # Every default is a real tone or off — nothing unplayable.
+    # Every default is a real tone or off - nothing unplayable.
     for tone in ev.values():
         assert tone == "off" or tone in sounds.TONES
 
@@ -107,7 +107,7 @@ def test_legacy_booleans_migrate():
         "app_opened": True}}})
     assert merged["events"]["run_completed"] == "chime"
     assert merged["events"]["run_failed"] == "off"
-    # Switched on before the upgrade — stays on, with a tone.
+    # Switched on before the upgrade - stays on, with a tone.
     assert merged["events"]["app_opened"] == "soft"
 
 

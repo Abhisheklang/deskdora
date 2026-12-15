@@ -1,4 +1,4 @@
-"""Task queue — multiple works, one at a time, in order.
+"""Task queue - multiple works, one at a time, in order.
 
 A desktop has exactly one pointer and one keyboard, so two agent
 runs can never truly execute at the same time on one screen: they
@@ -8,16 +8,16 @@ runs in turn with the full safety layer (confirmations, autonomy,
 kill switch), and each lands in the same audit history as a direct
 run.  Nothing here pretends to be parallel.
 
-The queue drives a *runner* — in the app, the server's RunManager —
+The queue drives a *runner* - in the app, the server's RunManager -
 through four callables, so the queue itself is testable without a
 desktop:
 
-* ``busy()``        — is a run active right now?
-* ``start(goal, planner)`` — begin a run; raises :class:`BusyError`
+* ``busy()``        - is a run active right now?
+* ``start(goal, planner)`` - begin a run; raises :class:`BusyError`
   if one is already active.
-* ``join()``        — block until the active run finishes; returns
+* ``join()``        - block until the active run finishes; returns
   its result dict (or None).
-* ``kill_tripped()``— has the kill switch been tripped?
+* ``kill_tripped()``- has the kill switch been tripped?
 
 Queue state persists to a JSON file so a restart doesn't lose
 pending work; an item that was mid-run at shutdown comes back as

@@ -4,11 +4,11 @@ the floating window was camouflaged against the app's own black
 background.
 
 Root cause (edge light): _build_edge chose the Gtk.Box orientation
-inverted — top/bottom assemblies were HORIZONTAL boxes, so the
+inverted - top/bottom assemblies were HORIZONTAL boxes, so the
 core/glow/core2 strips sat side by side with zero natural width
 instead of stacking from the screen edge inward; left/right were
 the mirror image.  The window mapped, the state mapping ran, the
-click-through shape applied — and the strips painted nothing.
+click-through shape applied - and the strips painted nothing.
 Pixel checks on run-active frames of the shipped videos show no
 lime pixel on any screen edge.
 
@@ -92,7 +92,7 @@ def test_edge_place_targets_monitor_origin_and_size():
 
 def test_edge_window_is_override_redirect():
     # v3.4.3, measured live on the rig: every WM-mediated
-    # placement failed for this window — move()/resize() were
+    # placement failed for this window - move()/resize() were
     # clamped to the work-area origin (0,27), and the
     # _NET_WM_STATE fullscreen request was dropped whenever the
     # app's main window was present (it landed only at a pause
@@ -121,7 +121,7 @@ def test_edge_place_reasserts_geometry_and_raise():
 
 def test_edge_placement_reasserted_every_tick():
     # Like the click-through shape (test_edge_input_shape.py), the
-    # placement must be healed per tick while visible — the WM's
+    # placement must be healed per tick while visible - the WM's
     # map-time placement is applied AFTER the show-time move.
     cls = _edge_light_class()
     tick = cls[cls.index("def _tick"):cls.index("def _restyle")]
@@ -134,7 +134,7 @@ def test_bottom_strip_lands_inside_screen_bounds():
     # Arithmetic on the pinned constants: the window origin is the
     # monitor origin and its height is the monitor height, so the
     # bottom strip (core + glow + core2 stacked inward from the
-    # bottom edge) spans y in [H - total, H] — inside [0, H] at
+    # bottom edge) spans y in [H - total, H] - inside [0, H] at
     # any resolution.  Under the v3.4.2 defect (window at y=27)
     # the same strip spanned [H + 27 - total, H + 27]: off-screen.
     cls = _edge_light_class()

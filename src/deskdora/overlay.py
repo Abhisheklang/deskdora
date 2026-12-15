@@ -10,12 +10,12 @@ the same /api/kill, /api/pause, /api/resume and /api/reset endpoints
 as the companion):
 
 * Freeze = pause at a step boundary (never mid-action).
-* Resume continues a frozen run, or — after a kill — the queue.
+* Resume continues a frozen run, or - after a kill - the queue.
   A kill-stopped run itself is never resumed; it offers Reset.
 * Reset clears a finished/stopped run back to idle, which hides
   the overlay.
 * A successful finish shows a DONE state (goal + steps + time)
-  from the server's completion payload (v3.7.2) — it stays until
+  from the server's completion payload (v3.7.2) - it stays until
   Reset (its dismiss) or the next run.  Failed and killed runs
   keep the plain finished state; DONE is success-only.
 """
@@ -41,7 +41,7 @@ def overlay_state(status):
         paused = bool(progress.get("paused"))
         total = progress.get("step_total") or 0
         done = progress.get("steps_done") or 0
-        status_text = ("PAUSED — AT A STEP BOUNDARY" if paused
+        status_text = ("PAUSED - AT A STEP BOUNDARY" if paused
                        else (progress.get("current_action")
                              or "WORKING"))
         eta = progress.get("eta_seconds")
@@ -65,7 +65,7 @@ def overlay_state(status):
     completion = state.get("completion")
     if completion:
         # DONE (v3.7.2): a successful finish gets its own state,
-        # rendered from the server's completion payload — goal,
+        # rendered from the server's completion payload - goal,
         # steps and elapsed as measured by the service.  It stays
         # until Reset (the overlay's dismiss) or the next run.
         steps = int(completion.get("steps") or 0)
@@ -142,7 +142,7 @@ def overlay_enabled(config):
 
 def overlay_theme(config):
     """Appearance (v3.5) for the floating window: the config theme,
-    normalised.  Only an exact "dark" is dark — a missing or
+    normalised.  Only an exact "dark" is dark - a missing or
     hand-edited value falls back to the product default, light,
     so the overlay can never end up themeless."""
     return "dark" if (config or {}).get("theme") == "dark" else "light"

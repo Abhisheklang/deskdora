@@ -2,7 +2,7 @@
 
 Wayland deliberately gives applications no global input injection and
 no silent screen capture, so this driver goes through the sanctioned
-channel — **xdg-desktop-portal**:
+channel - **xdg-desktop-portal**:
 
 * Perception uses AT-SPI exactly like the X11 driver: the
   accessibility bus is session-wide and works under Wayland for
@@ -15,14 +15,14 @@ channel — **xdg-desktop-portal**:
 * The clipboard uses ``wl-paste``/``wl-copy`` when installed.
 * There is **no** Wayland API to raise another app's window or to ask
   which window is focused, so ``activate_window`` returns False and
-  ``active_window_title`` returns "" — the agent's focus guard falls
+  ``active_window_title`` returns "" - the agent's focus guard falls
   back to the AT-SPI focused element in that case (see agent.py).
 
 Whether any of this *works* depends on the compositor and the portal
 backend actually running (GNOME's backend implements RemoteDesktop;
 the wlroots backend historically implements Screenshot but not
-RemoteDesktop).  ``probe()`` measures the real level — portal present,
-screenshot granted, input devices granted — and reports it verbatim.
+RemoteDesktop).  ``probe()`` measures the real level - portal present,
+screenshot granted, input devices granted - and reports it verbatim.
 Nothing in this module claims more than a probe has shown.
 """
 from __future__ import annotations
@@ -72,7 +72,7 @@ for _ch, _code in zip("zxcvbnm", range(44, 51)):
     KEYCODES[_ch] = _code
 
 # Characters typeable via a single keycode (+Shift).  Anything else is
-# an honest CapabilityError — portal keycode input has no "type this
+# an honest CapabilityError - portal keycode input has no "type this
 # Unicode string" call.
 _TYPEABLE = {c: (KEYCODES[c], False) for c in
              "abcdefghijklmnopqrstuvwxyz1234567890"}
@@ -313,7 +313,7 @@ class LinuxWaylandDriver(DesktopDriver):
 
     def _create_session(self, interface):
         """Create a portal session (direct handle on older portals,
-        Request-mediated on 1.18 — the bus handles both)."""
+        Request-mediated on 1.18 - the bus handles both)."""
         return self.bus().create_session(interface)
 
     # -- perception (AT-SPI works the same under Wayland) ------------------
@@ -346,7 +346,7 @@ class LinuxWaylandDriver(DesktopDriver):
         except Exception as exc:
             # The Screenshot interface is missing entirely when the
             # running backend only implements impl Screenshot v1
-            # (xdg-desktop-portal >= 1.18 requires v2 — measured with
+            # (xdg-desktop-portal >= 1.18 requires v2 - measured with
             # xdg-desktop-portal-wlr 0.7.1).  The ScreenCast portal is
             # the other sanctioned capture channel; fall back to it.
             if "UnknownMethod" not in str(exc) \
@@ -443,7 +443,7 @@ class LinuxWaylandDriver(DesktopDriver):
         if code != 0:
             raise CapabilityError(
                 f"RemoteDesktop session refused at Start "
-                f"(response code {code}) — input consent not granted")
+                f"(response code {code}) - input consent not granted")
         self._session = session_handle
         self._devices = int(results.get("devices", 0))
         self._streams = [s[0] for s in results.get("streams", [])]

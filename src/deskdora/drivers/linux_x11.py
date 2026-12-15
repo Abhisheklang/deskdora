@@ -1,6 +1,6 @@
 """Linux / X11 driver: AT-SPI perception + xdotool input.
 
-This is DeskDora's reference driver — the one the gate, the benchmark,
+This is DeskDora's reference driver - the one the gate, the benchmark,
 and every shipped screenshot were produced with.  It delegates to the
 long-standing ``perception`` and ``actions`` modules, which remain the
 X11 backend implementation.

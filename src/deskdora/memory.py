@@ -2,10 +2,10 @@
 
 DeskDora keeps a small, local, human-inspectable memory:
 
-* **places** — named folders ("invoices" -> "/home/you/Documents/
+* **places** - named folders ("invoices" -> "/home/you/Documents/
   invoices").  Set explicitly by the user, or learned when a folder
   is organised successfully (the folder's basename becomes a place).
-* **apps** — which applications get launched, how often, when last.
+* **apps** - which applications get launched, how often, when last.
 * **habits** - goals that have succeeded before (normalised text and
   a count) and routine run counts.
 * **episodes** - one short record per finished run (goal, status,
@@ -15,7 +15,7 @@ DeskDora keeps a small, local, human-inspectable memory:
 
 The planner *consults* this memory: "Organise folder my messy by
 type" resolves "messy" through places when it is not a literal path.
-That is the whole point of keeping it — it is not a log, it changes
+That is the whole point of keeping it - it is not a log, it changes
 what the agent can understand.
 
 Everything lives in one JSON file in the data directory.  It is

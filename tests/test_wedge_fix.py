@@ -1,8 +1,8 @@
-"""Kill-switch wedge fix (v3.4.1) — regression tests.
+"""Kill-switch wedge fix (v3.4.1) - regression tests.
 
 The defect (evidence: deskdora-deliverables/evidence/wedge-*):
 the kill switch was only checked between steps, so a step that
-never returned wedged the run forever — POST /api/kill tripped,
+never returned wedged the run forever - POST /api/kill tripped,
 state.running stayed True, POST /api/reset was refused, and only
 a server restart recovered.  A sibling defect in the same path:
 RunLog.__init__ raising (audit disk failure) killed the worker
@@ -10,12 +10,12 @@ thread before any cleanup and stranded running=True the same way.
 
 These tests are the proof standard for the fix: a real random
 hang cannot be forced on demand in the live rig, so a synthetic
-hang is injected at the driver — a step that never returns until
-the test releases it — and the assertions cover the required
+hang is injected at the driver - a step that never returns until
+the test releases it - and the assertions cover the required
 outcomes: the run ends within a bounded grace period, reset
 works, the queue item is marked killed, and the released zombie
 dispatches NO further desktop action (even though reset cleared
-the shared kill switch before it woke — the per-run cancel event
+the shared kill switch before it woke - the per-run cancel event
 is what fences it).
 """
 import threading
@@ -34,9 +34,9 @@ from deskdora.safety import AllowList, ConfirmationGate, KillSwitch, approve_all
 
 class FakeDriver(DesktopDriver):
     """Records every dispatch.  With block_first_key=True the first
-    key() call hangs until the test sets .release — the synthetic
+    key() call hangs until the test sets .release - the synthetic
     wedge.  With cancel_on_key set, key() sets that event before
-    returning — a force-clear landing mid-step, at agent level."""
+    returning - a force-clear landing mid-step, at agent level."""
 
     id = "fake"
     implemented = frozenset()
@@ -163,7 +163,7 @@ def test_kill_force_clears_wedged_run(manager, monkeypatch):
     assert result["status"] == "killed"
     assert result.get("force_cleared") is True
 
-    # Reset works immediately — no server restart (the wedge's
+    # Reset works immediately - no server restart (the wedge's
     # signature failure was reset refused forever).
     assert manager.reset_state()["ok"] is True
 
@@ -247,7 +247,7 @@ def test_ordinary_kill_between_steps_needs_no_watchdog(manager,
                                                        monkeypatch):
     # No regression to the healthy kill path: a kill that lands
     # while the worker can notice it (here, inside a wait step)
-    # ends the run promptly with the agent's own result — the
+    # ends the run promptly with the agent's own result - the
     # watchdog must not fire or mark it force-cleared.
     driver = FakeDriver()
     install(manager, monkeypatch, driver,
@@ -339,7 +339,7 @@ def test_agent_cancelled_before_start_dispatches_nothing(tmp_path):
 
 def test_agent_cancelled_mid_step_dispatches_nothing_further(tmp_path):
     # The first key() lands the force-clear (sets the cancel
-    # event) and then returns normally — the exact zombie wake-up.
+    # event) and then returns normally - the exact zombie wake-up.
     # The run must end there: no second key, no recovery attempt.
     cancel = threading.Event()
     driver = FakeDriver(cancel_on_key=cancel)

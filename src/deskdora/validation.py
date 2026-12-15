@@ -1,25 +1,25 @@
 """Pre-run planner validation (v3.7): the error page's brain.
 
 Before any run starts, the configured planner is checked for
-DEFINITIVE setup problems — the ones that can be answered
+DEFINITIVE setup problems - the ones that can be answered
 unambiguously:
 
-* ``provider_unsupported`` — the configured provider id is not in
+* ``provider_unsupported`` - the configured provider id is not in
   the registry and is not a saved custom provider;
-* ``model_unsupported`` — the provider's own live model list (its
+* ``model_unsupported`` - the provider's own live model list (its
   models endpoint) does not include the configured model;
-* ``model_not_installed`` — a local server answered, but the model
+* ``model_not_installed`` - a local server answered, but the model
   is not there: Ollama's /api/tags lacks it, or LM Studio is not
   serving it;
-* ``key_missing`` — a key-based provider has no key saved (decided
+* ``key_missing`` - a key-based provider has no key saved (decided
   locally, no network), or demands one the probe didn't send;
-* ``key_rejected`` — the provider's models endpoint answered
+* ``key_rejected`` - the provider's models endpoint answered
   401/403 to the saved key.
 
 ``validate_planner`` returns a payload dict for the error page,
 or None.  None means "no definitive problem": the planner
 validated, OR the provider could not be reached at all.
-Unreachable is deliberately NOT decided here — a refused
+Unreachable is deliberately NOT decided here - a refused
 connection or a timeout is not proof of a setup problem, and it
 keeps the v3.3 "Couldn't connect" pop-up path
 (``connfail.preflight``) exactly as before.  Only definitive
@@ -92,7 +92,7 @@ def _validate_ollama(mode, config, model, timeout):
                 req, timeout=min(timeout, 4.0)) as resp:
             data = json.load(resp)
     except Exception:
-        return None  # no definitive answer — the pop-up path decides
+        return None  # no definitive answer - the pop-up path decides
     names = [m.get("name", "") for m in data.get("models", [])
              if m.get("name")]
     if any(n == model or n.split(":")[0] == model.split(":")[0]
@@ -111,7 +111,7 @@ def _validate_ollama(mode, config, model, timeout):
 
 def _validate_lmstudio(mode, config, planner, model, timeout):
     """LM Studio serves only the models it has loaded, through its
-    OpenAI-style /models list — an answered list without the
+    OpenAI-style /models list - an answered list without the
     configured model is a definitive 'not installed'."""
     headers = ({"Authorization": f"Bearer {planner.api_key}"}
                if planner.api_key else {})
@@ -126,9 +126,9 @@ def _validate_lmstudio(mode, config, planner, model, timeout):
             return _key_payload(mode, config, model,
                                 has_key=bool(planner.api_key),
                                 raw=f"HTTP {exc.code}")
-        return None  # some other answer — not ours to judge
+        return None  # some other answer - not ours to judge
     except Exception:
-        return None  # unreachable — the pop-up path decides
+        return None  # unreachable - the pop-up path decides
     ids = [m.get("id") for m in data.get("data", []) if m.get("id")]
     if model in ids:
         return None
@@ -162,7 +162,7 @@ def _key_payload(mode, config, model, has_key, raw=""):
         "key_rejected", mode, config, model,
         f"{label} rejected the API key",
         f"When DeskDora checked, {label} answered with an "
-        "authorisation error (401/403) — the saved key isn't "
+        "authorisation error (401/403) - the saved key isn't "
         "accepted. The run didn't start.",
         "Check the key in provider settings, then check again.",
         raw=raw)
@@ -178,10 +178,10 @@ def _probe_models(planner, timeout):
     provider that accepts the connection and then hangs cannot
     stall the run path).  Returns (outcome, value):
 
-    - ("ok", list | None) — the endpoint answered; None means it
+    - ("ok", list | None) - the endpoint answered; None means it
       offered no usable list, so the model cannot be judged here;
-    - ("rejected", raw) — it answered 401/403;
-    - ("indeterminate", None) — unreachable, timed out, or an
+    - ("rejected", raw) - it answered 401/403;
+    - ("indeterminate", None) - unreachable, timed out, or an
       answer this validation does not judge (5xx, 404, ...).
     """
     result = {}
@@ -208,7 +208,7 @@ def _probe_models(planner, timeout):
 def validate_planner(mode, config, timeout=6.0):
     """The one pre-run validation the run path uses.  Returns an
     error-page payload for a definitive setup problem, else None
-    (planner fine, or unreachable — the pop-up path's call)."""
+    (planner fine, or unreachable - the pop-up path's call)."""
     config = config or {}
     pid, tail_model = _split_mode(mode)
     if pid in ("", "auto", "builtin"):
@@ -217,7 +217,7 @@ def validate_planner(mode, config, timeout=6.0):
     customs = config.get("custom_providers") or []
     custom = next((c for c in customs if c.get("id") == pid), None)
 
-    # (a) provider not supported — decided locally, no network.
+    # (a) provider not supported - decided locally, no network.
     if pid not in PROVIDER_REGISTRY and custom is None:
         return _payload(
             "provider_unsupported", mode, config, tail_model,
@@ -227,7 +227,7 @@ def validate_planner(mode, config, timeout=6.0):
             "provider. The run didn't start, and nothing was "
             "changed.",
             "Open provider settings and pick a provider that "
-            "exists — or switch the planner to Auto or Built-in.")
+            "exists - or switch the planner to Auto or Built-in.")
 
     spec = PROVIDER_REGISTRY.get(pid)
     if spec is not None and spec["protocol"] == "ollama":
@@ -249,7 +249,7 @@ def validate_planner(mode, config, timeout=6.0):
         api_key = settings.get("api_key") or ""
         key_required = not spec["key_optional"]
 
-    # (d) key missing — decided locally, no network.
+    # (d) key missing - decided locally, no network.
     if key_required and not api_key:
         return _key_payload(mode, config, model, has_key=False)
 
@@ -257,7 +257,7 @@ def validate_planner(mode, config, timeout=6.0):
         planner = make_provider_planner(pid, settings, customs=customs)
     except Exception:
         # Construction itself failed (e.g. a hand-edited custom
-        # record).  Not one of the definitive classes — let the
+        # record).  Not one of the definitive classes - let the
         # existing paths surface it rather than guessing.
         return None
 

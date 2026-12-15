@@ -1,5 +1,5 @@
 """Saved routines: record a successful run as a named routine and
-re-run it in one click.  Routines are stored locally as JSON files —
+re-run it in one click.  Routines are stored locally as JSON files -
 nothing is shared, uploaded, or synced anywhere.
 
 A routine stores the *goal* (plus the planner mode that succeeded), not
@@ -221,7 +221,7 @@ def due_routines(store, when=None):
 
 # --------------------------------------------------------------------------
 # Teach a routine from history (v3.3): parameterise a finished run's
-# goal — path literals become routine parameters whose defaults are
+# goal - path literals become routine parameters whose defaults are
 # the original values, so the routine works for the next folder,
 # not just the one in the recording.
 # --------------------------------------------------------------------------
@@ -349,7 +349,7 @@ def _parse_schedule(text):
 def describe_routine(text):
     """Parse a plain-words routine description into a draft
     {goal, schedule, trigger}.  Raises ValueError with an honest
-    reason when the sentence can't be read — the same refusal
+    reason when the sentence can't be read - the same refusal
     contract as the planner's."""
     text = " ".join((text or "").split()).strip()
     if not text:
@@ -379,12 +379,12 @@ def describe_routine(text):
                     + goal[home_match.end():])
     if not goal:
         raise ValueError(
-            "I couldn't find the task in that description — say "
+            "I couldn't find the task in that description - say "
             "what should happen, e.g. 'every morning organise my "
             "Downloads'")
     if schedule is None and trigger is None:
         raise ValueError(
-            "I couldn't find when it should run — add 'every "
+            "I couldn't find when it should run - add 'every "
             "morning', 'daily at 9', 'every Monday', or 'when files "
             "land in …'")
     goal = goal[0].upper() + goal[1:]

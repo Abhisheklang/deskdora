@@ -1,11 +1,11 @@
-"""v3.5.0 — light / dark appearance.
+"""v3.5.0 - light / dark appearance.
 
 User order, 2026-11-19: "Add a feature; dark mode and light
 mode.  By default, it should be in light mode for video
 recording for better visuals."
 
 Pinned here:
-* the default is light — in DEFAULT_CONFIG, in load_config for
+* the default is light - in DEFAULT_CONFIG, in load_config for
   a config file that predates the theme key (every existing
   install), and in the normalisers;
 * a toggle persists through the (atomic) save/load path and
@@ -14,7 +14,7 @@ Pinned here:
 * the floating window's theme mapping follows the same rule;
 * the UI wiring is present in the shipped files, and the dark
   palette values are untouched (dark mode is the accepted
-  Control Room design — the -ink tokens equal the fills there).
+  Control Room design - the -ink tokens equal the fills there).
 """
 import json
 import os

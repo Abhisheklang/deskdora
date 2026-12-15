@@ -1,11 +1,11 @@
-"""v3.4.4 — atomic config save + reset clears connection_error.
+"""v3.4.4 - atomic config save + reset clears connection_error.
 
 Two defects from the 2026-11-18 rig burst, fixed here:
 
 1. save_config truncated config.json in place.  A failed write
    (crash, full disk, write block) left an empty file, and
    load_config's silent fallback then reset the user to defaults
-   — one bad write blanked their settings.  The fix writes to a
+   - one bad write blanked their settings.  The fix writes to a
    temp file in the same directory, fsyncs, and os.replace()s it
    onto config.json, so the file always holds a complete old or
    new document.
@@ -13,7 +13,7 @@ Two defects from the 2026-11-18 rig burst, fixed here:
 2. reset_state never cleared state["connection_error"], so a
    stale planner/connection failure survived a reset and kept
    showing as if it were current.  The fix clears it in the final
-   state update — the single funnel every successful reset path
+   state update - the single funnel every successful reset path
    (idle, killed-and-finished, killed-and-force-cleared) passes
    through.  A refused reset (409) raises before that update and
    must leave the error untouched.
@@ -66,7 +66,7 @@ def test_failed_save_preserves_existing_config(config_env, monkeypatch):
     monkeypatch.setattr(server.json, "dump", exploding_dump)
     with pytest.raises(OSError):
         server.save_config({**original, "edge_light": "off"})
-    # Restore ONLY the dump patch — monkeypatch.undo() would also
+    # Restore ONLY the dump patch - monkeypatch.undo() would also
     # revert the fixture's CONFIG_PATH/DATA_DIR patches.
     monkeypatch.setattr(server.json, "dump", real_dump)
 
@@ -123,7 +123,7 @@ def test_reset_force_clear_path_clears_connection_error(manager):
 
 
 def test_refused_reset_leaves_connection_error(manager):
-    # Reset is refused for a live, unkilled run — and a refusal
+    # Reset is refused for a live, unkilled run - and a refusal
     # must not touch any state, the error included.
     manager.state["running"] = True
     manager.state["connection_error"] = dict(STALE_ERROR)

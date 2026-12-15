@@ -1,14 +1,14 @@
 """Sound tones: short, pleasant, locally synthesised event sounds.
 
-v3.7.2 rework — why this module no longer plays audio itself.
+v3.7.2 rework - why this module no longer plays audio itself.
 Up to v3.7.1, tones were rendered to WAV files here and played
 through ``paplay`` (PulseAudio tools), fire-and-forget with every
 failure swallowed.  In practice that meant SILENCE: ``paplay`` is
 not installed on many machines (it is absent in the project's own
 test environment), a headless or virtual desktop may have no
 audio server at all, and because every failure was silent by
-design, nothing — not even the Settings PLAY button, which used
-the same path — ever told the user the tones were dead.  The user
+design, nothing - not even the Settings PLAY button, which used
+the same path - ever told the user the tones were dead.  The user
 reported exactly that: no tone, ever.
 
 The playback path that actually works is the app window itself:
@@ -16,8 +16,8 @@ WebAudio synthesis in the page, the same note sketches defined
 below, no external binary, no audio server, and a Settings
 preview that is a direct user gesture so it cannot be blocked.
 So this module is now the single source of truth for WHAT may
-sound — the tone library, the per-event selection, the master
-switch — and the server resolves each event to a tone and queues
+sound - the tone library, the per-event selection, the master
+switch - and the server resolves each event to a tone and queues
 it in the status payload (``RunManager.emit_tone``); the window
 plays what it finds there.
 
@@ -34,32 +34,32 @@ from __future__ import annotations
 # The tone library: id -> (label, [(freq_hz, start_s, dur_s), ...]).
 # Sketches are deliberately quiet, short and pleasant; the window
 # synthesises them with WebAudio (fundamental + a whisper of second
-# harmonic, soft attack/decay — the same recipe the old WAV
+# harmonic, soft attack/decay - the same recipe the old WAV
 # renderer used).  TONES_JS in index.html mirrors this table; a
 # source guard keeps the two id sets identical.
 # ---------------------------------------------------------------------
 TONES = {
-    "chime": ("Chime — rising three notes",
+    "chime": ("Chime - rising three notes",
               [(523.25, 0.0, 0.13), (659.25, 0.09, 0.13),
                (783.99, 0.18, 0.24)]),
-    "harp": ("Harp — rising four notes",
+    "harp": ("Harp - rising four notes",
              [(523.25, 0.0, 0.12), (659.25, 0.08, 0.12),
               (783.99, 0.16, 0.12), (1046.50, 0.24, 0.28)]),
-    "bell": ("Bell — one warm ring",
+    "bell": ("Bell - one warm ring",
              [(1318.50, 0.0, 0.35), (987.77, 0.0, 0.28)]),
-    "soft": ("Soft — two gentle notes",
+    "soft": ("Soft - two gentle notes",
              [(392.00, 0.0, 0.18), (523.25, 0.14, 0.30)]),
-    "pop": ("Pop — two bright blips",
+    "pop": ("Pop - two bright blips",
             [(1174.66, 0.0, 0.08), (880.00, 0.07, 0.14)]),
-    "low": ("Low — two falling notes",
+    "low": ("Low - two falling notes",
             [(220.00, 0.0, 0.20), (164.81, 0.16, 0.32)]),
-    "tap": ("Tap — one soft note",
+    "tap": ("Tap - one soft note",
             [(659.25, 0.0, 0.22)]),
-    "knock": ("Knock — two mid notes",
+    "knock": ("Knock - two mid notes",
               [(587.33, 0.0, 0.14), (587.33, 0.20, 0.20)]),
-    "link": ("Link — low note, then high",
+    "link": ("Link - low note, then high",
              [(440.00, 0.0, 0.14), (880.00, 0.16, 0.26)]),
-    "ping": ("Ping — two short high notes",
+    "ping": ("Ping - two short high notes",
              [(1567.98, 0.0, 0.07), (1567.98, 0.12, 0.07)]),
 }
 
@@ -92,11 +92,11 @@ def _migrate_value(event, value):
     """One stored per-event value -> a tone id or "off".
 
     Booleans are the pre-v3.7.2 shape (True → the event's default
-    tone, or "chime" for events whose default is off — the user
+    tone, or "chime" for events whose default is off - the user
     had switched that event ON, so on it stays; False → "off").
     Unknown strings fall back to the event's default: the read
     path is lenient so a hand-edited config can never break the
-    app (the write path validates strictly — see below).
+    app (the write path validates strictly - see below).
     """
     default = SOUND_EVENTS[event][1]
     if isinstance(value, bool):
@@ -131,7 +131,7 @@ def sounds_config(config):
 def resolve_tone(config, event):
     """The tone id configured for ``event``, or None when the
     event must stay silent: master switch off, the event set to
-    "off", or an unknown event.  This is the ONLY gating point —
+    "off", or an unknown event.  This is the ONLY gating point -
     the server dispatches exactly what this returns."""
     if event not in SOUND_EVENTS:
         return None

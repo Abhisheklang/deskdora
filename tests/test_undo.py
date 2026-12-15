@@ -19,7 +19,7 @@ def _write(path, data):
 
 
 def make_run(tmp_path, moves):
-    """Fabricate a run dir whose log journals `moves` — a list of
+    """Fabricate a run dir whose log journals `moves` - a list of
     (src, dst) with the files already sitting at dst, as a real
     organise run would leave them."""
     run_dir = tmp_path / "run-x"

@@ -1,4 +1,4 @@
-"""v3.7.0 — provider/model error page.
+"""v3.7.0 - provider/model error page.
 
 User order, 2026-11-19: "If model or api key isn't supported or
 installed.. it should show a error page."
@@ -7,7 +7,7 @@ Pinned here:
 * one test per definitive failure class producing the error-page
   payload (provider_unsupported, model_unsupported,
   model_not_installed for Ollama and for LM Studio, key_missing,
-  key_rejected) — all against a fake provider transport, no live
+  key_rejected) - all against a fake provider transport, no live
   network;
 * unreachable (and other non-definitive answers) is NOT the error
   page: validation returns None and a run still lands on the
@@ -18,7 +18,7 @@ Pinned here:
   (POST /api/planner/validate) clears the page state on success
   and keeps it while the problem stands;
 * the hard rule: after an error, the config file is byte-for-byte
-  identical — no silent fallback to another provider or model.
+  identical - no silent fallback to another provider or model.
 """
 import io
 import json
@@ -110,7 +110,7 @@ def test_provider_unsupported(monkeypatch):
     assert payload["class"] == "provider_unsupported"
     assert payload["provider"] == "nosuch-provider"
     assert payload["can_download"] is False
-    assert calls == []  # decided locally — no network
+    assert calls == []  # decided locally - no network
 
 
 def test_provider_unsupported_label_form():
@@ -223,7 +223,7 @@ def test_key_missing_no_network(monkeypatch):
         "openai", cloud_cfg(key=None))
     assert payload["class"] == "key_missing"
     assert payload["provider"] == "openai"
-    assert calls == []  # decided locally — no network
+    assert calls == []  # decided locally - no network
 
 
 def test_key_rejected_openai_401(monkeypatch):
@@ -332,7 +332,7 @@ def test_config_byte_identical_after_error(config_env, monkeypatch):
     out = server.MANAGER.start_run("open the terminal")
     assert out["ok"] is False
     assert out["planner_error"]["class"] == "model_unsupported"
-    # The hard rule: the error changed NOTHING on disk — the
+    # The hard rule: the error changed NOTHING on disk - the
     # configured planner and model stand exactly as they were.
     assert (config_env / "config.json").read_bytes() == before
     cfg = server.load_config()
@@ -420,7 +420,7 @@ class _FakePullResponse:
 def test_download_fix_action_uses_pull_endpoint(config_env,
                                                 monkeypatch):
     # The page's Download button streams from the same pull
-    # endpoint the wizard uses — prove the payload offers it and
+    # endpoint the wizard uses - prove the payload offers it and
     # the endpoint streams a successful pull for that model.
     install_fake(monkeypatch, [
         ("/api/tags", _tags(["llama3.1:8b"]))])
@@ -465,7 +465,7 @@ def test_error_page_markup_present():
                "perrDownloadBlock", "perrDownload", "perrCheck",
                "perrSettings", "perrDismiss", "perrFixMsg"):
         assert f'id="{el}"' in text, el
-    # Theme tokens only — the page is correct in both themes.
+    # Theme tokens only - the page is correct in both themes.
     assert "#plannerError{position:fixed" in text
     assert "background:var(--void)" in text
 

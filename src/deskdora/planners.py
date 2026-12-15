@@ -2,18 +2,18 @@
 
 The implementations share one step schema and one validator:
 
-* ``OllamaPlanner`` — a local LLM (via Ollama) writes the plan as JSON.
+* ``OllamaPlanner`` - a local LLM (via Ollama) writes the plan as JSON.
   Output is never trusted: every plan passes the same allow-list
   validation before a single action runs.
-* Cloud planners (v3.1) — ``OpenAICompatiblePlanner`` (OpenAI and
+* Cloud planners (v3.1) - ``OpenAICompatiblePlanner`` (OpenAI and
   DeepSeek) and ``GeminiPlanner`` use the user's own API key, only
   when the user opts in and selects one.  Off by default.
   Same prompts, same validator, same badging.
-* ``BuiltinPlanner`` — a deterministic, rule-based planner with a small
+* ``BuiltinPlanner`` - a deterministic, rule-based planner with a small
   documented command grammar plus task skills.  It needs no model at
   all, which keeps DeskDora fully testable offline and on modest
   hardware.  The active planner is recorded in every run log and shown
-  in the UI — no silent substitution.
+  in the UI - no silent substitution.
 
 Step schema (all steps are dicts):
   {"action": "launch", "command": "thunar /home/user/Downloads"}
@@ -33,7 +33,7 @@ Step schema (all steps are dicts):
 time, so plans stay valid while windows move and dialogs appear.
 ``build_sheet`` is a documented macro: it expands, at execution time,
 into primitive click/type/key sub-steps (each one logged) that enter a
-clipboard table into a spreadsheet grid — the table contents cannot be
+clipboard table into a spreadsheet grid - the table contents cannot be
 known at plan time, so the expansion has to happen in the executor.
 """
 from __future__ import annotations
@@ -340,7 +340,7 @@ def validate_plan(plan, element_count=None):
 
 SYSTEM_PROMPT = """You are the planner of DeskDora, a desktop agent.
 Given a goal and a numbered list of on-screen elements, reply with ONLY a
-JSON array of step objects — no prose, no markdown. Each step is a JSON
+JSON array of step objects - no prose, no markdown. Each step is a JSON
 object with an "action" field, using exactly these shapes:
 {"action": "launch", "command": "xfce4-terminal"}
 {"action": "click", "element": 12}            (the element's [number])
@@ -356,7 +356,7 @@ object with an "action" field, using exactly these shapes:
 {"action": "fail", "reason": "why the goal cannot be done"}
 Keep plans short. Always end with a done or fail step.
 
-Example — goal "Open the terminal":
+Example - goal "Open the terminal":
 [{"action": "launch", "command": "xfce4-terminal"}, {"action": "wait", "seconds": 2}, {"action": "done", "answer": "Terminal opened"}]"""
 
 
@@ -463,7 +463,7 @@ class OllamaPlanner:
                 f"{detail or exc.reason or exc.code}") from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             raise PlanError(
-                f"Ollama is not reachable at {self.host} — start "
+                f"Ollama is not reachable at {self.host} - start "
                 f"Ollama first, then retry the download. ({exc})"
             ) from exc
         with resp:
@@ -483,7 +483,7 @@ class OllamaPlanner:
     def installed_models(self):
         """The models Ollama actually has on this machine, live
         from GET /api/tags: [{"name": ..., "size": bytes|None}].
-        Raises PlanError when Ollama doesn't answer — callers
+        Raises PlanError when Ollama doesn't answer - callers
         must be able to tell 'Ollama is off' apart from 'Ollama
         is on and holds nothing'."""
         req = urllib.request.Request(self.host + "/api/tags")
@@ -527,7 +527,7 @@ class OllamaPlanner:
                 f"{detail or exc.reason or exc.code}") from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             raise PlanError(
-                f"Ollama is not reachable at {self.host} — start "
+                f"Ollama is not reachable at {self.host} - start "
                 f"Ollama first, then retry the import. ({exc})"
             ) from exc
         with resp:
@@ -550,12 +550,12 @@ class PullAggregator:
     progress (v3.7.2).
 
     Ollama reports bytes PER LAYER (digest): each layer restarts
-    at 0, so rendering a single event's completed/total — what
-    the UI did before — shows one layer's numbers, with the bar
+    at 0, so rendering a single event's completed/total - what
+    the UI did before - shows one layer's numbers, with the bar
     jumping back at every layer change.  This tracks the latest
     (total, completed) per digest and sums them: ``completed``
     and ``total`` on the enriched event are the whole model's.
-    ``percent`` is None whenever no layer total is known yet —
+    ``percent`` is None whenever no layer total is known yet -
     the UI then shows downloaded size + status and NO invented
     percentage.
     """
@@ -613,7 +613,7 @@ def _user_prompt(goal, observation, memory=None, history=None,
 
 
 # --------------------------------------------------------------------------
-# Cloud planners (v3.1) — opt-in, the user's own API key
+# Cloud planners (v3.1) - opt-in, the user's own API key
 # --------------------------------------------------------------------------
 
 def _preset(label, protocol, base_url, default_model, models,
@@ -625,8 +625,8 @@ def _preset(label, protocol, base_url, default_model, models,
 
 
 # The provider registry (v3.1): named presets over three wire
-# protocols — OpenAI-compatible chat completions, Gemini
-# generateContent, Anthropic messages — plus the two local servers.
+# protocols - OpenAI-compatible chat completions, Gemini
+# generateContent, Anthropic messages - plus the two local servers.
 # Model lists are curated starting points only: the user can always
 # type any model ID, and providers with a models endpoint can refresh
 # the list live.  A preset's base URL can be overridden per user
@@ -811,7 +811,7 @@ class _CloudPlannerBase:
     def _require_key(self):
         if not self.api_key and not self.key_optional:
             raise PlanError(
-                f"no API key configured for {self.label} — add one in "
+                f"no API key configured for {self.label} - add one in "
                 "Settings → AI Providers, or pick a local planner.")
 
     def fetch_models(self):
@@ -852,7 +852,7 @@ class _CloudPlannerBase:
 class OpenAICompatiblePlanner(_CloudPlannerBase):
     """The OpenAI chat-completions protocol.  Most providers speak it
     on their own base URL (DeepSeek, Groq, Mistral, OpenRouter, …),
-    and local servers like LM Studio do too — one class serves all."""
+    and local servers like LM Studio do too - one class serves all."""
 
     def _auth_headers(self):
         return ({"Authorization": f"Bearer {self.api_key}"}
@@ -952,7 +952,7 @@ CUSTOM_PROTOCOLS = tuple(_PROTOCOL_CLASSES)
 
 def validate_custom_provider(data):
     """Validate a user-defined provider definition (Settings → AI
-    Providers → Custom).  This is endpoint *configuration* only —
+    Providers → Custom).  This is endpoint *configuration* only -
     a name, a base URL, a protocol, a model, a key.  DeskDora never
     executes user-supplied code to reach a provider."""
     name = str(data.get("name") or "").strip()
@@ -1050,7 +1050,7 @@ class BuiltinPlanner:
     Supported goal shapes (case-insensitive):
       * "Organise folder <path> by type"
       * "Organise folder my <place> by type" / "Organise my <place>
-        folder" — resolved through resident memory (v2.0)
+        folder" - resolved through resident memory (v2.0)
       * "Set the appearance theme to <ThemeName>" / "Change theme to <X>"
       * "Enable/Disable event sounds in Appearance settings"
       * "Fill the form: name=..., email=..., city=... and submit"
@@ -1060,7 +1060,7 @@ class BuiltinPlanner:
 
     Parsing is *strict* (v1.1): a rule must consume the entire goal.
     A goal that is only partly understood raises PlanError ("I can't
-    parse this goal…") and nothing is executed — the agent never
+    parse this goal…") and nothing is executed - the agent never
     partially carries out a goal and then reports success.
     """
 
@@ -1088,7 +1088,7 @@ class BuiltinPlanner:
     def _resolve_folder(self, token):
         """A folder token from a goal: a literal path if it exists,
         else a remembered place (resident memory).  Unresolvable
-        tokens refuse honestly — the run must not organise the wrong
+        tokens refuse honestly - the run must not organise the wrong
         folder or silently do nothing."""
         import os
         path = os.path.expanduser(token)
@@ -1099,7 +1099,7 @@ class BuiltinPlanner:
             if resolved and os.path.isdir(resolved):
                 return resolved
             raise PlanError(
-                f"folder not found: {token} — and no remembered place "
+                f"folder not found: {token} - and no remembered place "
                 "matches that name. Nothing was executed.")
         return path
 
@@ -1212,15 +1212,15 @@ class BuiltinPlanner:
 
         Strict on purpose (the v1.1 parse fix): every character of the
         spec must be consumed by a field=value pair, a separator, or
-        the trailing submit marker.  Anything left over — a second
+        the trailing submit marker.  Anything left over - a second
         instruction glued onto the goal, an 'and'-separated field, a
-        truncated value — refuses the whole goal instead of silently
+        truncated value - refuses the whole goal instead of silently
         filling part of the form and reporting success.
         """
         if re.search(r"\s+then\s+", spec, flags=re.I):
             raise PlanError(
                 "I can't parse this goal: a form specification cannot "
-                "contain a 'then' chain — run the steps as separate "
+                "contain a 'then' chain - run the steps as separate "
                 "goals. Nothing was executed.")
         submit = False
         m = re.search(r"(?:\s+and)?\s+submit\s*$", spec, flags=re.I)
@@ -1238,7 +1238,7 @@ class BuiltinPlanner:
             if re.search(r"\w+\s*=", value):
                 raise PlanError(
                     f"I can't parse this goal: the value for "
-                    f"{field_name!r} contains another 'field=' — fields "
+                    f"{field_name!r} contains another 'field=' - fields "
                     "must be separated by commas. Nothing was executed.")
             if re.search(r"(?i)\b(?:and|then)\s+(?:delete|remove|erase|"
                          r"format|send|submit|open|click|press|type|"
@@ -1308,7 +1308,7 @@ class BuiltinPlanner:
 
         v1.1 parse fix: every grammar rule must consume the *entire*
         goal (full-string matches, and a residue check for the form
-        grammar).  v1.0 matched prefixes — a truncated or compound
+        grammar).  v1.0 matched prefixes - a truncated or compound
         goal could be partially executed and then reported as success
         (e.g. extra instructions glued after a form spec were silently
         dropped).  A goal that is not fully understood now raises
@@ -1373,7 +1373,7 @@ class BuiltinPlanner:
             phrase = m.group(1).strip()
             words = phrase.split()
             # An app name is a noun phrase of at most three words.
-            # Anything longer — or containing a conjunction — is a
+            # Anything longer - or containing a conjunction - is a
             # sentence this rule would otherwise swallow whole and
             # "open" as if it were an application (a v1.0 trap: the
             # article grammar's leftovers landed here).

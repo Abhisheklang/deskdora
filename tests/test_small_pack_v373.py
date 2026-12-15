@@ -1,9 +1,9 @@
-"""Small pack (v3.7.3) — global hotkey, settings backup, and
+"""Small pack (v3.7.3) - global hotkey, settings backup, and
 custom providers in the first-run wizard.
 
 User orders, 2026-11-19: (1) a configurable global hotkey
 summons DeskDora (default Ctrl+Alt+D) with a master toggle;
-(2) settings export/import as one deskdora-backup.json —
+(2) settings export/import as one deskdora-backup.json -
 secrets excluded, preview + confirm, a pre-import snapshot
 kept; (3) the wizard's AI step can add a custom provider
 through the SAME save path Settings uses.
@@ -362,6 +362,6 @@ def test_ui_guards_hotkey_backup_wizard_custom():
                    'id="wizCustKey"', 'id="wizCustModel"',
                    'id="wizCustAdd"', "wizAddCustom",
                    '"/api/custom-providers/" + pid',
-                   "Custom — your providers",
+                   "Custom - your providers",
                    "in the list?", "Add its API address"):
         assert needle in html, needle

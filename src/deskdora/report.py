@@ -1,5 +1,5 @@
 """Run report export (v3.3): any History run as one self-contained
-HTML file — goal, planner/model, source, every step with its
+HTML file - goal, planner/model, source, every step with its
 screenshot, the result, and timings.  No external references, so
 it views offline forever.  PDF is the browser's print path
 (Print → Save as PDF); there is deliberately no server-side PDF
@@ -18,7 +18,7 @@ from .planners import PROVIDER_REGISTRY
 
 def _planner_display(mode):
     if not mode:
-        return "—"
+        return "-"
     if mode == "builtin":
         return "Built-in"
     if mode.startswith("ollama:"):
@@ -108,7 +108,7 @@ def render_report(run_dir):
 
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<title>DeskDora run report — {esc(run_id)}</title>
+<title>DeskDora run report - {esc(run_id)}</title>
 <style>
 body{{font-family:Georgia,serif;background:#0a0a0a;color:#e8e8e8;
 margin:40px auto;max-width:1000px;padding:0 20px;line-height:1.5}}
@@ -133,7 +133,7 @@ td,th{{border-color:#bbb}}}}
 <tr><th>Goal</th><td>{esc(start.get('goal', ''))}</td></tr>
 <tr><th>Planner</th><td>{esc(_planner_display(start.get('planner_mode', '')))}</td></tr>
 <tr><th>Started via</th><td>{esc(start.get('source', 'ui'))}</td></tr>
-<tr><th>Started</th><td>{esc(_fmt_ts(t0)) if t0 else '—'}</td></tr>
+<tr><th>Started</th><td>{esc(_fmt_ts(t0)) if t0 else '-'}</td></tr>
 <tr><th>Duration</th><td>{(t1 - t0):.1f}s</td></tr>
 <tr><th>Result</th><td>{esc(end.get('status', 'unknown'))}</td></tr>
 <tr><th>Answer / reason</th><td>{esc(end.get('answer') or end.get('reason') or '')}</td></tr>

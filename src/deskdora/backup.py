@@ -2,13 +2,13 @@
 
 One JSON file (``deskdora-backup.json``) carrying the user's
 SETUP: the config, the routines, and the personal templates.
-Machine records — audit logs, run history — are not setup and
+Machine records - audit logs, run history - are not setup and
 are never included.
 
 Secrets are excluded BY CONSTRUCTION, on both directions:
 
 * every secret-shaped key, at any depth of the config (provider
-  presets and custom providers alike), is stripped on export —
+  presets and custom providers alike), is stripped on export -
   and stripped again on import, so even a hand-edited backup
   can't smuggle credentials in.  "Secret-shaped" is a name
   pattern, not one exact key: ``api_key``, ``apikey``,
@@ -23,7 +23,7 @@ will need re-entering after an import.
 
 Format: ``{"format": "deskdora-backup", "version": 1, ...}``.
 A different format or version is rejected with a plain message
-— no silent partial imports.
+- no silent partial imports.
 """
 from __future__ import annotations
 
@@ -166,10 +166,10 @@ def parse_backup(data):
     """Validate a would-be backup document; return it scrubbed
     and normalised.  Raises BackupError with the plain reason."""
     if not isinstance(data, dict):
-        raise BackupError("That file isn't a DeskDora backup — "
+        raise BackupError("That file isn't a DeskDora backup - "
                           "it doesn't contain a backup document.")
     if data.get("format") != FORMAT:
-        raise BackupError("That file isn't a DeskDora backup — "
+        raise BackupError("That file isn't a DeskDora backup - "
                           "its format stamp doesn't match.")
     version = data.get("version")
     if version != VERSION:
@@ -215,7 +215,7 @@ def parse_backup(data):
 
 
 def preview_backup(doc):
-    """What an import of this (parsed) backup would change —
+    """What an import of this (parsed) backup would change -
     the summary the user confirms against."""
     config = doc["config"]
     providers = []

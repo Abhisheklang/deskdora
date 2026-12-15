@@ -1,6 +1,6 @@
 """Connection-failure pop-ups (v3.3): pre-flight checks, cause
 classification against a local mock provider, the pop-up payload
-shape, the companion mirror via /api/status, and the hard rule —
+shape, the companion mirror via /api/status, and the hard rule -
 no silent planner switch, ever."""
 import json
 import threading

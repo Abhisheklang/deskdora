@@ -1,7 +1,7 @@
 """The DeskDora benchmark: ~25 standard desktop tasks, defined as data
 (setup + goal + end-state assertion), executed on a real
 desktop session by the same runner discipline as the gate.  Results are published exactly as
-measured — passes, failures, and the reasons — in BENCHMARK.md.
+measured - passes, failures, and the reasons - in BENCHMARK.md.
 
 Run with:  deskdora bench [--planner builtin] [--limit N]
 """
@@ -265,10 +265,10 @@ def benchmark_tasks():
     add(Task("b22-unknown-goal", "Unsupported goal (defragment)",
              "Defragment the hard drive and optimise the system registry",
              lambda ctx: None,
-             lambda ctx, run: (False, "no end state — unsupported goal")))
+             lambda ctx, run: (False, "no end state - unsupported goal")))
     add(Task("b23-web-missing", "Web: article that does not exist",
              "Open the article about Atlantis and report its capital",
-             lambda ctx: None, _web_variant("capital", "—")))
+             lambda ctx: None, _web_variant("capital", "-")))
 
     # Messy real-world case: a subfolder already exists before organising.
     def _pre_setup(ctx):

@@ -1,7 +1,7 @@
 """DeskDora API key + provider settings endpoints (v3.1).
 
 The API key is verified at the ASGI level with a TestClient
-presenting a non-loopback client host — the same fact the middleware
+presenting a non-loopback client host - the same fact the middleware
 checks in production (the companion-PIN tests use the same trick).
 """
 import json
@@ -39,7 +39,7 @@ def test_store_generate_verify_revoke(tmp_path):
     status = store.status()
     assert status["configured"] is True
     assert status["last4"] == key[-4:]
-    # Only the hash is on disk — the key itself is nowhere in the file.
+    # Only the hash is on disk - the key itself is nowhere in the file.
     assert key not in (tmp_path / "api-key.json").read_text()
     store.revoke()
     assert store.verify(key) is False
