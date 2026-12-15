@@ -49,6 +49,7 @@ jobs:
           path: deskdora-windows-x64.zip
 
   macos:
+    needs: [publish]
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -64,13 +65,14 @@ jobs:
           printf 'from deskdora.cli import main\nraise SystemExit(main())\n' > entry.py
           pyinstaller --noconfirm --onefile --name deskdora --add-data "src/deskdora/static:deskdora/static" entry.py
           cd dist && zip ../deskdora-macos-arm64.zip deskdora
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: deskdora-macos-arm64.zip
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" deskdora-macos-arm64.zip --repo "$GITHUB_REPOSITORY" --clobber
 
   publish:
-    needs: [linux-deb, windows, macos]
+    needs: [linux-deb, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
