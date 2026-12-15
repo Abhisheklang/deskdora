@@ -40,10 +40,14 @@ def test_defaults_match_spec():
     assert sounds.DEFAULT_SOUNDS["enabled"] is True
     assert ev["run_completed"] == "chime"
     assert ev["run_failed"] == "low"
-    assert ev["confirmation_waiting"] == "bell"
+    assert ev["confirmation_waiting"] == "knock"
     assert ev["queue_finished"] == "harp"
-    for off in ("app_opened", "command_sent", "companion_connected",
-                "command_received"):
+    assert ev["app_opened"] == "soft"
+    assert ev["run_started"] == "tap"
+    assert sounds.DEFAULT_SOUNDS["volume"] == 35
+    assert ev["companion_connected"] == "link"
+    assert ev["command_received"] == "ping"
+    for off in ("command_sent",):
         assert ev[off] == "off", off
     # Every default is a real tone or off — nothing unplayable.
     for tone in ev.values():
@@ -80,7 +84,7 @@ def test_resolve_event_off_silences_only_that_event():
     c = cfg({"run_completed": "off"})
     assert sounds.resolve_tone(c, "run_completed") is None
     assert sounds.resolve_tone(c, "run_failed") == "low"
-    assert sounds.resolve_tone(c, "confirmation_waiting") == "bell"
+    assert sounds.resolve_tone(c, "confirmation_waiting") == "knock"
 
 
 def test_resolve_unknown_event_is_silent():
@@ -88,7 +92,8 @@ def test_resolve_unknown_event_is_silent():
 
 
 def test_resolve_default_off_events_are_silent():
-    assert sounds.resolve_tone(cfg(), "app_opened") is None
+    assert sounds.resolve_tone(cfg(), "app_opened") == "soft"
+    assert sounds.resolve_tone(cfg(), "run_started") == "tap"
     assert sounds.resolve_tone(cfg(), "command_sent") is None
 
 
@@ -103,7 +108,7 @@ def test_legacy_booleans_migrate():
     assert merged["events"]["run_completed"] == "chime"
     assert merged["events"]["run_failed"] == "off"
     # Switched on before the upgrade — stays on, with a tone.
-    assert merged["events"]["app_opened"] == "chime"
+    assert merged["events"]["app_opened"] == "soft"
 
 
 def test_unknown_stored_tone_falls_back_to_default():
@@ -190,7 +195,7 @@ def test_confirmation_tone_fires_when_confirmation_is_asked(mgr):
         time.sleep(0.05)
     assert mgr.pending is not None
     assert len(tones) == 1
-    assert tones[0]["tone"] == "bell"
+    assert tones[0]["tone"] == "knock"
     mgr.answer_confirmation(mgr.pending["id"], True)
     thread.join(timeout=10)
     assert result["approved"] is True

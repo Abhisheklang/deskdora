@@ -213,7 +213,7 @@ def test_failure_fires_its_own_tone_not_the_completion_one(
     assert "DeskDora — run completed" not in notes
 
 
-def test_killed_run_dispatches_no_tone(rig, monkeypatch):
+def test_killed_run_dispatches_no_completion_tone(rig, monkeypatch):
     mgr, tones, _notes = rig
     driver = FakeDriver(block_first_key=True)
     install(mgr, monkeypatch, driver, KEY_PLAN)
@@ -222,7 +222,9 @@ def test_killed_run_dispatches_no_tone(rig, monkeypatch):
     mgr.trip_kill()
     assert wait_until(lambda: not mgr.state["running"])
     assert mgr.state["result"]["status"] == "killed"
-    assert tones() == []
+    # The task-started tone already sounded; a killed run adds
+    # no completion or problem tone on top of it.
+    assert tones() == [("run_started", "tap")]
     driver.release.set()
 
 

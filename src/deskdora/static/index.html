@@ -3001,14 +3001,20 @@ const TONES_JS = {
   soft: [[392.00, 0, 0.18], [523.25, 0.14, 0.30]],
   pop: [[1174.66, 0, 0.08], [880.00, 0.07, 0.14]],
   low: [[220.00, 0, 0.20], [164.81, 0.16, 0.32]],
+  tap: [[659.25, 0, 0.22]],
+  knock: [[587.33, 0, 0.14], [587.33, 0.20, 0.20]],
+  link: [[440.00, 0, 0.14], [880.00, 0.16, 0.26]],
+  ping: [[1567.98, 0, 0.07], [1567.98, 0.12, 0.07]],
 };
 const TONE_OPTIONS_UI = [["chime", "Chime"], ["harp", "Harp"],
-  ["bell", "Bell"], ["soft", "Soft"], ["pop", "Pop"], ["low", "Low"],
+  ["bell", "Bell"], ["soft", "Soft"], ["pop", "Pop"], ["low", "Low"], ["tap", "Tap"],
+  ["knock", "Knock"], ["link", "Link"], ["ping", "Ping"],
   ["off", "Off"]];
-const DEFAULT_TONE_JS = { run_completed: "chime", run_failed: "low",
-  confirmation_waiting: "bell", queue_finished: "harp",
-  app_opened: "off", companion_connected: "off",
-  command_received: "off", command_sent: "off" };
+const DEFAULT_TONE_JS = { app_opened: "soft", run_started: "tap",
+  run_completed: "chime", run_failed: "low",
+  confirmation_waiting: "knock", queue_finished: "harp",
+  companion_connected: "link",
+  command_received: "ping", command_sent: "off" };
 let audioCtx = null;
 function toneContext() {
   if (!audioCtx) {
@@ -3029,7 +3035,7 @@ function playTone(toneId, volume) {
   if (!ctx) return false;
   const master = ctx.createGain();
   master.gain.value =
-    Math.max(0, Math.min(100, volume ?? 70)) / 100 * 0.5;
+    Math.max(0, Math.min(100, volume ?? 35)) / 100 * 0.5;
   master.connect(ctx.destination);
   const t0 = ctx.currentTime + 0.01;
   notes.forEach(([freq, start, dur]) => {
@@ -3065,15 +3071,16 @@ function consumeToneEvents(st) {
 
 /* sounds settings */
 const SOUND_EVENTS_UI = [
-  ["app_opened", "App opened"], ["run_completed", "Run completed"],
-  ["run_failed", "Run failed"], ["confirmation_waiting", "Confirmation waiting"],
-  ["companion_connected", "Companion connected"],
-  ["command_received", "Command from phone"],
+  ["app_opened", "App opened"], ["run_started", "Task started"],
+  ["run_completed", "Task done"],
+  ["run_failed", "Problem"], ["confirmation_waiting", "Confirmation needed"],
+  ["companion_connected", "Phone connected"],
+  ["command_received", "Command sent from phone"],
   ["command_sent", "Command sent from desktop"],
   ["queue_finished", "Queue finished"]];
 function buildSoundRows(snd) {
   $("#sndMaster").checked = snd.enabled !== false;
-  $("#sndVolume").value = snd.volume ?? 70;
+  $("#sndVolume").value = snd.volume ?? 35;
   const events = snd.events || {};
   $("#sndRows").innerHTML = SOUND_EVENTS_UI.map(([ev, label]) => {
     let val = events[ev];
@@ -3099,7 +3106,7 @@ function collectSounds() {
   const events = {};
   document.querySelectorAll(".snd-tone").forEach(c => { events[c.dataset.ev] = c.value; });
   return { enabled: $("#sndMaster").checked,
-           volume: Number($("#sndVolume").value || 70), events };
+           volume: Number($("#sndVolume").value || 35), events };
 }
 document.addEventListener("click", (e) => {
   const t = e.target.closest(".snd-test");
@@ -3110,7 +3117,7 @@ document.addEventListener("click", (e) => {
     const sel = document.querySelector(
       `.snd-tone[data-ev="${t.dataset.ev}"]`);
     if (sel && sel.value !== "off")
-      playTone(sel.value, Number($("#sndVolume").value || 70));
+      playTone(sel.value, Number($("#sndVolume").value || 35));
   }
   const chip = e.target.closest("[data-deny-suggest]");
   if (chip) {

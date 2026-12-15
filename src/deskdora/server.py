@@ -861,6 +861,7 @@ class RunManager:
 
         self.thread = threading.Thread(target=_work, daemon=True)
         self.thread.start()
+        self.emit_tone("run_started", load_config())
         self._fire_event("run_started", {"goal": goal,
                                          "source": source,
                                          "planner": mode})

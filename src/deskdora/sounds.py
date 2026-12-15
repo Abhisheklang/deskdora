@@ -53,28 +53,37 @@ TONES = {
             [(1174.66, 0.0, 0.08), (880.00, 0.07, 0.14)]),
     "low": ("Low — two falling notes",
             [(220.00, 0.0, 0.20), (164.81, 0.16, 0.32)]),
+    "tap": ("Tap — one soft note",
+            [(659.25, 0.0, 0.22)]),
+    "knock": ("Knock — two mid notes",
+              [(587.33, 0.0, 0.14), (587.33, 0.20, 0.20)]),
+    "link": ("Link — low note, then high",
+             [(440.00, 0.0, 0.14), (880.00, 0.16, 0.26)]),
+    "ping": ("Ping — two short high notes",
+             [(1567.98, 0.0, 0.07), (1567.98, 0.12, 0.07)]),
 }
 
 OFF = "off"
 
-# event id -> (label, default tone).  Completion MUST sound by
-# default — silence on success was the user's complaint — and so
-# do failure and confirmation; the chatty events stay off, as
-# they were by default before.
+# event id -> (label, default tone).  The main events sound by
+# default at a quiet volume: app opened, task started, task
+# done, problem and confirmation needed.  The chatty companion
+# events stay off until the user picks a tone for them.
 SOUND_EVENTS = {
-    "run_completed": ("Run completed", "chime"),
-    "run_failed": ("Run failed", "low"),
-    "confirmation_waiting": ("Confirmation waiting", "bell"),
+    "app_opened": ("App opened", "soft"),
+    "run_started": ("Task started", "tap"),
+    "run_completed": ("Task done", "chime"),
+    "run_failed": ("Problem", "low"),
+    "confirmation_waiting": ("Confirmation needed", "knock"),
     "queue_finished": ("Queue finished", "harp"),
-    "app_opened": ("App opened", OFF),
-    "companion_connected": ("Companion connected", OFF),
-    "command_received": ("Command received from phone", OFF),
+    "companion_connected": ("Phone connected", "link"),
+    "command_received": ("Command sent from phone", "ping"),
     "command_sent": ("Command sent from desktop", OFF),
 }
 
 DEFAULT_SOUNDS = {
     "enabled": True,
-    "volume": 70,
+    "volume": 35,
     "events": {event: spec[1] for event, spec in SOUND_EVENTS.items()},
 }
 
