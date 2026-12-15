@@ -122,7 +122,7 @@ def overlay_state(status):
             "goal": "Task queue",
             "percent": None,
             "steps_text": f"{progress.get('queue_total', 0)} WAITING",
-            "status_text": ("HALTED — KILL SWITCH" if halted
+            "status_text": ("STOPPED" if halted
                             else "PAUSED" if qpaused else "QUEUED"),
             "planner_display": disp,
             "can_stop": True,

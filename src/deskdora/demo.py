@@ -572,7 +572,7 @@ class ReplayEngine:
                       "category": entry.get("category", ""),
                       "confirmed": None, "ok": False, "detail": ""}
             if self.kill_check is not None and self.kill_check():
-                status, reason = "killed", "kill switch tripped"
+                status, reason = "killed", "stopped by user"
                 record["detail"] = reason
                 results.append(record)
                 break

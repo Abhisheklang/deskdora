@@ -961,7 +961,7 @@ class RunManager:
             time.sleep(0.05)
         self._force_clear(
             generation,
-            "kill switch tripped but the current step did not "
+            "stopped, but the current step did not "
             f"return within {self.kill_grace_seconds:g}s — the "
             "run was force-cleared by the kill watchdog")
 
@@ -1054,7 +1054,7 @@ class RunManager:
             if wedged:
                 self._force_clear(
                     generation,
-                    "kill switch tripped; the run was force-cleared "
+                    "stopped; the run was cleared "
                     "on reset after the grace period")
             with self.lock:
                 if self.state["running"]:

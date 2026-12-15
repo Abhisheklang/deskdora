@@ -123,15 +123,15 @@ def chunk_text(text, max_chars=MAX_CHUNK_CHARS):
 # for help retrieval.  Each section is one citable chunk.
 HELP_DOCS = [
     ("Confirmations",
-     "DeskDora asks before destructive actions. Deleting, moving "
+     "DeskDora asks before deleting, sending, submitting or "
+     "installing. Deleting, moving "
      "over an existing file, sending a message and anything that "
      "spends money always need a person to confirm. Money can "
-     "never be set to free-run in Settings under Autonomy. There "
-     "is no switch that turns confirmation off."),
+     "always ask first in Settings under Autonomy."),
     ("Autonomy categories",
      "Settings under Autonomy sets files, apps, web, messages and "
-     "money to free-run, confirm first, or never. The per-app deny "
-     "list in Settings blocks named apps completely, whatever the "
+     "money to run, ask first, or not run. The per-app list in "
+     "Settings names apps the agent should not use, whatever the "
      "category setting says."),
     ("Memory and places",
      "The Memory view holds named places, app habits and goal "

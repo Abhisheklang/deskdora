@@ -1402,7 +1402,7 @@ class Agent:
                     "answers": {}, "steps_executed": 0}
         except StepFailure as exc:
             # Steering abort or kill switch before planning ended.
-            status = "killed" if "kill switch" in str(exc) else "failed"
+            status = "killed" if "stopped by user" in str(exc) else "failed"
             self.log.finish(status, reason=str(exc))
             return {"status": status, "reason": str(exc),
                     "answers": {}, "steps_executed": 0}
@@ -1613,7 +1613,7 @@ class Agent:
                 status = "success"  # plan ran to completion without done
         except StepFailure as exc:
             status, reason = "failed", str(exc)
-            if "kill switch" in reason:
+            if "stopped by user" in reason:
                 status = "killed"
         except Exception as exc:  # never crash without a log line
             status, reason = "failed", f"unexpected: {type(exc).__name__}: {exc}"
