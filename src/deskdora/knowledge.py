@@ -127,7 +127,8 @@ HELP_DOCS = [
      "installing. Deleting, moving "
      "over an existing file, sending a message and anything that "
      "spends money always need a person to confirm. Money can "
-     "always ask first in Settings under Autonomy."),
+     "always ask first in Settings under Autonomy. Money "
+     "cannot be set to free-run."),
     ("Autonomy categories",
      "Settings under Autonomy sets files, apps, web, messages and "
      "money to run, ask first, or not run. The per-app list in "
