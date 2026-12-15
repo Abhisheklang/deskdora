@@ -1534,6 +1534,41 @@ def best_of_n_plans(planner, goal, observation, n=3, history=None,
     return best, ranked
 
 
+class FastPlanner:
+    """Direct-action planner: built-in rules first, one model call
+    only when the goal needs it. No reflection, no best-of-N, no
+    retry sampling. Confirmation stays with the agent gate."""
+
+    def __init__(self, planner, known_apps=None, memory=None):
+        self._planner = planner
+        self._builtin = BuiltinPlanner(known_apps, memory=memory)
+        self.name = "fast"
+        self.used_direct = False
+
+    def __getattr__(self, item):
+        return getattr(self._planner, item)
+
+    @property
+    def model(self):
+        model = getattr(self._planner, "model", None)
+        if model is None:
+            raise AttributeError("model")
+        return model
+
+    def plan(self, goal, observation, history=None):
+        try:
+            plan = self._builtin.plan(goal, observation,
+                                      history=history)
+            self.used_direct = True
+            return plan
+        except PlanError:
+            self.used_direct = False
+            if isinstance(self._planner, BuiltinPlanner):
+                raise
+            return self._planner.plan(goal, observation,
+                                      history=history)
+
+
 class BestOfNPlanner:
     """Planner wrapper that samples several plans and returns
     the one the deterministic judge scores highest.  The ranking

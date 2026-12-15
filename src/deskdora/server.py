@@ -42,7 +42,8 @@ from .backup import (BackupError, build_backup, parse_backup,
 from .gguf import (GgufError, check_model_file,
                    model_name_from_filename, validate_model_name)
 from .hotkey import parse_combo
-from .planners import (PROVIDER_REGISTRY, OllamaPlanner, PlanError,
+from .planners import (FastPlanner, PROVIDER_REGISTRY,
+                       OllamaPlanner, PlanError,
                        PullAggregator, get_planner,
                        make_provider_planner,
                        validate_custom_provider)
@@ -95,6 +96,7 @@ DEFAULT_CONFIG = {
     # Global hotkey (v3.7.3): bound by the window process on X11
     # while the app runs; see hotkey.py for the platform truth.
     "hotkey": {"enabled": True, "combo": "Ctrl+Alt+D"},
+    "fast_mode": False,        # direct action, one planning pass
     "dry_run_default": False,    # plan approval before runs, by default
     "app_deny_list": [],         # per-app permissions: denied app names
     "feature_app_permissions": True,  # master switch for the deny list
@@ -705,6 +707,12 @@ class RunManager:
                     mode, model=cfg["model"], known_apps=base_known_apps(),
                     memory=self.memory, providers=cfg.get("providers"),
                     customs=cfg.get("custom_providers"))
+                fast = bool(cfg.get("fast_mode"))
+                if fast:
+                    planner = FastPlanner(
+                        planner, known_apps=base_known_apps(),
+                        memory=self.memory)
+                    mode_label = "fast:" + mode_label
                 gate = ConfirmationGate(self.ui_policy)
                 log = RunLog(RUNS_DIR, goal, mode_label, source=source)
                 from .drivers import get_driver
@@ -738,7 +746,9 @@ class RunManager:
                               autonomy=policy, pause_gate=self.pause_gate,
                               denied_apps=denied,
                               recovery_enabled=bool(
-                                  cfg.get("self_recovery", True)),
+                                  cfg.get("self_recovery", True))
+                              and not fast,
+                              reflect_enabled=False,
                               cancel_event=cancel_event,
                               mcp_manager=mcp_manager,
                               plugin_registry=plugin_registry,

@@ -802,6 +802,7 @@ input[type=text],textarea{font-family:var(--ui)}
             <span class="mono-lab">Planner</span>
             <div class="dd" id="plannerSelect" data-dd aria-label="Planner"><span data-dd-option data-value="">Auto</span><span data-dd-option data-value="builtin">Built-in</span><span data-dd-option data-value="ollama">Ollama (local LLM)</span></div>
             <label class="mono-lab" style="margin-left:10px;cursor:pointer"><input type="checkbox" id="dryRunChk" style="accent-color:var(--lime)"> Review plan first</label>
+            <label class="mono-lab" style="margin-left:10px;cursor:pointer"><input type="checkbox" id="fastModeChk" style="accent-color:var(--lime)"> Fast mode</label>
             <span class="mono-lab" style="margin-left:10px">Try</span>
             <button class="chip" data-goal="Organise folder ~/Downloads by type">Tidy a folder</button>
             <button class="chip" data-goal="Fill the form: name=Ada Lovelace, email=ada@example.org, city=Pune and submit">Fill a form</button>
@@ -1359,6 +1360,9 @@ input[type=text],textarea{font-family:var(--ui)}
         <div class="frow2"><span class="mono-lab">Plan review</span>
           <label class="switch"><input type="checkbox" id="featDryRun"><i></i></label>
           <span class="hint">Review and untick plan steps before every run (dry-run by default).</span></div>
+        <div class="frow2"><span class="mono-lab">Fast mode</span>
+          <label class="switch"><input type="checkbox" id="featFast"><i></i></label>
+          <span class="hint">Direct action in one planning pass. Confirmation before important actions stays on.</span></div>
         <div class="frow2"><span class="mono-lab">Self-recovery</span>
           <label class="switch"><input type="checkbox" id="featRecovery"><i></i></label>
           <span class="hint">One alternative attempt when a step fails, logged in the run.</span></div>
@@ -2261,6 +2265,9 @@ async function pollStatus() {
   try {
     const st = await (await fetch("/api/status")).json();
     renderPermission(st.permission);
+    const fm = $("#fastModeChk");
+    if (fm && document.activeElement !== fm)
+      fm.checked = !!(st.config || {}).fast_mode;
     const running = !!st.state.running;
     const wasRunning = S.running;
     S.running = running;
@@ -3768,6 +3775,8 @@ async function loadConfig() {
   $("#featAnim").checked = cfg.feature_animations !== false;
   // v3.3 settings
   $("#featDryRun").checked = !!cfg.dry_run_default;
+  $("#featFast").checked = !!cfg.fast_mode;
+  $("#fastModeChk").checked = !!cfg.fast_mode;
   $("#featRecovery").checked = cfg.self_recovery !== false;
   $("#featAsk").checked = cfg.feature_ask_screen !== false;
   $("#featAppPerms").checked = cfg.feature_app_permissions !== false;
@@ -4307,12 +4316,20 @@ featWire("#featMcp", "feature_mcp");
 featWire("#featApi", "feature_api");
 featWire("#featAnim", "feature_animations");
 featWire("#featDryRun", "dry_run_default");
+featWire("#featFast", "fast_mode", "#fastModeChk", "checked");
 featWire("#featRecovery", "self_recovery");
 featWire("#featAsk", "feature_ask_screen");
 featWire("#featAppPerms", "feature_app_permissions");
 featWire("#featUndo", "feature_undo");
 featWire("#featNotify", "feature_notifications");
 featWire("#featEstimates", "feature_estimates");
+$("#fastModeChk").addEventListener("change", async (e) => {
+  $("#featFast").checked = e.target.checked;
+  await fetch("/api/config", { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ fast_mode: e.target.checked }) });
+  pollStatus();
+});
 $("#shareToggle").addEventListener("change", async (e) => {
   await fetch("/api/config", { method: "POST",
     headers: {"Content-Type": "application/json"},
