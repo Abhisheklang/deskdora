@@ -4,39 +4,39 @@
 
 **Desktop agent for Linux (Ubuntu/GNOME) that operates your computer from plain-language tasks: accessibility-tree grounding, Ollama-powered planning on your own machine, optional cloud planners via your own API key, a phone companion on your local network, confirmation before destructive actions, and an audit log of every action.**
 
-DeskDora is an open-source agent for Linux desktops. You type a task in plain words, for example *"Organise folder ~/Downloads by type"* or *"Fill the form: name=..., email=..., city=... and submit"*, and it does the work itself: opening apps, pressing buttons, filling fields, reading the screen back to you. There are no scripts to write and no macros to record, and it does not work from screenshots.
+DeskDora is an open-source agent for Linux desktops. You type a task in plain words, for example *"Organise folder ~/Downloads by type"* or *"Fill the form: name=..., email=..., city=... and submit"*, and it does the work itself: opening apps, pressing buttons, filling fields, reading the screen back to you. There are no scripts to write and no macros to record, The accessibility tree is the first source it reads; when a surface exposes no elements, a local OCR fallback reads text from a screenshot on the same machine.
 
 Planning runs on your machine by default, with a local model via Ollama or the built-in planner, which needs no model at all, and nothing leaves the machine by default. Two paths are optional and run online. The first is cloud planners (v3.1): if you add your own API key for a provider and select it, your goal and a text summary of your screen go to that provider, and not otherwise. The phone companion (v3.0) reaches DeskDora over your local network only, behind a pairing PIN, with no cloud relay. Either way it is the same app, with the same confirmation rules.
 
-DeskDora runs on Linux only. Ubuntu with GNOME on Xorg is the reference setup; a Wayland driver exists through the desktop portals. There are no macOS or Windows versions and none are planned, because every driver in this project targets Linux.
+Linux is the reference platform: Ubuntu with GNOME on Xorg, with a Wayland driver through the desktop portals. Windows, macOS and Android drivers are included as well; they carry the same interface and report their own platform status in Diagnostics, and Linux remains the platform DeskDora is developed and verified on.
 
-![DeskDora's main window on Ubuntu, describe a task, watch every step in the activity feed](docs/screenshots/main-window.png)
+![DeskDora main window, describe a task and watch every step in the activity feed](docs/screenshots/main-window.png)
 
 ## See it in action
 
-A complete run, start to finish, DeskDora launched from the desktop, the setup wizard, and a folder organised end to end: [watch the recording](docs/media/deskdora-demo.mp4) (4 min 37 s, no sound).
+A short recording of the running app, through Memory, Benchmark, History, Settings and the phone companion: [deskdora-web.mp4](docs/media/deskdora-web.mp4).
 
 ### Screenshots
 
-**The setup wizard's AI step**, local model or cloud planner, explained before you pick:
+**History**, every past task as a thread you can reopen:
 
-![DeskDora setup wizard, choosing between a local Ollama model and a cloud planner](docs/screenshots/wizard-ai-step.png)
+![DeskDora History, past tasks as reopenable conversation threads](docs/screenshots/history.png)
 
-**A run in progress**, the activity feed stepping, the edge light lit around the screen, the floating window in the corner:
+**Memory and search**, indexed documents, recent activity and element documentation, searched on this machine:
 
-![DeskDora running a task on Ubuntu, live activity feed, edge light and floating control window](docs/screenshots/run-in-progress.png)
+![DeskDora Memory, document search and indexed files](docs/screenshots/memory.png)
 
-**Finished**, the WORK DONE card, with the step count and the time it took:
+**Benchmark**, task specs with checks scored against the end state, plus local fixture tasks you can run from the app:
 
-![DeskDora's WORK DONE card after a completed desktop task](docs/screenshots/work-done.png)
+![DeskDora Benchmark, fixture tasks and their checks](docs/screenshots/benchmark.png)
 
-**Phone companion, live run**, the same agent, watched and controlled from a phone on your local network: progress, step count, and Freeze / Resume / Reset / Stop:
+**Settings**, including the sandbox desktop and cost caps for paid planners:
 
-![DeskDora phone companion during a live run, progress, step count and remote stop controls](docs/screenshots/companion-live-run.png)
+![DeskDora Settings, sandbox controls and cost caps](docs/screenshots/settings.png)
 
-**Phone companion, confirmation**, a destructive step pauses the run and asks on the phone first; nothing happens until you tap Confirm:
+**Phone companion**, the same agent watched and controlled from a phone on your local network:
 
-![DeskDora phone companion asking for confirmation before a submit action](docs/screenshots/companion-confirmation.png)
+![DeskDora phone companion, agent state and task controls](docs/screenshots/companion.png)
 
 ## How DeskDora works: the accessibility tree, not screenshots
 
@@ -44,7 +44,7 @@ Computer-use agents that work from screenshots have to guess pixel coordinates, 
 
 DeskDora reads the desktop through the operating system's **accessibility tree (AT-SPI)**: every window, button, text field and menu as a numbered, labelled element. The planner picks an element by number. A button is clicked because it is the button, not because it sits at (412, 308).
 
-The trade-off is stated plainly. There is no vision fallback. A surface the accessibility tree can't describe is a surface DeskDora cannot work with, and it says so instead of improvising (see Honest limits).
+When the tree comes back empty, for example on a canvas app or a remote desktop, DeskDora falls back to reading the screenshot with local OCR (tesseract, when installed) and offers the planner numbered text marks. Clicking a mark is a coordinate click, so it always asks for confirmation first. Nothing is uploaded for OCR.
 
 When it cannot proceed, the run stops and says why: element not found, a goal it can't plan, a confirmation denied. It does not click at random and hope.
 
@@ -60,10 +60,10 @@ An agent that can operate your whole PC can also delete your files, so the limit
 
 ## Install DeskDora on Ubuntu
 
-**Installable app (Ubuntu 24.04):** download `deskdora_3.7.3_amd64.deb` from the [Releases page](https://github.com/Abhisheklang/deskdora/releases), then:
+**Installable app (Ubuntu 24.04):** download `deskdora_3.8.0_amd64.deb` from the [Releases page](https://github.com/Abhisheklang/deskdora/releases), then:
 
 ```bash
-sudo apt install ./deskdora_3.7.3_amd64.deb
+sudo apt install ./deskdora_3.8.0_amd64.deb
 ```
 
 Launch **DeskDora** from your applications menu. It starts the local service and opens a native GTK window, no browser involved. The package is self-contained: its Python dependencies are bundled into a private virtualenv, so installation needs no network beyond apt's own archives. (Build it yourself with `packaging/build-deb.sh`.)
@@ -117,8 +117,8 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 - **First-run setup wizard** (v3.6.0): your name, light or dark theme, your AI (the offline/online choice explained *before* you pick), and the safety rules in plain words. Every step can be skipped; re-run it any time from Settings
 - **Light and dark themes** (v3.5.0): the whole app, floating window and companion included; light is the default, the original dark Control Room theme is one switch away
 - **Whole-desktop control**: file manager, settings, browser, office apps, terminal: anything that exposes an accessibility tree
-- **Grounding: the accessibility tree only**: the planner picks numbered elements from the tree, never pixels guessed from a screenshot
-- **Linux drivers**: X11 (AT-SPI + xdotool, the reference driver) and Wayland (AT-SPI + xdg-desktop-portal, v1.1; its real level depends on the compositor and is probed at runtime, never assumed)
+- **Grounding: accessibility tree first**: the planner picks numbered elements from the tree. When the tree is empty, local OCR marks from a screenshot are offered instead, and clicking one always confirms first
+- **Drivers**: Linux X11 (AT-SPI + xdotool, the reference driver), Linux Wayland (AT-SPI + xdg-desktop-portal; its real level depends on the compositor and is probed at runtime), Windows (UI Automation), macOS (Accessibility) and Android (adb). Each driver reports what it implements and whether it has run on real hardware
 - **Chat history** (v3.2): every past task as a conversation thread: your goal, the plan, each step, the result. Searchable, reopenable, with *Run again* and delete
 - **Task queue** (v3.2): line up several tasks and they run in order, each with its own planner, status and history thread. One desktop has one pointer and one keyboard, so queued tasks take turns, the queue never pretends to run things in parallel. Pause, reorder, remove; the kill switch halts the whole queue
 - **Freeze, resume, reset** (v3.2): pause a run at a step boundary (never mid-action) from the app, the companion or the floating window. After a kill, *Resume* continues the queue, a killed run is never fake-resumed; it restarts cleanly or not at all
@@ -166,6 +166,21 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 - **Backup & restore** (v3.7.3): export settings, providers, routines and templates as one file and import them on another machine. API keys are never written into a backup; an import previews what will change, asks first, and snapshots your current setup so it can be restored
 - **Benchmark**: 25 standard desktop tasks, every result checked against the task's end state; results published in [BENCHMARK.md](BENCHMARK.md), failures included
 
+### More ways to work
+
+- **Browser DOM grounding**: with the optional Playwright extra, DeskDora can open a page in a controlled browser and read its elements from the DOM. Navigation, clicks and typing in that browser go through the same confirmation gate as desktop actions, and password fields are refused
+- **MCP client**: DeskDora can call tools on MCP servers you configure in `mcp-servers.json`. The planner sees the configured tools, mutating calls ask for confirmation with the arguments shown, and tool results are treated as untrusted data
+- **Skills, plugins and hooks**: add-ons live in a folder in the data directory and are off until you enable them and grant their declared permissions. Skills are instructions the planner reads, plugins contribute skills and routine templates, and hooks run one command on a run event (started, finished, confirmation needed, kill tripped)
+- **Webhooks**: outbound deliveries tell another program about run events, signed so the receiver can verify them. A signed inbound webhook can start a task or trip the kill switch; it can never approve anything, and the run it starts still pauses for the usual confirmations
+- **Demonstration replay**: a finished run can be recorded as a demonstration and replayed later with no model calls. Destructive and money steps confirm again on every replay
+- **Reflection and exactly-once writes**: after a step, DeskDora can check the screen again and report whether the step did what it claimed. Write steps can be recorded in a ledger so a retry or replan does not send, submit or pay twice
+- **Planning depth**: token and cost budgets with caps in Settings, steering a run while it works, structured questions when the agent needs a decision, a no-progress circuit breaker, and task graphs split across subagents on the same desktop
+- **Knowledge search**: index documents and search them, past runs, help text and element documentation from the Memory view, with answers that cite their sources. Web search works through a provider you configure, and stays off until you do
+- **Sandbox desktop**: a nested desktop session with its own home folder, checkpoints you can snapshot and restore, and a takeover control that pauses the agent so a person can drive
+- **Benchmark harness**: desktop task specs and local fixture tasks, scored by checks against the end state, runnable from the Benchmark view or the command line
+- **Doctor, updater and credentials**: `deskdora doctor` reports what is wrong and the fix, the update check verifies a downloaded package against its published checksum and leaves installing to you, and credentials can live in the system keyring instead of a file
+- **Python SDK**: a small client for the local service, for scripts that want to start tasks and read status with the same limits as the UI
+
 ## Programmatic access: API key & MCP
 
 **API key.** Settings → Access → *Generate key* shows a key once; only its hash is kept. Present it as `X-Api-Key: <key>` (or an `Authorization: Bearer <key>` header) to call the HTTP API from scripts and other tools, start runs, read status and run logs, answer confirmations. Revoking it takes effect immediately.
@@ -190,7 +205,7 @@ Tools: `run_task`, `get_status`, `list_runs`, `get_run_log`, `approve_confirmati
 - The X11 driver is the reference driver. The Wayland driver's real-world level depends on the compositor's portal backend (see the session note above). GNOME is the reference desktop; other AT-SPI desktops (KDE, Cinnamon) use the same driver.
 - The edge light's soft glow needs a compositor; without one it renders as a plain border.
 - Companion screen share runs at a few frames per second, enough to monitor a run, not smooth video.
-- Some widgets expose their rows poorly to the accessibility tree (certain icon views); tasks depending on those can fail. There is no vision/OCR fallback, the agent reports the failure instead of working around it silently.
+- Some widgets expose their rows poorly to the accessibility tree (certain icon views); tasks depending on those can fail. The OCR fallback only reads text, so a surface with no readable text still stops the run, and it says so.
 - The built-in planner understands a defined grammar, not arbitrary English, and its parsing is strict: a goal it cannot consume in full is refused ("I can't parse this goal") rather than partially executed. The Ollama planner handles free-form goals, but a small local model will plan imperfectly, plans are validated, and failed steps stop the run rather than cascade.
 - Offline speech recognition is only as good as its small local models: in our reference test setup, Vosk and PocketSphinx transcribe a real human voice well and synthetic (espeak) speech poorly.
 - Benchmark numbers come from a virtualised XFCE desktop standing in for GNOME (the reference test setup); see BENCHMARK.md for exactly what ran.
@@ -205,7 +220,7 @@ Yes. DeskDora is open source under the MIT licence. No account, no subscription,
 With a local planner, yes: Ollama and the built-in planner run entirely on your machine, and nothing leaves the machine by default. Cloud planners are an opt-in extra for machines without a local model, they only ever see your goal and a text summary of your screen, and only when you select one.
 
 **Which Linux distros and desktops are supported?**
-Ubuntu 22.04 / 24.04 with GNOME on an Xorg session is the reference setup. A Wayland driver works through xdg-desktop-portal, at whatever level your compositor's portal backend implements. Other AT-SPI desktops (KDE, Cinnamon) use the same driver. There are no macOS or Windows versions.
+Ubuntu 22.04 / 24.04 with GNOME on an Xorg session is the reference setup. A Wayland driver works through xdg-desktop-portal, at whatever level your compositor's portal backend implements. Other AT-SPI desktops (KDE, Cinnamon) use the same driver. Windows, macOS and Android drivers are included; Linux is the verified reference platform.
 
 **How is DeskDora different from screenshot-based computer-use agents?**
 Those agents run in the cloud and steer a browser or a virtual machine by guessing pixel coordinates from screenshots. DeskDora is software on your own machine that operates your real desktop apps, file manager, settings, office, terminal, by clicking labelled accessibility elements, not coordinates. With a local planner, nothing is sent anywhere.

@@ -34,7 +34,9 @@ from .ask import answer_question
 from .audit import RunLog, list_runs, read_log
 from .autonomy import (DEFAULT_POLICY, AutonomyPolicy, PolicyError,
                       validate_policy)
+from .knowledge import KnowledgeStore, WebSearchTool
 from .memory import MemoryStore, learn_from_log
+from .sandbox import SandboxDesktop, SandboxError
 from .backup import (BackupError, build_backup, parse_backup,
                      preview_backup)
 from .gguf import (GgufError, check_model_file,
@@ -116,6 +118,34 @@ DEFAULT_CONFIG = {
     # Settings.  Nothing else reads it.
     "setup_complete": False,
     "user_name": "",
+    # Knowledge and search: local document index, episodic memory
+    # and help retrieval.  Web search stays unconfigured until the
+    # user picks a provider; the key is masked like provider keys.
+    "feature_knowledge": True,
+    "knowledge": {
+        "embedding_model_dir": "",
+        "web_search": {"provider": "", "endpoint": "",
+                       "api_key": ""},
+    },
+    # Sandbox desktop: nested Xephyr/Xvfb session with its own
+    # home folder.  Off means the endpoints refuse; the desktop
+    # itself only ever starts from its Settings panel button.
+    "feature_sandbox": True,
+    "sandbox": {"screen": "1280x800", "vnc": True,
+                "vnc_port": 5999},
+    # Cost caps for paid planners.  Zero means no cap.  These are
+    # the values the planning budget enforces per run and the
+    # caps the companion reports.
+    "cost_caps": {"per_run_usd": 0, "per_day_usd": 0,
+                  "per_run_tokens": 0, "per_run_calls": 0},
+    # Gap build: webhooks, skills/plugins/hooks and the OCR
+    # vision fallback. Webhook targets and the inbound secret
+    # live in webhooks.json in the data directory; with no file
+    # (or no secret) both directions stay off. Skills and hooks
+    # only act when the user enabled them in the plugins folder.
+    "feature_webhooks": True,
+    "feature_plugins": True,
+    "feature_vision": True,
 }
 
 THEMES = ("light", "dark")
@@ -240,6 +270,11 @@ def public_config(cfg):
         key = custom.pop("api_key", "") or ""
         custom["has_key"] = bool(key)
         custom["key_last4"] = key[-4:] if key else ""
+    web = ((out.get("knowledge") or {}).get("web_search") or {})
+    if isinstance(web, dict):
+        key = web.pop("api_key", "") or ""
+        web["has_key"] = bool(key)
+        web["key_last4"] = key[-4:] if key else ""
     return out
 
 
@@ -476,6 +511,35 @@ class RunManager:
                 self.state["tone_events"] + [entry])[-8:]
         return True
 
+    # -- webhooks + hooks: observe run events, never veto them --
+    def _deliver_event(self, event, payload):
+        """Synchronous delivery: outbound webhooks and plugin
+        hooks for one run event. Failures are swallowed here on
+        purpose; a dead receiver or a broken hook must never
+        break the run it observed."""
+        cfg = load_config()
+        if cfg.get("feature_webhooks", True):
+            try:
+                from .webhooks import OutboundWebhooks
+                OutboundWebhooks.from_file(
+                    os.path.join(DATA_DIR, "webhooks.json")).deliver(
+                        event, payload)
+            except Exception:
+                pass
+        if cfg.get("feature_plugins", True):
+            try:
+                from .plugins import PluginRegistry
+                PluginRegistry(
+                    os.path.join(DATA_DIR, "plugins")).run_hooks(
+                        event, payload)
+            except Exception:
+                pass
+
+    def _fire_event(self, event, payload):
+        threading.Thread(target=self._deliver_event,
+                         args=(event, payload), daemon=True,
+                         name=f"deskdora-{event}").start()
+
     # -- confirmation policy: blocks the agent thread until the UI answers
     def ui_policy(self, step, description=""):
         cid = uuid.uuid4().hex[:8]
@@ -486,6 +550,10 @@ class RunManager:
                   "approved": None}
         with self.lock:
             self.pending = record
+        self._fire_event("confirmation_needed", {
+            "goal": self.state.get("goal", ""),
+            "description": (description or "")[:300],
+            "summary": record["summary"]})
         self.emit_tone("confirmation_waiting", load_config())
         notify.notify("confirmation_waiting", load_config(),
                       body=(description or "DeskDora needs a "
@@ -635,6 +703,20 @@ class RunManager:
                     policy = AutonomyPolicy()
                 denied = (cfg.get("app_deny_list") or None) \
                     if cfg.get("feature_app_permissions", True) else None
+                mcp_manager = None
+                try:
+                    from .mcp_client import McpClientManager
+                    candidate = McpClientManager(config_path=os.path.join(
+                        DATA_DIR, "mcp-servers.json"))
+                    if any(s.enabled for s in candidate.servers):
+                        mcp_manager = candidate
+                except Exception as exc:
+                    _on_event("mcp_config_error", error=str(exc))
+                plugin_registry = None
+                if cfg.get("feature_plugins", True):
+                    from .plugins import PluginRegistry
+                    plugin_registry = PluginRegistry(
+                        os.path.join(DATA_DIR, "plugins"))
                 agent = Agent(planner, mode_label, gate, self.kill,
                               AllowList(cfg["allow_apps"]), log,
                               on_event=_on_event, driver=driver,
@@ -642,7 +724,11 @@ class RunManager:
                               denied_apps=denied,
                               recovery_enabled=bool(
                                   cfg.get("self_recovery", True)),
-                              cancel_event=cancel_event)
+                              cancel_event=cancel_event,
+                              mcp_manager=mcp_manager,
+                              plugin_registry=plugin_registry,
+                              vision_enabled=bool(
+                                  cfg.get("feature_vision", True)))
                 with self.lock:
                     if generation == self._run_generation:
                         self.agent = agent
@@ -663,7 +749,17 @@ class RunManager:
                 # while this run is still the current generation:
                 # a force-cleared zombie finishing late stays
                 # silent and changes nothing.
+                if mcp_manager is not None:
+                    try:
+                        mcp_manager.close_all()
+                    except Exception:
+                        pass
                 if generation == self._run_generation:
+                    self._fire_event("run_finished", {
+                        "goal": goal, "source": source,
+                        "status": result.get("status", ""),
+                        "steps_executed": result.get(
+                            "steps_executed", 0)})
                     if result.get("status") == "failed" and \
                             connfail.planner_kind(mode, cfg) != "builtin":
                         payload = connfail.classify(
@@ -750,6 +846,9 @@ class RunManager:
 
         self.thread = threading.Thread(target=_work, daemon=True)
         self.thread.start()
+        self._fire_event("run_started", {"goal": goal,
+                                         "source": source,
+                                         "planner": mode})
         return {"ok": True, "goal": goal}
 
     def _dry_run(self, agent, goal, log):
@@ -802,6 +901,9 @@ class RunManager:
 
     def trip_kill(self):
         self.kill.trip()
+        self._fire_event("kill_tripped", {
+            "goal": self.state.get("goal", ""),
+            "running": bool(self.state.get("running"))})
         # The kill switch also fences the queue: nothing new starts
         # until the user explicitly resumes it.
         self.queue.halt()
@@ -1200,7 +1302,11 @@ async def _companion_guard(request, call_next):
                            "non-local reads"},
                 status_code=401)
     if request.method in ("POST", "DELETE") \
-            and request.url.path.startswith("/api/"):
+            and request.url.path.startswith("/api/") \
+            and request.url.path != "/api/webhooks/inbound":
+        # The inbound webhook carries its own HMAC signature
+        # check in the handler; the companion PIN is not its
+        # credential and must not block signed deliveries.
         client = request.client.host if request.client else ""
         if client not in _LOCAL_HOSTS:
             if _api_key_ok(request):
@@ -1387,6 +1493,73 @@ def kill():
     return MANAGER.trip_kill()
 
 
+_inbound_trigger = None
+
+
+def _get_inbound_trigger():
+    """The inbound webhook verifier, rebuilt when the configured
+    secret changes. The secret comes from the
+    DESKDORA_WEBHOOK_SECRET environment variable or the
+    inbound_secret field of webhooks.json in the data directory.
+    No secret means inbound triggers are off."""
+    global _inbound_trigger
+    secret = os.environ.get("DESKDORA_WEBHOOK_SECRET", "")
+    if not secret:
+        try:
+            with open(os.path.join(DATA_DIR, "webhooks.json")) as fh:
+                data = json.load(fh)
+            if isinstance(data, dict):
+                secret = str(data.get("inbound_secret") or "")
+                env_name = str(data.get("inbound_secret_env") or "")
+                if not secret and env_name:
+                    secret = os.environ.get(env_name, "")
+        except (OSError, json.JSONDecodeError):
+            secret = ""
+    if _inbound_trigger is None or _inbound_trigger.secret != secret:
+        from .webhooks import InboundTrigger
+        _inbound_trigger = InboundTrigger(secret=secret)
+    return _inbound_trigger
+
+
+@app.post("/api/webhooks/inbound")
+async def webhooks_inbound(request: Request):
+    """Signed inbound trigger. A webhook can start a task or trip
+    the kill switch; it can never approve anything. Runs go
+    through the normal path, so confirmations, the money floor,
+    the deny list and the kill switch all still apply."""
+    if not load_config().get("feature_webhooks", True):
+        return JSONResponse(
+            {"error": "webhooks are switched off in Settings"},
+            status_code=403)
+    body = await request.body()
+    source = request.client.host if request.client else "unknown"
+    status, payload = _get_inbound_trigger().handle(
+        dict(request.headers), body, source=source)
+    if status != 202:
+        return JSONResponse(payload, status_code=status)
+    action = payload.get("action")
+    if action == "kill":
+        MANAGER.trip_kill()
+        return JSONResponse({"ok": True, "action": "kill"},
+                            status_code=202)
+    if action == "status":
+        return JSONResponse({
+            "ok": True, "action": "status",
+            "running": bool(MANAGER.state["running"]),
+            "kill_tripped": MANAGER.kill.is_tripped()},
+            status_code=202)
+    try:
+        result = MANAGER.start_run(payload["goal"],
+                                   payload.get("planner"),
+                                   source="webhook")
+    except HTTPException as exc:
+        return JSONResponse({"error": str(exc.detail)},
+                            status_code=exc.status_code)
+    return JSONResponse({**result, "action": "run_task",
+                         "note": payload.get("note", "")},
+                        status_code=202)
+
+
 @app.post("/api/pause")
 def pause():
     """Freeze: active run pauses at its next step boundary; the
@@ -1446,6 +1619,11 @@ def runs(limit: int = 200):
                     limit=max(1, min(limit, 1000)))
     for r in out:
         r["planner_display"] = planner_display(r.get("planner_mode"))
+        try:
+            r.update(_conversations().meta(r["id"]))
+        except Exception:
+            r.update({"tags": [], "pinned": False,
+                      "archived": False})
     return out
 
 
@@ -2065,8 +2243,53 @@ def config_post(cfg: dict):
                 parse_combo(hk["combo"])
             except ValueError as exc:
                 raise HTTPException(400, f"hotkey: {exc}")
+    if "knowledge" in cfg and not isinstance(cfg["knowledge"], dict):
+        raise HTTPException(400, "knowledge must be an object")
+    if isinstance(cfg.get("knowledge"), dict):
+        web = cfg["knowledge"].get("web_search") or {}
+        if not isinstance(web, dict):
+            raise HTTPException(400, "knowledge.web_search must be "
+                                     "an object")
+        provider = str(web.get("provider") or "").strip().lower()
+        if provider and provider not in (
+                "searxng", "brave", "tavily", "custom_json"):
+            raise HTTPException(400, "unknown web search provider")
+        endpoint = str(web.get("endpoint") or "").strip()
+        if endpoint and not endpoint.startswith(
+                ("http://", "https://")):
+            raise HTTPException(
+                400, "web search endpoint must start with http:// "
+                     "or https://")
+    if "sandbox" in cfg and not isinstance(cfg["sandbox"], dict):
+        raise HTTPException(400, "sandbox must be an object")
+    if isinstance(cfg.get("sandbox"), dict):
+        screen = str(cfg["sandbox"].get("screen") or "1280x800")
+        if not re.fullmatch(r"\d{3,5}x\d{3,5}", screen):
+            raise HTTPException(400, "sandbox screen must look "
+                                     "like 1280x800")
+        port = cfg["sandbox"].get("vnc_port", 5999)
+        if not isinstance(port, int) or not 1024 <= port <= 65535:
+            raise HTTPException(400, "sandbox vnc_port must be "
+                                     "1024 to 65535")
+    if "cost_caps" in cfg:
+        if not isinstance(cfg["cost_caps"], dict):
+            raise HTTPException(400, "cost_caps must be an object")
+        for field in ("per_run_usd", "per_day_usd",
+                      "per_run_tokens", "per_run_calls"):
+            value = cfg["cost_caps"].get(field, 0)
+            if not isinstance(value, (int, float)) \
+                    or isinstance(value, bool) or value < 0:
+                raise HTTPException(
+                    400, f"cost_caps.{field} must be a number "
+                         "of zero or more")
     merged = load_config()
     current_pin = merged.get("companion_pin", "")
+    # Captured before the blanket copy below overwrites them: the
+    # field-wise merges further down need the stored values.
+    _prev_knowledge = json.loads(json.dumps(
+        merged.get("knowledge") or {}))
+    _prev_sandbox = dict(merged.get("sandbox") or {})
+    _prev_caps = dict(merged.get("cost_caps") or {})
     for key in DEFAULT_CONFIG:
         if key in cfg:
             merged[key] = cfg[key]
@@ -2113,6 +2336,44 @@ def config_post(cfg: dict):
             merged["autonomy"] = validate_policy(cfg["autonomy"])
         except PolicyError as exc:
             raise HTTPException(400, str(exc))
+    # Knowledge, sandbox and cost caps merge field-wise, like
+    # sounds and hotkey: a partial update cannot drop siblings,
+    # and a blank web-search key keeps the stored one.
+    if isinstance(cfg.get("knowledge"), dict):
+        current = json.loads(json.dumps(_prev_knowledge))
+        stored_key = ((current.get("web_search") or {})
+                      .get("api_key") or "")
+        for field in ("embedding_model_dir",):
+            if field in cfg["knowledge"]:
+                current[field] = str(
+                    cfg["knowledge"][field] or "")[:500]
+        if isinstance(cfg["knowledge"].get("web_search"), dict):
+            web = dict(current.get("web_search") or {})
+            update = cfg["knowledge"]["web_search"]
+            for field in ("provider", "endpoint"):
+                if field in update:
+                    web[field] = str(update[field] or "").strip()
+            web["provider"] = web.get("provider", "").lower()
+            if str(update.get("api_key") or "").strip():
+                web["api_key"] = str(update["api_key"]).strip()
+            else:
+                web["api_key"] = stored_key
+            current["web_search"] = web
+        merged["knowledge"] = current
+    if isinstance(cfg.get("sandbox"), dict):
+        current = dict(_prev_sandbox)
+        for field in ("screen", "vnc", "vnc_port"):
+            if field in cfg["sandbox"]:
+                current[field] = cfg["sandbox"][field]
+        current["vnc"] = bool(current.get("vnc", True))
+        merged["sandbox"] = current
+    if isinstance(cfg.get("cost_caps"), dict):
+        current = dict(_prev_caps)
+        for field in ("per_run_usd", "per_day_usd",
+                      "per_run_tokens", "per_run_calls"):
+            if field in cfg["cost_caps"]:
+                current[field] = cfg["cost_caps"][field]
+        merged["cost_caps"] = current
     save_config(merged)
     return public_config(merged)
 
@@ -2687,6 +2948,599 @@ def proposals_dismiss(proposal_id: str):
     if proposal is None:
         raise HTTPException(404, "no such proposal")
     return proposal
+
+
+
+# ---------------------------------------------------------------------------
+# Gap build D: knowledge, sandbox desktop, benchmark harness,
+# MCP client status, demo replay, cost caps, conversations.
+# ---------------------------------------------------------------------------
+
+def _knowledge_store():
+    cfg = load_config()
+    embedding_dir = ((cfg.get("knowledge") or {})
+                     .get("embedding_model_dir") or "")
+    store = globals().get("_KNOWLEDGE")
+    path = os.path.join(DATA_DIR, "knowledge.json")
+    if store is None or store.path != path:
+        store = KnowledgeStore(path, embedding_model_dir=embedding_dir)
+        globals()["_KNOWLEDGE"] = store
+    else:
+        store.embedding_model_dir = embedding_dir
+    return store
+
+
+def _sandbox():
+    cfg = load_config()
+    state_dir = os.path.join(DATA_DIR, "sandbox")
+    box = globals().get("_SANDBOX")
+    if box is None or box.state_dir != state_dir:
+        box = SandboxDesktop(state_dir, config=cfg.get("sandbox"))
+        globals()["_SANDBOX"] = box
+    else:
+        fresh = SandboxDesktop(state_dir, config=cfg.get("sandbox"))
+        box.screen, box.vnc_enabled, box.vnc_port = \
+            fresh.screen, fresh.vnc_enabled, fresh.vnc_port
+    return box
+
+
+def _require_knowledge():
+    if not load_config().get("feature_knowledge", True):
+        raise HTTPException(403, "Knowledge search is switched off "
+                                 "in Settings > Features")
+
+
+def _require_sandbox():
+    if not load_config().get("feature_sandbox", True):
+        raise HTTPException(403, "Sandbox desktop is switched off "
+                                 "in Settings > Features")
+
+
+class DocumentRequest(BaseModel):
+    path: str = ""
+    title: str = ""
+    text: str = ""
+
+
+class EpisodeRequest(BaseModel):
+    goal: str
+    status: str = "success"
+    summary: str = ""
+    tags: list = []
+
+
+class ElementRequest(BaseModel):
+    app: str = ""
+    role: str = ""
+    name: str
+    description: str = ""
+
+
+class WebSearchRequest(BaseModel):
+    query: str
+    limit: int = 8
+
+
+class CheckpointRequest(BaseModel):
+    name: str
+
+
+class TakeoverRequest(BaseModel):
+    on: bool
+
+
+class ConversationMetaRequest(BaseModel):
+    tags: list | None = None
+    pinned: bool | None = None
+    archived: bool | None = None
+
+
+@app.get("/api/knowledge/status")
+def knowledge_status():
+    _require_knowledge()
+    cfg = load_config()
+    web = WebSearchTool((cfg.get("knowledge") or {})
+                        .get("web_search"))
+    return {**_knowledge_store().status(),
+            "web_search": web.status()}
+
+
+@app.get("/api/knowledge/search")
+def knowledge_search(q: str = "", limit: int = 8, kinds: str = ""):
+    _require_knowledge()
+    if not q.strip():
+        raise HTTPException(400, "search query is empty")
+    wanted = [k.strip() for k in kinds.split(",") if k.strip()] \
+        or None
+    return _knowledge_store().search(
+        q, limit=max(1, min(limit, 30)), kinds=wanted,
+        extra_episodes=MANAGER.memory.data.get("episodes") or [])
+
+
+@app.get("/api/knowledge/answer")
+def knowledge_answer(q: str = ""):
+    _require_knowledge()
+    if not q.strip():
+        raise HTTPException(400, "question is empty")
+    return _knowledge_store().answer(
+        q, extra_episodes=MANAGER.memory.data.get("episodes") or [])
+
+
+@app.get("/api/knowledge/help")
+def knowledge_help(q: str = ""):
+    _require_knowledge()
+    if not q.strip():
+        raise HTTPException(400, "search query is empty")
+    return {"query": q,
+            "hits": _knowledge_store().search_help(q)}
+
+
+@app.get("/api/knowledge/documents")
+def knowledge_documents():
+    _require_knowledge()
+    return _knowledge_store().documents()
+
+
+@app.post("/api/knowledge/documents")
+def knowledge_index_document(req: DocumentRequest):
+    _require_knowledge()
+    store = _knowledge_store()
+    try:
+        if req.path.strip():
+            path = os.path.expanduser(req.path.strip())
+            if os.path.isdir(path):
+                return store.index_folder(path)
+            return store.index_file(path)
+        if req.text.strip():
+            return store.index_text(req.title or "Pasted text",
+                                    req.text)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc))
+    raise HTTPException(400, "give a file or folder path, or text")
+
+
+@app.delete("/api/knowledge/documents/{doc_id}")
+def knowledge_remove_document(doc_id: str, confirm: bool = False):
+    _require_knowledge()
+    _require_confirmed(confirm)
+    if not _knowledge_store().remove_document(doc_id):
+        raise HTTPException(404, "no such indexed document")
+    return {"ok": True}
+
+
+@app.get("/api/knowledge/episodes")
+def knowledge_episodes(limit: int = 50):
+    _require_knowledge()
+    return _knowledge_store().episodes(limit=max(1, min(limit, 200)))
+
+
+@app.post("/api/knowledge/episodes")
+def knowledge_add_episode(req: EpisodeRequest):
+    _require_knowledge()
+    if not req.goal.strip():
+        raise HTTPException(400, "episode goal is empty")
+    return _knowledge_store().add_episode(
+        req.goal.strip(), req.status, summary=req.summary,
+        tags=req.tags)
+
+
+@app.get("/api/knowledge/narrative")
+def knowledge_narrative(days: int = 7):
+    _require_knowledge()
+    return _knowledge_store().narrative(
+        days=max(1, min(days, 365)),
+        extra_episodes=MANAGER.memory.data.get("episodes") or [])
+
+
+@app.get("/api/knowledge/elements")
+def knowledge_elements(app: str = "", q: str = ""):
+    _require_knowledge()
+    return _knowledge_store().elements(app=app, query=q)
+
+
+@app.post("/api/knowledge/elements")
+def knowledge_record_element(req: ElementRequest):
+    _require_knowledge()
+    try:
+        return _knowledge_store().record_element(
+            req.app, req.role, req.name, req.description,
+            source="user")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/knowledge/web-search")
+def knowledge_web_search(req: WebSearchRequest):
+    _require_knowledge()
+    cfg = load_config()
+    tool = WebSearchTool((cfg.get("knowledge") or {})
+                         .get("web_search"))
+    return tool.search(req.query, limit=req.limit)
+
+
+@app.get("/api/sandbox/status")
+def sandbox_status():
+    _require_sandbox()
+    return _sandbox().status()
+
+
+@app.post("/api/sandbox/start")
+def sandbox_start(confirm: bool = False):
+    _require_sandbox()
+    _require_confirmed(confirm)
+    try:
+        return _sandbox().start()
+    except SandboxError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@app.post("/api/sandbox/stop")
+def sandbox_stop(confirm: bool = False):
+    _require_sandbox()
+    _require_confirmed(confirm)
+    return _sandbox().stop()
+
+
+@app.post("/api/sandbox/takeover")
+def sandbox_takeover(req: TakeoverRequest):
+    _require_sandbox()
+    return _sandbox().set_takeover(req.on)
+
+
+@app.post("/api/sandbox/checkpoints")
+def sandbox_checkpoint(req: CheckpointRequest):
+    _require_sandbox()
+    try:
+        return _sandbox().checkpoint(req.name)
+    except SandboxError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@app.post("/api/sandbox/checkpoints/{name}/restore")
+def sandbox_restore(name: str, confirm: bool = False):
+    _require_sandbox()
+    _require_confirmed(confirm)
+    try:
+        return _sandbox().restore(name)
+    except SandboxError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@app.delete("/api/sandbox/checkpoints/{name}")
+def sandbox_delete_checkpoint(name: str, confirm: bool = False):
+    _require_sandbox()
+    _require_confirmed(confirm)
+    try:
+        return _sandbox().delete_checkpoint(name)
+    except SandboxError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@app.get("/api/benchmark/harness")
+def benchmark_harness():
+    from . import benchmark as bench
+    return {"spec_version": bench.SPEC_VERSION,
+            "desktop_tasks": bench.benchmark_specs(),
+            "fixture_tasks": bench.fixture_tasks()}
+
+
+@app.post("/api/benchmark/fixture-run")
+def benchmark_fixture_run(confirm: bool = False):
+    """Run the local fixture tasks in a throwaway folder under
+    the data directory and score every check.  This exercises
+    the harness, not the desktop agent, and says so."""
+    _require_confirmed(confirm)
+    from . import benchmark as bench
+    work_root = os.path.join(DATA_DIR, "benchmark-fixtures")
+    results = bench.run_fixture_tasks(work_root)
+    report = bench.write_report(
+        results, os.path.join(DATA_DIR, "benchmark"),
+        title="DeskDora fixture benchmark report")
+    return {"summary": bench.score_results(results),
+            "results": results, "report": report,
+            "note": "Fixture executor in a throwaway folder. "
+                    "Desktop tasks run through deskdora bench."}
+
+
+@app.get("/api/mcp/client")
+def mcp_client_status(discover: bool = False):
+    """Configured MCP servers DeskDora can call.  Listing never
+    connects; discover=true connects to enabled servers and
+    lists their tools, with per-server errors kept."""
+    try:
+        from .mcp_client import McpClientManager, McpError
+    except Exception as exc:
+        return {"available": False, "servers": [],
+                "error": f"MCP client module unavailable: {exc}"}
+    try:
+        manager = McpClientManager(
+            config_path=os.path.join(DATA_DIR, "mcp-servers.json"))
+    except Exception as exc:
+        return {"available": True, "servers": [],
+                "error": str(exc),
+                "config_path": os.path.join(DATA_DIR,
+                                            "mcp-servers.json")}
+    servers = manager.discover() if discover \
+        else manager.list_servers()
+    return {"available": True, "servers": servers,
+            "config_path": os.path.join(DATA_DIR,
+                                        "mcp-servers.json"),
+            "error": ""}
+
+
+def _replay_for_run(run_id):
+    path = os.path.join(_safe_run_dir(run_id), "log.jsonl")
+    if not os.path.isfile(path):
+        raise HTTPException(404, "run not found")
+    events = read_log(path)
+    start = next((e for e in events
+                  if e.get("kind") == "run_start"), {})
+    out = {"run_id": run_id, "goal": start.get("goal", ""),
+           "replayable": False, "steps": [], "variables": [],
+           "error": ""}
+    try:
+        from .demo import (DemoError, compile_script,
+                           demonstration_from_events)
+        script = compile_script(demonstration_from_events(events))
+    except Exception as exc:
+        out["error"] = str(exc)
+        return out
+    out["replayable"] = True
+    out["variables"] = script.get("variables") or []
+    out["model_calls"] = script.get("model_calls", 0)
+    out["script_sha256"] = script.get("script_sha256", "")
+    out["steps"] = [{
+        "index": i,
+        "action": (s.get("step") or {}).get("action", ""),
+        "description": describe_step(s.get("step") or {}),
+        "category": s.get("category", ""),
+        "requires_confirmation": bool(
+            s.get("requires_confirmation")),
+        "checks": s.get("checks") or [],
+    } for i, s in enumerate(script.get("steps") or [])]
+    out["note"] = ("Replay runs as a normal task with the same "
+                   "confirmations. Nothing runs from this view "
+                   "without a person starting it.")
+    return out
+
+
+@app.get("/api/demo/replays")
+def demo_replays(limit: int = 50):
+    runs = list_runs(RUNS_DIR, include_events=False,
+                     limit=max(1, min(limit, 200)))
+    return [{"run_id": r["id"], "goal": r.get("goal", ""),
+             "status": r.get("status", "")} for r in runs]
+
+
+@app.get("/api/demo/replays/{run_id}")
+def demo_replay_detail(run_id: str):
+    return _replay_for_run(run_id)
+
+
+def _cost_caps_status():
+    cfg = load_config()
+    caps = dict(cfg.get("cost_caps") or {})
+    usage = {"calls": 0, "tokens": 0, "cost_usd": 0.0,
+             "source": "budget events in run logs"}
+    today = time.strftime("%Y%m%d")
+    day_cost = 0.0
+    for run in list_runs(RUNS_DIR, include_events=True, limit=200):
+        # Budget events carry cumulative per-run totals, so only
+        # the last one per run counts, never the sum of events.
+        totals = {}
+        for ev in run.get("events") or []:
+            if ev.get("kind") == "budget":
+                totals = ev.get("totals") or totals
+        if not totals:
+            continue
+        usage["calls"] += int(totals.get("calls") or 0)
+        usage["tokens"] += int(totals.get("tokens") or 0)
+        cost = float(totals.get("cost_usd") or 0.0)
+        usage["cost_usd"] = round(usage["cost_usd"] + cost, 6)
+        if run["id"].startswith(today):
+            day_cost += cost
+    budget_note = ""
+    try:
+        from .planning import TokenBudget
+        budget = TokenBudget(
+            max_tokens=int(caps.get("per_run_tokens") or 0) or None,
+            max_cost_usd=float(caps.get("per_run_usd") or 0) or None,
+            max_calls=int(caps.get("per_run_calls") or 0) or None)
+        budget_note = ("Caps are enforced by the planning budget "
+                       "before a paid call that would cross them.")
+        caps_snapshot = budget.snapshot()["caps"]
+    except Exception as exc:
+        caps_snapshot = {}
+        budget_note = f"Planning budget unavailable: {exc}"
+    return {"caps": caps, "enforced_caps": caps_snapshot,
+            "usage": usage,
+            "today_cost_usd": round(day_cost, 6),
+            "note": budget_note}
+
+
+@app.get("/api/cost-caps")
+def cost_caps_get():
+    return _cost_caps_status()
+
+
+@app.post("/api/cost-caps")
+def cost_caps_post(caps: dict):
+    merged = load_config()
+    current = dict(merged.get("cost_caps") or {})
+    for field in ("per_run_usd", "per_day_usd",
+                  "per_run_tokens", "per_run_calls"):
+        if field in caps:
+            value = caps[field]
+            if not isinstance(value, (int, float)) \
+                    or isinstance(value, bool) or value < 0:
+                raise HTTPException(
+                    400, f"{field} must be a number of zero "
+                         "or more")
+            current[field] = value
+    merged["cost_caps"] = current
+    save_config(merged)
+    return _cost_caps_status()
+
+
+# Conversations: runs with tags, pin and archive state.  The meta
+# lives beside the runs, never inside a run log, so history stays
+# an untouched record.
+class ConversationStore:
+    def __init__(self, path):
+        self.path = path
+        self._lock = threading.Lock()
+        self.data = {}
+        try:
+            with open(path) as fh:
+                raw = json.load(fh)
+            if isinstance(raw, dict):
+                self.data = raw
+        except (OSError, ValueError):
+            pass
+
+    def meta(self, run_id):
+        entry = self.data.get(run_id) or {}
+        return {"tags": list(entry.get("tags") or []),
+                "pinned": bool(entry.get("pinned")),
+                "archived": bool(entry.get("archived"))}
+
+    def set_meta(self, run_id, tags=None, pinned=None,
+                 archived=None):
+        with self._lock:
+            entry = self.meta(run_id)
+            if tags is not None:
+                clean = []
+                for tag in tags:
+                    tag = re.sub(r"\s+", " ",
+                                 str(tag)).strip()[:40]
+                    if tag and tag not in clean:
+                        clean.append(tag)
+                entry["tags"] = clean[:12]
+            if pinned is not None:
+                entry["pinned"] = bool(pinned)
+            if archived is not None:
+                entry["archived"] = bool(archived)
+            self.data[run_id] = entry
+            os.makedirs(os.path.dirname(self.path) or ".",
+                        exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w") as fh:
+                json.dump(self.data, fh, indent=1)
+            os.replace(tmp, self.path)
+            return entry
+
+
+def _conversations():
+    path = os.path.join(DATA_DIR, "conversations.json")
+    store = globals().get("_CONVERSATIONS")
+    if store is None or store.path != path:
+        store = ConversationStore(path)
+        globals()["_CONVERSATIONS"] = store
+    return store
+
+
+def _conversation_rows(limit=200, include_archived=True, tag=""):
+    store = _conversations()
+    rows = []
+    for run in list_runs(RUNS_DIR, include_events=False,
+                         limit=max(1, min(limit, 1000))):
+        meta = store.meta(run["id"])
+        if meta["archived"] and not include_archived:
+            continue
+        if tag and tag not in meta["tags"]:
+            continue
+        rows.append({k: run.get(k) for k in
+                     ("id", "goal", "planner_mode", "source",
+                      "status", "answer", "event_count")}
+                    | meta
+                    | {"planner_display": planner_display(
+                        run.get("planner_mode"))})
+    rows.sort(key=lambda r: (not r["pinned"],))
+    return rows
+
+
+@app.get("/api/conversations")
+def conversations_list(limit: int = 200,
+                       include_archived: bool = True,
+                       tag: str = ""):
+    return _conversation_rows(limit, include_archived, tag)
+
+
+@app.post("/api/conversations/{run_id}/meta")
+def conversation_meta(run_id: str, req: ConversationMetaRequest):
+    run_dir = _safe_run_dir(run_id)
+    if not os.path.isdir(run_dir):
+        raise HTTPException(404, "run not found")
+    meta = _conversations().set_meta(
+        os.path.basename(run_dir), tags=req.tags,
+        pinned=req.pinned, archived=req.archived)
+    return {"id": os.path.basename(run_dir), **meta}
+
+
+def render_transcript(events, fmt="md", run_id=""):
+    start = next((e for e in events
+                  if e.get("kind") == "run_start"), {})
+    end = next((e for e in reversed(events)
+                if e.get("kind") == "run_end"), {})
+    if fmt == "json":
+        return json.dumps(
+            {"run_id": run_id, "goal": start.get("goal", ""),
+             "planner_mode": start.get("planner_mode", ""),
+             "status": end.get("status", ""),
+             "events": events}, indent=2, default=str)
+    lines = []
+    if fmt == "md":
+        lines += [f"# DeskDora transcript {run_id}", "",
+                  f"Goal: {start.get('goal', '')}",
+                  f"Planner: {start.get('planner_mode', '')}",
+                  f"Status: {end.get('status', 'unknown')}", ""]
+    else:
+        lines += [f"DeskDora transcript {run_id}",
+                  f"Goal: {start.get('goal', '')}",
+                  f"Planner: {start.get('planner_mode', '')}",
+                  f"Status: {end.get('status', 'unknown')}", ""]
+    for ev in events:
+        kind = ev.get("kind") or ""
+        if kind == "plan":
+            lines.append(
+                f"Plan: {len(ev.get('steps') or [])} steps")
+            for i, step in enumerate(ev.get("steps") or [], 1):
+                lines.append(f"  {i}. {describe_step(step)}")
+        elif kind == "step_result":
+            state = "done" if ev.get("ok") else "failed"
+            detail = ev.get("detail") or ev.get("error") or ""
+            lines.append(
+                f"Step {(ev.get('index') or 0) + 1}: {state}"
+                + (f" - {detail}" if detail else ""))
+        elif kind == "confirmation":
+            verdict = "approved" if ev.get("approved") else "denied"
+            lines.append(f"Confirmation: {verdict}")
+        elif kind == "run_end":
+            tail = ev.get("answer") or ev.get("reason") or ""
+            lines.append(
+                f"Result: {ev.get('status', '')}"
+                + (f" - {tail}" if tail else ""))
+    return "\n".join(lines) + "\n"
+
+
+@app.get("/api/conversations/{run_id}/transcript")
+def conversation_transcript(run_id: str, format: str = "md"):
+    fmt = (format or "md").lower()
+    if fmt not in ("md", "txt", "json"):
+        raise HTTPException(400, "format must be md, txt or json")
+    run_dir = _safe_run_dir(run_id)
+    path = os.path.join(run_dir, "log.jsonl")
+    if not os.path.isfile(path):
+        raise HTTPException(404, "run not found")
+    name = os.path.basename(run_dir)
+    body = render_transcript(read_log(path), fmt, name)
+    media = {"md": "text/markdown", "txt": "text/plain",
+             "json": "application/json"}[fmt]
+    from fastapi.responses import Response
+    return Response(
+        body, media_type=media,
+        headers={"Content-Disposition":
+                 f'attachment; filename="{name}-transcript.{fmt}"'})
 
 
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

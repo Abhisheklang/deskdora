@@ -86,9 +86,12 @@ def _step_text(step):
                 "app_contains", "role"):
         if target.get(key):
             parts.append(str(target[key]))
-    for key in ("text", "command", "key"):
+    for key in ("text", "command", "key", "url", "server", "tool"):
         if step.get(key):
             parts.append(str(step[key]))
+    if isinstance(step.get("arguments"), dict):
+        import json as _json
+        parts.append(_json.dumps(step["arguments"], default=str))
     return " ".join(parts).lower()
 
 
@@ -107,6 +110,14 @@ def categorise_step(step, context="", element_app=""):
 
     if any(hint in text for hint in MONEY_HINTS):
         return "money", True
+    if action == "browser_goto":
+        return "web", True
+    if action == "mcp_tool":
+        # Money hints were checked above over the tool name and
+        # arguments, so a payment tool lands in money and keeps
+        # its hard floor. Everything else is a message to an
+        # outside service: significant, confirms by default.
+        return "messages", True
     if action == "launch":
         # Launching a program is always significant: it runs a
         # command on the user's machine, so the default all-confirm

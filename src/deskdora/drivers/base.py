@@ -6,12 +6,18 @@ accessibility-tree snapshot in the shared ``perception`` data model)
 and how to perform input (click, type, key, scroll), launch apps,
 capture screenshots, and read the clipboard on one platform.
 
-Drivers shipped (DeskDora is Linux-only):
+Drivers shipped:
 
-* ``linux-x11``     — AT-SPI + xdotool on X11.  Verified end-to-end.
-* ``linux-wayland`` — AT-SPI + xdg-desktop-portal (Screenshot and
-  RemoteDesktop).  Implemented; the level actually achieved in the
+* ``linux-x11``     - AT-SPI + xdotool on X11. Verified end-to-end.
+* ``linux-wayland`` - AT-SPI + xdg-desktop-portal (Screenshot and
+  RemoteDesktop). Implemented; the level actually achieved in the
   test session is probed and reported, never assumed.
+* ``windows``       - UI Automation + Win32 input.
+* ``macos``         - Accessibility (AX) + Quartz input.
+* ``android``       - adb + uiautomator hierarchy, picked explicitly.
+
+Linux is the home platform; the other drivers carry the same
+interface and report their own hardware status.
 
 Honesty rule: ``implemented`` lists the methods a driver *contains
 code for*; ``verified_on_hardware`` says whether that code has ever
@@ -40,6 +46,10 @@ ACTION_REQUIREMENTS = {
     "build_sheet": ("observe", "key", "type_text"),
     "done": (),
     "fail": (),
+    # These run through their own layers (MCP client, controlled
+    # browser), not through the desktop driver.
+    "mcp_tool": (),
+    "browser_goto": (),
 }
 
 ALL_METHODS = frozenset({

@@ -1,0 +1,374 @@
+"""Windows driver: UI Automation for observation, Win32 input.
+
+Observation walks the UI Automation tree through comtypes (the
+``comtypes`` package plus the UIAutomationClient type library
+that ships with Windows). Input goes through user32 directly:
+SetCursorPos and mouse_event for the pointer, SendInput with
+unicode events for typing, keybd_event for named keys. No shell
+is involved in launching: the command is handed to CreateProcess
+as one string, the way Windows parses it.
+
+Off Windows, or without comtypes, every operation raises
+CapabilityError with the reason. The constructor never raises, so
+the registry and capability reports work on any machine.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+
+from ..perception import Element, Observation
+from .base import ALL_METHODS, CapabilityError, DesktopDriver, DriverError
+
+# UIA control type ids mapped to the role names the planner already
+# knows from the accessibility tree on Linux.
+CONTROL_TYPE_ROLES = {
+    50000: "button",        # Button
+    50001: "calendar",
+    50002: "check box",
+    50003: "combo box",
+    50004: "text",          # Edit
+    50005: "link",
+    50006: "image",
+    50007: "list item",
+    50008: "list",
+    50009: "menu",
+    50010: "menu bar",
+    50011: "menu item",
+    50012: "progress bar",
+    50013: "radio button",
+    50014: "scroll bar",
+    50015: "slider",
+    50016: "spin button",
+    50017: "status bar",
+    50018: "page tab",
+    50019: "tab list",
+    50020: "text",          # Text
+    50021: "tool bar",
+    50022: "tool tip",
+    50023: "tree",
+    50024: "tree item",
+    50025: "window",
+    50026: "group",
+    50027: "thumb",
+    50028: "table",         # DataGrid
+    50029: "table cell",    # DataItem
+    50030: "document",
+    50031: "split button",
+    50032: "window",
+    50033: "pane",
+    50034: "header",
+    50035: "header item",
+    50036: "table",
+    50037: "title bar",
+    50038: "separator",
+}
+
+ACTIONABLE_ROLES = {
+    "button", "check box", "combo box", "text", "link", "list item",
+    "menu item", "radio button", "slider", "spin button", "page tab",
+    "tree item", "table cell", "split button",
+}
+
+# Virtual-key codes for the key names plans use.
+VK_CODES = {
+    "return": 0x0D, "enter": 0x0D, "tab": 0x09, "escape": 0x1B,
+    "esc": 0x1B, "space": 0x20, "backspace": 0x08, "delete": 0x2E,
+    "insert": 0x2D, "home": 0x24, "end": 0x23, "page_up": 0x21,
+    "page_down": 0x22, "prior": 0x21, "next": 0x22,
+    "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
+    "ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10,
+    "super": 0x5B, "win": 0x5B, "meta": 0x5B,
+    **{f"f{i}": 0x6F + i for i in range(1, 13)},
+}
+
+
+def role_for_control_type(control_type):
+    return CONTROL_TYPE_ROLES.get(control_type, "element")
+
+
+def vk_for_key(name):
+    """Virtual-key code for one key name, or None when unknown."""
+    key = str(name).strip().lower()
+    if key in VK_CODES:
+        return VK_CODES[key]
+    if len(key) == 1 and key.isalnum():
+        return ord(key.upper())
+    return None
+
+
+def parse_combo(combo):
+    """'ctrl+shift+s' to a list of virtual-key codes, modifiers
+    first. Raises CapabilityError for a key with no mapping."""
+    codes = []
+    for part in str(combo).split("+"):
+        code = vk_for_key(part)
+        if code is None:
+            raise CapabilityError(f"windows driver: unknown key {part!r}")
+        codes.append(code)
+    if not codes:
+        raise CapabilityError("windows driver: empty key combo")
+    return codes
+
+
+class WindowsDriver(DesktopDriver):
+    id = "windows"
+    display_name = "Windows (UI Automation + Win32 input)"
+    implemented = ALL_METHODS
+    verified_on_hardware = False
+    hardware_note = ("Runs on Windows through UI Automation and "
+                     "Win32 input; needs the comtypes package for "
+                     "observation.")
+
+    def __init__(self, platform_name=None):
+        self._platform = platform_name or sys.platform
+        self._uia = None
+
+    def _require_windows(self):
+        if self._platform != "win32":
+            raise CapabilityError(
+                f"windows driver needs Windows; this machine is "
+                f"{self._platform}")
+
+    def _user32(self):
+        self._require_windows()
+        import ctypes
+        return ctypes.windll.user32
+
+    def _automation(self):
+        self._require_windows()
+        if self._uia is not None:
+            return self._uia
+        try:
+            import comtypes.client
+            comtypes.client.GetModule("UIAutomationCore.dll")
+            from comtypes.gen import UIAutomationClient as uia
+            automation = comtypes.client.CreateObject(
+                uia.CUIAutomation, interface=uia.IUIAutomation)
+        except Exception as exc:
+            raise CapabilityError(
+                "UI Automation is unavailable: install the comtypes "
+                f"package on Windows ({exc})") from exc
+        self._uia = (automation, uia)
+        return self._uia
+
+    # -- observation ---------------------------------------------------
+    def observe(self):
+        automation, uia = self._automation()
+        root = automation.GetRootElement()
+        walker = automation.ControlViewWalker
+        elements = []
+        windows = []
+        texts = {}
+
+        def walk(node, app, window, path, depth):
+            if node is None or depth > 14 or len(elements) >= 400:
+                return
+            try:
+                role = role_for_control_type(node.CurrentControlType)
+                name = node.CurrentName or ""
+                rect = node.CurrentBoundingRectangle
+                enabled = bool(node.CurrentIsEnabled)
+                offscreen = bool(node.CurrentIsOffscreen)
+            except Exception:
+                return
+            if role == "window" and name:
+                window = name
+                if name not in windows:
+                    windows.append(name)
+            x, y = int(rect.left), int(rect.top)
+            w = int(rect.right - rect.left)
+            h = int(rect.bottom - rect.top)
+            if role in ACTIONABLE_ROLES and not offscreen \
+                    and w > 0 and h > 0:
+                password = False
+                try:
+                    password = bool(node.CurrentIsPassword)
+                except Exception:
+                    pass
+                elements.append(Element(
+                    idx=len(elements), app=app or window,
+                    window=window,
+                    role="password text" if password else role,
+                    name=name, x=x, y=y, w=w, h=h,
+                    editable=role == "text", sensitive=enabled,
+                    path=tuple(path)))
+            child = walker.GetFirstChildElement(node)
+            index = 0
+            while child is not None:
+                walk(child, app, window, path + [index], depth + 1)
+                child = walker.GetNextSiblingElement(child)
+                index += 1
+
+        child = walker.GetFirstChildElement(root)
+        index = 0
+        while child is not None:
+            try:
+                app = child.CurrentName or f"app{index}"
+            except Exception:
+                app = f"app{index}"
+            walk(child, app, "", [index], 0)
+            child = walker.GetNextSiblingElement(child)
+            index += 1
+        return Observation(elements=elements, windows=windows,
+                           texts=texts, taken_at=time.time())
+
+    def refind(self, element):
+        obs = self.observe()
+        for cand in obs.find(role=element.role,
+                             exact_name=element.name,
+                             app_contains=element.app):
+            return cand
+        matches = obs.find(role=element.role, exact_name=element.name)
+        return matches[0] if matches else None
+
+    # -- input -----------------------------------------------------------
+    def click(self, x, y):
+        self._mouse(x, y, clicks=1)
+
+    def double_click(self, x, y):
+        self._mouse(x, y, clicks=2)
+
+    def _mouse(self, x, y, clicks):
+        user32 = self._user32()
+        if not user32.SetCursorPos(int(x), int(y)):
+            raise DriverError(f"windows driver: cannot move to {x},{y}")
+        for _ in range(clicks):
+            user32.mouse_event(0x0002, 0, 0, 0, 0)   # left down
+            user32.mouse_event(0x0004, 0, 0, 0, 0)   # left up
+            time.sleep(0.05)
+
+    def scroll(self, x, y, direction="down"):
+        user32 = self._user32()
+        user32.SetCursorPos(int(x), int(y))
+        delta = -360 if direction == "down" else 360
+        # MOUSEEVENTF_WHEEL with a signed wheel delta.
+        user32.mouse_event(0x0800, 0, 0, delta & 0xFFFFFFFF, 0)
+
+    def type_text(self, text):
+        self._require_windows()
+        import ctypes
+        from ctypes import wintypes
+
+        class KeybdInput(ctypes.Structure):
+            _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
+                        ("dwFlags", wintypes.DWORD),
+                        ("time", wintypes.DWORD),
+                        ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))]
+
+        # The union must be as large as MOUSEINPUT, the biggest
+        # member: 32 bytes on 64-bit Windows, 28 on 32-bit.
+        union_size = 32 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28
+
+        class Input(ctypes.Structure):
+            class _Union(ctypes.Union):
+                _fields_ = [("ki", KeybdInput),
+                            ("padding", ctypes.c_byte * union_size)]
+            _anonymous_ = ("u",)
+            _fields_ = [("type", wintypes.DWORD), ("u", _Union)]
+
+        user32 = self._user32()
+        for char in str(text):
+            for flags in (0x0004, 0x0004 | 0x0002):  # unicode, then up
+                event = Input(type=1)
+                event.ki = KeybdInput(wVk=0, wScan=ord(char),
+                                      dwFlags=flags, time=0,
+                                      dwExtraInfo=None)
+                sent = user32.SendInput(1, ctypes.byref(event),
+                                        ctypes.sizeof(Input))
+                if sent != 1:
+                    raise DriverError(
+                        "windows driver: SendInput was refused")
+
+    def key(self, combo):
+        user32 = self._user32()
+        codes = parse_combo(combo)
+        for code in codes:
+            user32.keybd_event(code, 0, 0, 0)
+        for code in reversed(codes):
+            user32.keybd_event(code, 0, 0x0002, 0)   # KEYEVENTF_KEYUP
+
+    # -- system ----------------------------------------------------------
+    def launch(self, command):
+        self._require_windows()
+        if not str(command).strip():
+            raise ValueError("launch needs a non-empty command")
+        # A single string is the native Windows form; CreateProcess
+        # parses it, no shell is started.
+        subprocess.Popen(str(command), shell=False,
+                         stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL,
+                         creationflags=getattr(
+                             subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        return command
+
+    def screenshot(self, path):
+        self._require_windows()
+        try:
+            from PIL import ImageGrab
+        except ImportError as exc:
+            raise CapabilityError(
+                "windows screenshots need the Pillow package") from exc
+        directory = os.path.dirname(os.path.abspath(path))
+        os.makedirs(directory, exist_ok=True)
+        ImageGrab.grab(all_screens=True).save(path)
+        return path
+
+    def read_clipboard(self):
+        self._require_windows()
+        import ctypes
+        user32 = self._user32()
+        kernel32 = ctypes.windll.kernel32
+        if not user32.OpenClipboard(None):
+            raise DriverError("windows driver: clipboard is busy")
+        try:
+            handle = user32.GetClipboardData(13)   # CF_UNICODETEXT
+            if not handle:
+                return ""
+            locked = kernel32.GlobalLock(handle)
+            try:
+                return ctypes.wstring_at(locked)
+            finally:
+                kernel32.GlobalUnlock(handle)
+        finally:
+            user32.CloseClipboard()
+
+    def active_window_title(self):
+        if self._platform != "win32":
+            return ""
+        import ctypes
+        user32 = self._user32()
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return ""
+        length = user32.GetWindowTextLengthW(hwnd)
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buffer, length + 1)
+        return buffer.value
+
+    def activate_window(self, title):
+        if self._platform != "win32" or not title:
+            return False
+        import ctypes
+        user32 = self._user32()
+        found = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p,
+                            ctypes.c_void_p)
+        def visit(hwnd, _param):
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length:
+                buffer = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buffer, length + 1)
+                if buffer.value == title:
+                    found.append(hwnd)
+                    return False
+            return True
+
+        user32.EnumWindows(visit, None)
+        if not found:
+            return False
+        user32.ShowWindow(found[0], 9)   # SW_RESTORE
+        return bool(user32.SetForegroundWindow(found[0]))

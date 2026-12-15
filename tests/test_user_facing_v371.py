@@ -19,7 +19,7 @@ Pinned here:
   (rig / verdict / assertion / endpoint / stdio / dev rationale);
 * an unknown planner-error class can never render its raw internal
   name — the page falls back to a plain label;
-* the README no longer claims a vision fallback, a PyPI install,
+* the README claims match the code (vision fallback, PyPI install,
   an exact-sounding provider count that is wrong, or end-to-end
   Wayland verification.
 """
@@ -187,15 +187,16 @@ def test_planner_error_class_never_renders_raw():
 # Part 2 — README claims match the code
 # ----------------------------------------------------------------------
 
-def test_readme_makes_no_vision_fallback_claim():
+def test_readme_vision_fallback_claim_matches_code():
+    # v3.8.0 ships the local OCR fallback (vision.py, wired into
+    # the agent when the tree is empty), so the README describes
+    # it plainly: local, text-only, confirmation before a click.
     text = _read(README)
-    assert "with vision fallback" not in text
-    assert "exists as a fallback" not in text
-    assert "accessibility tree first, vision fallback" not in text
-    # …and says the honest thing instead, in both places.
-    assert "There is no vision fallback" in text
-    assert "no vision/OCR fallback" in text
-    assert "Grounding: the accessibility tree only" in text
+    assert "There is no vision fallback" not in text
+    assert "no vision/OCR fallback" not in text
+    assert "local OCR" in text
+    assert "always asks for confirmation first" in text
+    assert "Grounding: accessibility tree first" in text
 
 
 def test_readme_tagline_has_no_vision_claim():

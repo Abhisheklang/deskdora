@@ -181,7 +181,28 @@ button:disabled{opacity:.35;cursor:default}
 </div>
 
 <div class="card">
-  <div class="lab">History — tap a run for its thread</div>
+  <div class="lab">Memory search</div>
+  <input type="text" id="memQuery" placeholder="Search documents, past runs and help" aria-label="Memory search"
+    style="width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:12px;font-size:15px">
+  <div class="ctlrow">
+    <button class="resume" id="memSearchBtn">SEARCH</button>
+  </div>
+  <div id="memResults"><div class="event">Results carry their source so they can be checked.</div></div>
+</div>
+
+<div class="card">
+  <div class="lab">Sandbox, cost caps and MCP client</div>
+  <div class="event" id="sandboxState">Loading sandbox state.</div>
+  <div class="event" id="costCapState">Loading cost caps.</div>
+  <div class="event" id="mcpClientState">Loading MCP client state.</div>
+  <div class="ctlrow">
+    <button class="ghostbtn" id="takeoverBtn">TAKE OVER SANDBOX</button>
+  </div>
+  <div class="meta" id="takeoverNote">Takeover pauses the agent while a person drives the sandbox.</div>
+</div>
+
+<div class="card">
+  <div class="lab">History, tap a run for its thread</div>
   <div id="runList"><div class="event">Loading…</div></div>
 </div>
 
@@ -404,6 +425,10 @@ function describeStepPlain(step) {
     case "build_sheet": return step.save_as
       ? "Build a spreadsheet from the copied table and save it as '" + step.save_as + "'."
       : "Build a spreadsheet from the copied table.";
+    case "mcp_tool": return "Call the tool '" + (step.tool || "") +
+      "' on the MCP server '" + (step.server || "") + "'.";
+    case "browser_goto": return "Open " + (step.url || "") +
+      " in the browser.";
     case "done": return "Finish the task and report the result.";
     case "fail": return step.reason ? "Stop the task. The reason given is: " + step.reason + "."
       : "Stop the task.";
@@ -533,7 +558,9 @@ async function poll() {
         `<div class="row runrow" data-thread="${esc(r.id)}" ` +
         `data-act="toggleThread" data-arg="${esc(r.id)}">` +
         `<span class="g">${esc(r.goal)}<br>` +
-        `<span class="s" style="color:var(--text3)">${esc(r.planner_display || r.planner_mode || "")}</span></span>` +
+        `<span class="s" style="color:var(--text3)">${esc(r.planner_display || r.planner_mode || "")}` +
+        `${r.pinned ? " · PINNED" : ""}${r.archived ? " · ARCHIVED" : ""}` +
+        `${(r.tags || []).length ? " · " + esc(r.tags.join(", ")) : ""}</span></span>` +
         `<span class="s">${esc((r.status || "").toUpperCase())}</span></div>`).join("")
         || "<div class='event'>No runs yet.</div>";
       if (openThreadId && !runs.some(r => r.id === openThreadId))
@@ -567,6 +594,91 @@ async function poll() {
     $("#connNote").textContent = "CANNOT REACH DESKDORA — IS IT RUNNING?";
   }
 }
+async function getJson(path) {
+  const h = {};
+  if (pin()) h["X-Companion-Pin"] = pin();
+  const res = await fetch(path, { headers: h });
+  if (res.status === 401) { $("#pinCard").hidden = false; }
+  return res.json();
+}
+let sandboxTakeover = false;
+async function pollGap() {
+  try {
+    const st = await getJson("/api/sandbox/status");
+    if (st.detail) {
+      $("#sandboxState").textContent = st.detail;
+    } else {
+      sandboxTakeover = !!st.takeover;
+      $("#sandboxState").textContent = st.running
+        ? `Sandbox running on ${st.display} (${st.backend})` +
+          (st.takeover ? ", takeover on, agent paused." : ".")
+        : st.available
+          ? `Sandbox not running. ${st.backend} is ready in Settings.`
+          : st.note;
+      $("#takeoverBtn").textContent = st.takeover
+        ? "HAND BACK TO AGENT" : "TAKE OVER SANDBOX";
+      $("#takeoverBtn").disabled = !st.running;
+    }
+  } catch (e) { /* section failed this cycle */ }
+  try {
+    const d = await getJson("/api/cost-caps");
+    const caps = d.caps || {};
+    const capText = (v, unit) => v ? `${v} ${unit}` : "no cap";
+    $("#costCapState").textContent =
+      `Cost caps: per run ${capText(caps.per_run_usd, "USD")}, ` +
+      `per day ${capText(caps.per_day_usd, "USD")}, ` +
+      `tokens ${capText(caps.per_run_tokens, "per run")}. ` +
+      `Recorded today: $${Number(d.today_cost_usd || 0).toFixed(4)}.`;
+  } catch (e) { /* section failed this cycle */ }
+  try {
+    const d = await getJson("/api/mcp/client");
+    $("#mcpClientState").textContent = !d.available
+      ? (d.error || "MCP client unavailable.")
+      : d.error ? d.error
+      : d.servers.length
+        ? "MCP client servers: " + d.servers.map(sv =>
+            `${sv.name} (${sv.enabled ? "enabled" : "disabled"})`).join(", ")
+        : "No MCP client servers configured.";
+  } catch (e) { /* section failed this cycle */ }
+}
+$("#takeoverBtn").addEventListener("click", async () => {
+  try {
+    await post("/api/sandbox/takeover", { on: !sandboxTakeover });
+  } catch (e) { /* pin card shown */ }
+  pollGap();
+});
+async function memorySearch() {
+  const q = $("#memQuery").value.trim();
+  if (!q) return;
+  $("#memResults").innerHTML = "<div class='event'>Searching.</div>";
+  try {
+    const d = await getJson("/api/knowledge/search?q=" +
+      encodeURIComponent(q));
+    if (d.detail) {
+      $("#memResults").innerHTML =
+        `<div class="event">${esc(d.detail)}</div>`;
+      return;
+    }
+    $("#memResults").innerHTML = d.hits.length ? d.hits.map(h => {
+      const c = h.citation || {};
+      const cite = c.document_id
+        ? `${c.title} lines ${c.line_start}-${c.line_end}`
+        : c.help_section ? `Help: ${c.help_section}`
+        : c.run_id ? `Run ${c.run_id}` : h.source || "";
+      return `<div class="row"><span class="g"><b>${esc(h.title || "")}</b><br>` +
+        `${esc(h.passage || "")}<br>` +
+        `<span class="s" style="color:var(--text3)">${esc(cite)}</span></span></div>`;
+    }).join("") : "<div class='event'>No matches.</div>";
+  } catch (e) {
+    $("#memResults").innerHTML =
+      "<div class='event'>Search could not be reached.</div>";
+  }
+}
+$("#memSearchBtn").addEventListener("click", memorySearch);
+$("#memQuery").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") memorySearch();
+});
+setInterval(pollGap, 5000); pollGap();
 setInterval(poll, 2500); poll();
 </script>
 </body>

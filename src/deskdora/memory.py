@@ -6,8 +6,12 @@ DeskDora keeps a small, local, human-inspectable memory:
   invoices").  Set explicitly by the user, or learned when a folder
   is organised successfully (the folder's basename becomes a place).
 * **apps** — which applications get launched, how often, when last.
-* **habits** — goals that have succeeded before (normalised text and
+* **habits** - goals that have succeeded before (normalised text and
   a count) and routine run counts.
+* **episodes** - one short record per finished run (goal, status,
+  when), the raw material for the narrative summary and episode
+  search in knowledge.py.  Failures are recorded too: what did not
+  work is part of the story, it just never becomes a habit.
 
 The planner *consults* this memory: "Organise folder my messy by
 type" resolves "messy" through places when it is not a literal path.
@@ -36,7 +40,8 @@ class MemoryStore:
     def __init__(self, path):
         self.path = path
         self.data = {"places": {}, "apps": {}, "habits": {"goals": {},
-                                                          "routines": {}}}
+                                                          "routines": {}},
+                     "episodes": []}
         self.load()
 
     # -- persistence ------------------------------------------------------
@@ -53,6 +58,8 @@ class MemoryStore:
             for key in ("goals", "routines"):
                 if isinstance(habits.get(key), dict):
                     self.data["habits"][key] = habits[key]
+            if isinstance(raw.get("episodes"), list):
+                self.data["episodes"] = raw["episodes"][-500:]
         except (OSError, ValueError):
             try:
                 os.replace(self.path, self.path + ".corrupt")
@@ -118,10 +125,32 @@ class MemoryStore:
         entry["count"] += 1
         entry["last"] = time.time()
 
+    def record_episode(self, goal, status, summary="", when=None):
+        episode = {"goal": goal or "", "status": status or "",
+                   "summary": summary or "",
+                   "when": when or time.time()}
+        self.data["episodes"].append(episode)
+        self.data["episodes"] = self.data["episodes"][-500:]
+        return episode
+
+    def episodes(self, limit=50):
+        return list(reversed(self.data.get("episodes") or []))[:limit]
+
+    def narrative(self, days=7):
+        """Plain-words account of recent runs, from episodes only."""
+        from .knowledge import KnowledgeStore
+        probe = KnowledgeStore.__new__(KnowledgeStore)
+        probe.data = {"documents": [], "episodes": [], "elements": []}
+        return probe.narrative(days=days,
+                               extra_episodes=self.data["episodes"])
+
     def learn_from_run(self, goal, steps, status, organised_paths=()):
-        """Fold a finished run into memory.  Only successful runs
-        teach: a failed attempt is not a habit worth keeping."""
+        """Fold a finished run into memory.  Every finished run
+        becomes an episode; only successful runs teach habits: a
+        failed attempt is not a habit worth keeping."""
+        self.record_episode(goal, status)
         if status != "success":
+            self.save()
             return
         self.note_goal(goal)
         for step in steps or []:
@@ -143,11 +172,22 @@ class MemoryStore:
                 "routines": dict(sorted(
                     self.data["habits"]["routines"].items())),
             },
+            "episodes": self.episodes(20),
+            "episode_count": len(self.data.get("episodes") or []),
         }
 
     def forget(self, kind, key):
         if kind == "places":
             return self.delete_place(key)
+        if kind == "episodes":
+            before = len(self.data["episodes"])
+            self.data["episodes"] = [
+                e for e in self.data["episodes"]
+                if e.get("goal") != key]
+            if len(self.data["episodes"]) != before:
+                self.save()
+                return True
+            return False
         table = {"apps": self.data["apps"],
                  "goals": self.data["habits"]["goals"],
                  "routines": self.data["habits"]["routines"]}.get(kind)
@@ -158,7 +198,8 @@ class MemoryStore:
 
     def clear(self):
         self.data = {"places": {}, "apps": {},
-                     "habits": {"goals": {}, "routines": {}}}
+                     "habits": {"goals": {}, "routines": {}},
+                     "episodes": []}
         self.save()
 
 

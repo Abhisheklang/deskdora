@@ -1,19 +1,28 @@
-"""Driver registry — Linux sessions only.
+"""Driver registry.
 
-DeskDora is a Linux desktop agent; these are the only drivers that
-exist:
+Linux is DeskDora's home platform and the only one verified on
+hardware. The registry also carries Windows, macOS and Android
+drivers behind the same interface; each one reports its own
+hardware status honestly and raises CapabilityError when its
+platform or tools are not present.
 
-* Linux with a Wayland session (``WAYLAND_DISPLAY`` set and
-  ``XDG_SESSION_TYPE=wayland``) → ``linux-wayland``
-* Linux otherwise (Xorg/X11) → ``linux-x11``
+Auto-detection picks the host platform:
 
-``DESKDORA_DRIVER`` (or the server's ``driver`` config) overrides the
-choice by id.  Driver modules are imported lazily so importing the
-registry never pulls a session backend in early.
+* Windows -> ``windows``
+* macOS -> ``macos``
+* Linux with a Wayland session -> ``linux-wayland``
+* Linux otherwise (Xorg/X11) -> ``linux-x11``
+
+Android is never auto-detected, because the host machine is not
+the phone. Pick it explicitly with ``DESKDORA_DRIVER=android``
+(or the server's ``driver`` config), which also overrides every
+other choice by id. Driver modules are imported lazily so
+importing the registry never pulls a platform backend in early.
 """
 from __future__ import annotations
 
 import os
+import sys
 
 from .base import (ACTION_REQUIREMENTS, CapabilityError, DesktopDriver,
                    DriverError)
@@ -26,6 +35,9 @@ __all__ = [
 _LOADERS = {
     "linux-x11": ("linux_x11", "LinuxX11Driver"),
     "linux-wayland": ("linux_wayland", "LinuxWaylandDriver"),
+    "windows": ("windows", "WindowsDriver"),
+    "macos": ("macos", "MacOSDriver"),
+    "android": ("android", "AndroidDriver"),
 }
 
 
@@ -39,10 +51,15 @@ def available_drivers():
     return out
 
 
-def detect_driver_id():
+def detect_driver_id(platform_name=None):
     override = os.environ.get("DESKDORA_DRIVER", "").strip()
     if override:
         return override
+    platform_name = platform_name or sys.platform
+    if platform_name == "win32":
+        return "windows"
+    if platform_name == "darwin":
+        return "macos"
     if (os.environ.get("XDG_SESSION_TYPE") == "wayland"
             or (os.environ.get("WAYLAND_DISPLAY")
                 and not os.environ.get("DISPLAY"))):

@@ -73,6 +73,13 @@ def classify_step(step):
     action = step.get("action")
     if action == "launch":
         return "destructive"
+    if action in ("mcp_tool", "browser_goto"):
+        # An MCP tool call can change things outside this machine
+        # and a browser navigation leaves the desktop; neither can
+        # prove itself safe from its name alone. The MCP layer may
+        # still let a provably read-only tool through its own gate,
+        # but the plan step itself always confirms first.
+        return "destructive"
     if action in ("type", "key", "build_sheet") \
             and step.get("context") == "terminal":
         # The step's input lands in a terminal (the agent supplies

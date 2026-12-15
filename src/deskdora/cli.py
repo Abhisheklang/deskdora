@@ -4,6 +4,10 @@
   deskdora tasks            list the built-in gate/benchmark tasks
   deskdora bench            run the benchmark suite
   deskdora serve            start the web UI service (127.0.0.1:8765)
+  deskdora doctor           check this machine and say what to fix
+  deskdora update-check     ask GitHub about new releases (installs nothing)
+  deskdora mcp              list configured MCP servers and their tools
+  deskdora plugins          list skills, plugins, and hooks
 """
 from __future__ import annotations
 
@@ -125,6 +129,70 @@ def cmd_serve(args):
     return 0
 
 
+def cmd_doctor(args):
+    from .doctor import format_text, run_doctor
+    report = run_doctor(check_updates=args.check_updates)
+    print(format_text(report))
+    return 1 if report["status"] == "fail" else 0
+
+
+def cmd_update_check(_args):
+    from .updater import UpdateError, check_for_update
+    try:
+        info = check_for_update()
+    except UpdateError as exc:
+        print(f"update check failed: {exc}", file=sys.stderr)
+        return 1
+    if not info["update_available"]:
+        print(f"DeskDora {info['current']} is the latest release.")
+        return 0
+    print(f"DeskDora {info['latest']} is available "
+          f"(running {info['current']}).")
+    print(f"Release: {info['release_url']}")
+    for asset in info["assets"]:
+        print(f"  {asset['name']} ({asset['size']} bytes)")
+    print("Nothing was downloaded or installed. Download the "
+          "package from the release page, or use the updater "
+          "module to fetch it with checksum verification, then "
+          "install it yourself.")
+    return 0
+
+
+def cmd_mcp(args):
+    from .mcp_client import McpClientManager, McpError
+    try:
+        manager = McpClientManager()
+    except McpError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    try:
+        for entry in manager.discover():
+            state = "enabled" if entry["enabled"] else "disabled"
+            print(f"{entry['name']} ({entry['transport']}, {state}) "
+                  f"{entry['target']}")
+            if entry["error"]:
+                print(f"  {entry['error']}")
+            for tool in entry["tools"]:
+                print(f"  tool: {tool['name']}")
+    finally:
+        manager.close_all()
+    return 0
+
+
+def cmd_plugins(_args):
+    from .plugins import PluginRegistry
+    for addon in PluginRegistry().list_all():
+        state = "active" if addon["active"] else \
+            "enabled" if addon["enabled"] else "disabled"
+        print(f"{addon['name']} {addon['version']} "
+              f"({addon['type'] or 'invalid'}, {state})")
+        if addon["error"]:
+            print(f"  {addon['error']}")
+        if addon["permissions"]:
+            print(f"  permissions: {', '.join(addon['permissions'])}")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="deskdora",
                                      description="Desktop agent for Linux")
@@ -155,6 +223,27 @@ def main(argv=None):
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8765)
     p_serve.set_defaults(fn=cmd_serve)
+
+    p_doctor = sub.add_parser("doctor",
+                              help="check this machine and say "
+                                   "what to fix")
+    p_doctor.add_argument("--check-updates", action="store_true",
+                          help="also ask GitHub about new releases")
+    p_doctor.set_defaults(fn=cmd_doctor)
+
+    p_update = sub.add_parser("update-check",
+                              help="ask GitHub about new releases; "
+                                   "downloads and installs nothing")
+    p_update.set_defaults(fn=cmd_update_check)
+
+    p_mcp = sub.add_parser("mcp",
+                           help="list configured MCP servers and "
+                                "their tools")
+    p_mcp.set_defaults(fn=cmd_mcp)
+
+    p_plugins = sub.add_parser("plugins",
+                               help="list skills, plugins, and hooks")
+    p_plugins.set_defaults(fn=cmd_plugins)
 
     args = parser.parse_args(argv)
     return args.fn(args)

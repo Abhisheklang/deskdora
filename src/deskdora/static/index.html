@@ -627,6 +627,20 @@ input[type=text],textarea{font-family:var(--ui)}
 .sklrow{height:52px;margin-bottom:8px}.sklbar{height:64px;margin-bottom:10px}
 
 /* ---------- responsive ---------- */
+/* gap D: knowledge, sandbox, conversations */
+.gap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+.gap-card{border:1px solid var(--line);border-radius:6px;padding:16px;background:var(--panel);min-width:0}
+.gap-card h3{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;margin:0 0 10px;color:var(--text2)}
+.hit{border-top:1px solid var(--line-soft);padding:11px 0}
+.hit:first-child{border-top:none}
+.hit .hit-title{font-weight:600;overflow-wrap:anywhere}
+.hit .hit-pass{color:var(--text2);font-size:13.5px;overflow-wrap:anywhere;margin-top:3px}
+.hit .hit-cite{font-family:var(--mono);font-size:10.5px;color:var(--text3);margin-top:5px;overflow-wrap:anywhere}
+.tagchip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-family:var(--mono);font-size:10px;letter-spacing:.08em;margin-right:6px;color:var(--text2)}
+.chiprow{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:16px}
+.chiprow .chip.on{border-color:var(--lime-ink);color:var(--lime-ink)}
+.gap-input{flex:1;min-width:180px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:11px 14px;font-size:14px}
+.gap-flex{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 @media (max-width:1080px){
   .col7,.col5{grid-column:span 12}
   .replay-grid{grid-template-columns:1fr}
@@ -663,11 +677,14 @@ input[type=text],textarea{font-family:var(--ui)}
   .grid12{gap:12px}
   .ts-planner{white-space:normal}
   .sec-head{flex-wrap:wrap}
-  .rrow{grid-template-columns:1fr;gap:8px}
+  .rrow{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}
+  .rr-idx{grid-column:1/-1}
+  .rr-name{overflow-wrap:anywhere}
   .brow{grid-template-columns:36px 1fr auto;gap:10px}
   .tl-row{grid-template-columns:56px 1fr auto;gap:10px}
   .tl-pill{display:none}
-  .runrow{grid-template-columns:84px 1fr auto;gap:10px}
+  .runrow{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}
+  .rr-time{grid-column:1/-1}
   .kpi-strip{grid-template-columns:1fr}
   .fromrun input{min-width:0}
 }
@@ -868,6 +885,12 @@ input[type=text],textarea{font-family:var(--ui)}
         style="flex:1;min-width:240px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:12px 16px;font-size:14.5px">
       <span class="mono-lab" id="runCount"></span>
     </div>
+    <div class="chiprow" id="runFilters" role="group" aria-label="History filter">
+      <button class="chip on" data-run-filter="all">ALL</button>
+      <button class="chip" data-run-filter="pinned">PINNED</button>
+      <button class="chip" data-run-filter="archived">ARCHIVED</button>
+      <button class="chip" data-run-filter="active">NOT ARCHIVED</button>
+    </div>
     <div id="runsList"><div class="skl sklrow"></div><div class="skl sklrow"></div><div class="skl sklrow"></div></div>
 
     <div id="replayWrap" hidden style="margin-top:38px">
@@ -894,6 +917,22 @@ input[type=text],textarea{font-family:var(--ui)}
             <input type="text" id="fromRunName" placeholder="Save this run as a routine — name it">
             <button class="mini-btn" id="fromRunSave">SAVE AS ROUTINE</button>
             <span class="shot-lab" id="fromRunMsg"></span>
+          </div>
+          <div class="fromrun">
+            <input type="text" id="convTags" placeholder="Tags, separated by commas">
+            <button class="mini-btn" id="convTagsSave">SAVE TAGS</button>
+            <button class="mini-btn" id="convPin">PIN</button>
+            <button class="mini-btn" id="convArchive">ARCHIVE</button>
+            <span class="shot-lab" id="convMsg"></span>
+          </div>
+          <div class="fromrun">
+            <a class="mini-btn" id="transcriptMd" href="#" style="text-decoration:none;display:inline-block">TRANSCRIPT .MD</a>
+            <a class="mini-btn" id="transcriptTxt" href="#" style="text-decoration:none;display:inline-block">TRANSCRIPT .TXT</a>
+            <a class="mini-btn" id="transcriptJson" href="#" style="text-decoration:none;display:inline-block">TRANSCRIPT .JSON</a>
+          </div>
+          <div class="gap-card" style="margin-top:16px">
+            <h3>Demo replay plan</h3>
+            <div id="demoReplay"><div class="hit-pass">Open a run to see its recorded steps as a replay plan.</div></div>
           </div>
           <div class="fromrun">
             <input type="text" id="fromTplName" placeholder="…or as a template — name it">
@@ -964,12 +1003,44 @@ input[type=text],textarea{font-family:var(--ui)}
     </div>
 
     <div style="margin-top:38px">
-      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">APPS &amp; HABITS</span><span class="rule"></span><span class="sec-note">LEARNED FROM RUNS</span></div>
+      <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">SEARCH MEMORY AND DOCUMENTS</span><span class="rule"></span><span class="sec-note" id="knowledgeNote">LOCAL INDEX</span></div>
+      <div class="gap-flex">
+        <input type="text" class="gap-input" id="knowledgeQuery" placeholder="Search documents, past runs, help and element docs" aria-label="Knowledge search">
+        <button class="pill-btn lime" id="knowledgeSearchBtn">SEARCH</button>
+        <button class="pill-btn ghosty" id="knowledgeAnswerBtn">ANSWER WITH CITATIONS</button>
+        <button class="pill-btn ghosty" id="webSearchBtn">WEB SEARCH</button>
+      </div>
+      <p class="set-note" id="knowledgeStatus" style="margin:12px 0"></p>
+      <div id="knowledgeResults"></div>
+      <div class="gap-grid" style="margin-top:18px">
+        <div class="gap-card">
+          <h3>Indexed documents</h3>
+          <div id="documentList"></div>
+          <div class="gap-flex" style="margin-top:12px">
+            <input type="text" class="gap-input" id="documentPath" placeholder="File or folder path to index" aria-label="Document path">
+            <button class="pill-btn lime" id="documentIndexBtn">INDEX</button>
+          </div>
+          <span class="shot-lab" id="documentMsg"></span>
+        </div>
+        <div class="gap-card">
+          <h3>Recent activity</h3>
+          <p class="hit-pass" id="narrativeText">Loading.</p>
+          <div id="episodeList"></div>
+        </div>
+        <div class="gap-card">
+          <h3>Element documentation</h3>
+          <div id="elementList"></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">APPS &amp; HABITS</span><span class="rule"></span><span class="sec-note">LEARNED FROM RUNS</span></div>
       <div id="habitList"><div class="skl sklrow"></div></div>
     </div>
 
     <div style="margin-top:38px">
-      <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">FORGET</span><span class="rule"></span></div>
+      <div class="sec-head"><span class="sec-no">04</span><span class="sec-name">FORGET</span><span class="rule"></span></div>
       <p class="set-note" style="margin:0 0 14px">Delete single entries above, or wipe it all:</p>
       <button class="pill-btn ghosty" id="memoryClear">CLEAR ALL MEMORY</button>
       <span class="shot-lab" id="memoryMsg" style="margin-left:12px"></span>
@@ -988,6 +1059,16 @@ input[type=text],textarea{font-family:var(--ui)}
     <div class="scorebar"><i id="scoreFill"></i></div>
     <div class="sec-head"><span class="sec-no">02</span><span class="sec-name">TASKS</span><span class="rule"></span><span class="sec-note" id="benchNote">—</span></div>
     <div id="benchRows"><div class="skl sklbar"></div><div class="skl sklbar"></div><div class="skl sklbar"></div></div>
+    <div style="margin-top:38px">
+      <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">TASK HARNESS</span><span class="rule"></span><span class="sec-note">SPECS AS DATA, CHECKS SCORED</span></div>
+      <p class="set-note" id="harnessNote" style="margin:0 0 14px">Loading task specifications.</p>
+      <div class="gap-flex" style="margin-bottom:16px">
+        <button class="pill-btn lime" id="fixtureRunBtn">RUN LOCAL FIXTURE TASKS</button>
+        <span class="shot-lab" id="fixtureMsg"></span>
+      </div>
+      <div id="fixtureResults"></div>
+      <div id="harnessRows"></div>
+    </div>
   </section>
 
   <!-- ======================= SETTINGS VIEW ======================= -->
@@ -1150,8 +1231,75 @@ input[type=text],textarea{font-family:var(--ui)}
       </div>
     </div>
 
+    <div style="margin-top:38px" id="settingsKnowledge">
+      <div class="sec-head"><span class="sec-no">06</span><span class="sec-name">KNOWLEDGE AND SEARCH</span><span class="rule"></span><span class="sec-note">DOCUMENTS STAY ON THIS MACHINE</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Embedding model folder</span>
+          <input type="text" id="cfgEmbedDir" placeholder="Optional local model folder, blank uses TF-IDF">
+          <span class="hint" id="embedNote">Search uses TF-IDF unless a local embedding model is present.</span></div>
+        <div class="frow2"><span class="mono-lab">Web search provider</span>
+          <span><div class="dd" id="cfgWebProvider" data-dd aria-label="Web search provider"><span data-dd-option data-value="">Not configured</span><span data-dd-option data-value="searxng">SearXNG (self-hosted)</span><span data-dd-option data-value="brave">Brave</span><span data-dd-option data-value="tavily">Tavily</span><span data-dd-option data-value="custom_json">Custom JSON endpoint</span></div></span>
+          <span class="hint">Queries go to this provider only. Not configured means no web search.</span></div>
+        <div class="frow2"><span class="mono-lab">Provider endpoint</span>
+          <input type="text" id="cfgWebEndpoint" placeholder="https://search.example.org"></div>
+        <div class="frow2"><span class="mono-lab">Provider API key</span>
+          <input type="password" id="cfgWebKey" placeholder="Paste API key" autocomplete="off">
+          <span class="hint" id="cfgWebKeyState"></span></div>
+        <div class="frow2"><span class="mono-lab">MCP client</span>
+          <span class="set-note" id="mcpClientState">Loading configured MCP servers.</span>
+          <span class="hint">Servers DeskDora can call are configured in mcp-servers.json in the data folder. Listing never connects.</span></div>
+        <div class="frow2"><span class="mono-lab"></span>
+          <span><button class="pill-btn ghosty" id="mcpDiscoverBtn">DISCOVER MCP TOOLS</button>
+          <span class="shot-lab" id="mcpClientMsg" style="margin-left:12px"></span></span></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px" id="settingsSandbox">
+      <div class="sec-head"><span class="sec-no">07</span><span class="sec-name">SANDBOX DESKTOP</span><span class="rule"></span><span class="sec-note" id="sandboxNote">CHECKING TOOLS</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">State</span>
+          <span class="set-note" id="sandboxState">Loading.</span></div>
+        <div class="frow2"><span class="mono-lab">Screen size</span>
+          <input type="text" id="cfgSandboxScreen" placeholder="1280x800"></div>
+        <div class="frow2"><span class="mono-lab">VNC view</span>
+          <span class="gap-flex"><label class="switch"><input type="checkbox" id="cfgSandboxVnc"><i></i></label>
+          <span class="shot-lab" id="sandboxVncState"></span></span>
+          <span class="hint">Localhost only, when x11vnc is installed.</span></div>
+        <div class="frow2"><span class="mono-lab">Controls</span>
+          <span class="gap-flex">
+            <button class="pill-btn lime" id="sandboxStartBtn">START SANDBOX</button>
+            <button class="pill-btn ghosty" id="sandboxStopBtn">STOP</button>
+            <button class="pill-btn ghosty" id="sandboxTakeoverBtn">TAKE OVER</button>
+            <span class="shot-lab" id="sandboxMsg"></span>
+          </span>
+          <span class="hint">Takeover pauses the agent so a person can drive the sandbox.</span></div>
+        <div class="frow2"><span class="mono-lab">Checkpoint</span>
+          <span class="gap-flex">
+            <input type="text" class="gap-input" id="checkpointName" placeholder="Checkpoint name">
+            <button class="pill-btn ghosty" id="checkpointSaveBtn">SNAPSHOT HOME</button>
+          </span></div>
+        <div class="frow2"><span class="mono-lab">Checkpoints</span>
+          <span id="checkpointList" class="set-note">None yet.</span></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px" id="settingsCostCaps">
+      <div class="sec-head"><span class="sec-no">08</span><span class="sec-name">COST CAPS</span><span class="rule"></span><span class="sec-note">ZERO MEANS NO CAP</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Per run, USD</span>
+          <input type="text" id="cfgCapRunUsd" inputmode="decimal" placeholder="0"></div>
+        <div class="frow2"><span class="mono-lab">Per day, USD</span>
+          <input type="text" id="cfgCapDayUsd" inputmode="decimal" placeholder="0"></div>
+        <div class="frow2"><span class="mono-lab">Per run, tokens</span>
+          <input type="text" id="cfgCapTokens" inputmode="numeric" placeholder="0"></div>
+        <div class="frow2"><span class="mono-lab">Per run, model calls</span>
+          <input type="text" id="cfgCapCalls" inputmode="numeric" placeholder="0">
+          <span class="hint" id="costCapUsage">Usage loads with Settings.</span></div>
+      </div>
+    </div>
+
     <div style="margin-top:38px">
-      <div class="sec-head"><span class="sec-no">06</span><span class="sec-name">FEATURES</span><span class="rule"></span><span class="sec-note">OFF MEANS OFF — THE MACHINERY STOPS</span></div>
+      <div class="sec-head"><span class="sec-no">09</span><span class="sec-name">FEATURES</span><span class="rule"></span><span class="sec-note">OFF MEANS OFF, THE MACHINERY STOPS</span></div>
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Floating window</span>
           <label class="switch"><input type="checkbox" id="featOverlay"><i></i></label>
@@ -1171,6 +1319,12 @@ input[type=text],textarea{font-family:var(--ui)}
         <div class="frow2"><span class="mono-lab">Proposals</span>
           <label class="switch"><input type="checkbox" id="featProposals"><i></i></label>
           <span class="hint">The watcher that proposes organising watched folders. Off stops it scanning.</span></div>
+        <div class="frow2"><span class="mono-lab">Knowledge search</span>
+          <label class="switch"><input type="checkbox" id="featKnowledge"><i></i></label>
+          <span class="hint">Document index, episode search and help retrieval in Memory.</span></div>
+        <div class="frow2"><span class="mono-lab">Sandbox desktop</span>
+          <label class="switch"><input type="checkbox" id="featSandbox"><i></i></label>
+          <span class="hint">Nested desktop controls in Settings. Off refuses the endpoints.</span></div>
         <div class="frow2"><span class="mono-lab">MCP server</span>
           <label class="switch"><input type="checkbox" id="featMcp"><i></i></label>
           <span class="hint">Off refuses runs started through deskdora-mcp.</span></div>
@@ -1688,7 +1842,8 @@ document.querySelectorAll("[data-dd]").forEach(initDropdown);
 // would be decoded back and break out of the string.
 const ACT_DISPATCH = { openReplay, useTemplate, deleteTemplate,
   queueMove, queueRemove, runRoutine, deleteRoutine, forgetPlace,
-  forgetEntry, proposalAct };
+  forgetEntry, proposalAct, removeDocument, restoreCheckpoint,
+  deleteCheckpoint };
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-act]");
   if (!el) return;
@@ -1806,6 +1961,10 @@ function describeStep(step) {
     case "extract": return "Extract " + (step.name || "value");
     case "read_clipboard": return "Read the clipboard";
     case "build_sheet": return "Build spreadsheet → " + (step.save_as || "file");
+    case "mcp_tool": return "Call MCP tool " + (step.tool || "") +
+      " on " + (step.server || "");
+    case "browser_goto": return "Open " + (step.url || "") +
+      " in the browser";
     case "done": return "Finish";
     case "fail": return "Give up — " + (step.reason || "");
     default: return step.action || "step";
@@ -2360,13 +2519,26 @@ async function loadRuns() {
   runsCache = await (await fetch("/api/runs")).json();
   renderRuns();
 }
+let runFilter = "all";
+document.querySelectorAll("[data-run-filter]").forEach(btn =>
+  btn.addEventListener("click", () => {
+    runFilter = btn.dataset.runFilter;
+    document.querySelectorAll("[data-run-filter]").forEach(b =>
+      b.classList.toggle("on", b === btn));
+    renderRuns();
+  }));
 function renderRuns() {
   const el = $("#runsList");
   const q = ($("#runSearch").value || "").trim().toLowerCase();
-  const runs = q ? runsCache.filter(r =>
+  let pool = runsCache;
+  if (runFilter === "pinned") pool = pool.filter(r => r.pinned);
+  else if (runFilter === "archived") pool = pool.filter(r => r.archived);
+  else if (runFilter === "active") pool = pool.filter(r => !r.archived);
+  const runs = q ? pool.filter(r =>
     (r.goal || "").toLowerCase().includes(q) ||
     (r.planner_mode || "").toLowerCase().includes(q) ||
-    (r.status || "").toLowerCase().includes(q)) : runsCache;
+    (r.status || "").toLowerCase().includes(q) ||
+    (r.tags || []).join(" ").toLowerCase().includes(q)) : pool;
   $("#runCount").textContent = runsCache.length
     ? runs.length + " / " + runsCache.length + " RUNS" : "";
   if (!runsCache.length) {
@@ -2380,7 +2552,7 @@ function renderRuns() {
   el.innerHTML = runs.map(r => `
     <button class="runrow" data-act="openReplay" data-arg="${esc(r.id)}">
       <span class="rr-time">${runStamp(r.id)}</span>
-      <span class="rr-goal">${esc(r.goal)}</span>
+      <span class="rr-goal">${r.pinned ? "PINNED · " : ""}${esc(r.goal)}${(r.tags || []).length ? "<br>" + r.tags.map(t => `<span class="tagchip">${esc(t)}</span>`).join("") : ""}${r.archived ? "<br><span class=\"tagchip\">ARCHIVED</span>" : ""}</span>
       <span class="rr-planner">${esc(r.planner_mode)}</span>
       <span class="pill st-${esc(r.status)}">${esc(r.status.toUpperCase())}</span>
       <span class="rr-arrow">&rarr;</span>
@@ -2441,6 +2613,15 @@ async function openReplay(id) {
   const data = await (await fetch("/api/runs/" + id)).json();
   replayShots = data.screenshots || []; replayIdx = 0;
   $("#runReportLink").href = "/api/runs/" + id + "/report";
+  $("#transcriptMd").href = "/api/conversations/" + id + "/transcript?format=md";
+  $("#transcriptTxt").href = "/api/conversations/" + id + "/transcript?format=txt";
+  $("#transcriptJson").href = "/api/conversations/" + id + "/transcript?format=json";
+  const cached = runsCache.find(r => r.id === id) || {};
+  $("#convTags").value = (cached.tags || []).join(", ");
+  $("#convPin").textContent = cached.pinned ? "UNPIN" : "PIN";
+  $("#convArchive").textContent = cached.archived ? "UNARCHIVE" : "ARCHIVE";
+  $("#convMsg").textContent = "";
+  loadDemoReplay(id);
   $("#undoMsg").textContent = "";
   $("#runUndoBtn").disabled =
     !(data.events || []).some(e => e.kind === "file_op");
@@ -2499,6 +2680,52 @@ $("#fromRunSave").addEventListener("click", async () => {
     "FAILED — " + (await res.text()).slice(0, 60);
   if (res.ok) $("#fromRunName").value = "";
 });
+
+async function convMeta(body) {
+  if (!replayRunId) return;
+  const res = await fetch("/api/conversations/" + replayRunId + "/meta",
+    { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body) });
+  $("#convMsg").textContent = res.ok ? "SAVED" : "FAILED";
+  if (res.ok) {
+    const meta = await res.json();
+    const row = runsCache.find(r => r.id === replayRunId);
+    if (row) Object.assign(row, meta);
+    $("#convPin").textContent = meta.pinned ? "UNPIN" : "PIN";
+    $("#convArchive").textContent = meta.archived ? "UNARCHIVE" : "ARCHIVE";
+    renderRuns();
+  }
+}
+$("#convTagsSave").addEventListener("click", () =>
+  convMeta({ tags: $("#convTags").value.split(",")
+    .map(t => t.trim()).filter(Boolean) }));
+$("#convPin").addEventListener("click", () => {
+  const row = runsCache.find(r => r.id === replayRunId) || {};
+  convMeta({ pinned: !row.pinned });
+});
+$("#convArchive").addEventListener("click", () => {
+  const row = runsCache.find(r => r.id === replayRunId) || {};
+  convMeta({ archived: !row.archived });
+});
+async function loadDemoReplay(id) {
+  const box = $("#demoReplay");
+  box.innerHTML = "<div class='hit-pass'>Reading recorded steps.</div>";
+  try {
+    const d = await (await fetch("/api/demo/replays/" + id)).json();
+    if (!d.replayable) {
+      box.innerHTML = `<div class="hit-pass">This run cannot be compiled into a replay: ${esc(d.error || "no recorded plan")}.</div>`;
+      return;
+    }
+    box.innerHTML =
+      `<div class="hit-pass">${d.steps.length} recorded steps, ${d.model_calls} model calls to replay.` +
+      (d.variables.length ? ` Variables: ${esc(d.variables.join(", "))}.` : "") +
+      ` ${esc(d.note || "")}</div>` +
+      d.steps.map(st => `<div class="hit"><div class="hit-title">${st.index + 1}. ${esc(st.description)}</div>` +
+        `<div class="hit-cite">${esc(st.category || "")}${st.requires_confirmation ? " · CONFIRMATION REQUIRED" : ""}</div></div>`).join("");
+  } catch (e) {
+    box.innerHTML = "<div class='hit-pass'>Could not read the replay plan.</div>";
+  }
+}
 
 /* ================= v3.3: plan review, connection pop-up, ask,
    undo, sounds, plain-words routines ================= */
@@ -3184,6 +3411,7 @@ $("#routineSave").addEventListener("click", async () => {
 
 /* ================= memory ================= */
 async function loadMemory() {
+  loadKnowledge();
   const data = await (await fetch("/api/memory")).json();
   const places = Object.entries(data.places || {});
   $("#placeList").innerHTML = places.length ? places.map(([alias, e], i) => `
@@ -3254,8 +3482,119 @@ $("#memoryClear").addEventListener("click", async () => {
   loadMemory();
 });
 
+/* ================= knowledge ================= */
+function citationText(hit) {
+  const c = hit.citation || {};
+  if (c.document_id)
+    return `${c.title || hit.title} · ${c.source || ""} · lines ${c.line_start}-${c.line_end}`;
+  if (c.help_section) return `DeskDora help · ${c.help_section}`;
+  if (c.episode_id) return `Past run${c.run_id ? " · " + c.run_id : ""}`;
+  if (c.element_key) return `Element documentation · ${c.element_key}`;
+  return hit.source || "";
+}
+function renderHits(hits) {
+  $("#knowledgeResults").innerHTML = hits.length ? hits.map(h =>
+    `<div class="hit"><div class="hit-title">${esc(h.title || "")} <span class="tagchip">${esc((h.kind || "").toUpperCase())}</span></div>` +
+    `<div class="hit-pass">${esc(h.passage || "")}</div>` +
+    `<div class="hit-cite">${esc(citationText(h))} · score ${h.score} · ${esc(h.method || "")}</div></div>`).join("")
+    : "<div class='tl-empty'>No matches in local memory, documents or help.</div>";
+}
+async function loadKnowledge() {
+  try {
+    const st = await (await fetch("/api/knowledge/status")).json();
+    if (st.detail) { $("#knowledgeStatus").textContent = st.detail; return; }
+    const emb = st.embedding || {};
+    $("#knowledgeNote").textContent =
+      (emb.method || "tfidf").toUpperCase() + " SEARCH";
+    $("#knowledgeStatus").textContent =
+      `${st.documents} documents, ${st.chunks} passages, ${st.episodes} episodes, ${st.elements} element docs. ` +
+      (emb.available ? "Local embedding model in use."
+        : `TF-IDF search (${emb.reason || "no embedding model"}). `) +
+      (st.web_search && st.web_search.configured
+        ? `Web search via ${st.web_search.provider}.`
+        : "Web search is not configured; set a provider in Settings.");
+    const docs = await (await fetch("/api/knowledge/documents")).json();
+    $("#documentList").innerHTML = docs.length ? docs.map(d =>
+      `<div class="hit"><div class="hit-title">${esc(d.title)}</div>` +
+      `<div class="hit-cite">${esc(d.source)} · ${d.chunk_count} passages</div>` +
+      `<button class="mini-btn" data-act="removeDocument" data-arg="${esc(d.id)}" style="margin-top:7px">REMOVE FROM INDEX</button></div>`).join("")
+      : "<div class='hit-pass'>No documents indexed yet. Add a file or folder path below.</div>";
+    const nar = await (await fetch("/api/knowledge/narrative?days=7")).json();
+    $("#narrativeText").textContent = nar.text || "";
+    const eps = await (await fetch("/api/knowledge/episodes?limit=6")).json();
+    $("#episodeList").innerHTML = eps.map(e =>
+      `<div class="hit"><div class="hit-title">${esc(e.goal)}</div>` +
+      `<div class="hit-cite">${esc((e.status || "").toUpperCase())}</div></div>`).join("");
+    const els = await (await fetch("/api/knowledge/elements")).json();
+    $("#elementList").innerHTML = els.length ? els.slice(0, 8).map(e =>
+      `<div class="hit"><div class="hit-title">${esc(e.app)} · ${esc(e.role)} · ${esc(e.name)}</div>` +
+      `<div class="hit-pass">${esc(e.description || "")}</div>` +
+      `<div class="hit-cite">Seen ${e.seen} time(s)</div></div>`).join("")
+      : "<div class='hit-pass'>No element documentation yet. Observed controls are recorded here as DeskDora works.</div>";
+  } catch (e) {
+    $("#knowledgeStatus").textContent = "Knowledge search could not be reached.";
+  }
+}
+async function removeDocument(id) {
+  await fetch("/api/knowledge/documents/" + id + "?confirm=true",
+    { method: "DELETE" });
+  loadKnowledge();
+}
+$("#knowledgeSearchBtn").addEventListener("click", async () => {
+  const q = $("#knowledgeQuery").value.trim();
+  if (!q) return;
+  const d = await (await fetch("/api/knowledge/search?q=" +
+    encodeURIComponent(q))).json();
+  renderHits(d.hits || []);
+});
+$("#knowledgeAnswerBtn").addEventListener("click", async () => {
+  const q = $("#knowledgeQuery").value.trim();
+  if (!q) return;
+  const d = await (await fetch("/api/knowledge/answer?q=" +
+    encodeURIComponent(q))).json();
+  $("#knowledgeResults").innerHTML =
+    `<div class="hit"><div class="hit-pass">${esc(d.answer || "")}</div>` +
+    (d.citations || []).map(c =>
+      `<div class="hit-cite">[${c.n}] ${esc(c.title || "")} · ${esc(c.source || c.help_section || c.run_id || "")}</div>`).join("") +
+    "</div>";
+});
+$("#webSearchBtn").addEventListener("click", async () => {
+  const q = $("#knowledgeQuery").value.trim();
+  if (!q) return;
+  const res = await fetch("/api/knowledge/web-search",
+    { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ query: q }) });
+  const d = await res.json();
+  if (!d.configured || d.error) {
+    $("#knowledgeResults").innerHTML =
+      `<div class="tl-empty">${esc(d.error || "Web search is not configured.")}</div>`;
+    return;
+  }
+  $("#knowledgeResults").innerHTML = d.results.length ? d.results.map(r =>
+    `<div class="hit"><div class="hit-title">${esc(r.title)}</div>` +
+    `<div class="hit-pass">${esc(r.snippet)}</div>` +
+    `<div class="hit-cite">${esc(r.url)}</div></div>`).join("")
+    : "<div class='tl-empty'>The provider returned no results.</div>";
+});
+$("#documentIndexBtn").addEventListener("click", async () => {
+  const path = $("#documentPath").value.trim();
+  if (!path) return;
+  const res = await fetch("/api/knowledge/documents",
+    { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ path }) });
+  const d = await res.json().catch(() => ({}));
+  $("#documentMsg").textContent = res.ok
+    ? (d.indexed ? `INDEXED ${d.indexed.length} FILES` : "INDEXED")
+    : "REFUSED: " + (d.detail || res.status);
+  if (res.ok) { $("#documentPath").value = ""; loadKnowledge(); }
+});
+$("#knowledgeQuery").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("#knowledgeSearchBtn").click();
+});
+
 /* ================= benchmark ================= */
 async function loadBenchmark() {
+  loadHarness();
   const data = await (await fetch("/api/benchmark")).json();
   const el = $("#benchRows");
   if (!data.length) {
@@ -3291,6 +3630,42 @@ async function loadBenchmark() {
     el.querySelectorAll(".b-cap i").forEach(b => b.style.width = b.dataset.w + "%");
   }));
 }
+
+async function loadHarness() {
+  try {
+    const d = await (await fetch("/api/benchmark/harness")).json();
+    $("#harnessNote").textContent =
+      `${d.desktop_tasks.length} desktop task specs and ${d.fixture_tasks.length} local fixture tasks, spec version ${d.spec_version}. Desktop tasks run through the bench command on a real session.`;
+    $("#harnessRows").innerHTML = d.fixture_tasks.map((t, i) =>
+      `<div class="brow"><span class="b-idx">F-${pad2(i + 1)}</span>` +
+      `<div><div class="b-title">${esc(t.title)}</div>` +
+      `<div class="b-detail">${esc(t.instruction)} · ${t.evaluator.checks.length} checks</div></div>` +
+      `<div class="b-nums">${t.evaluator.checks.length} CHECKS</div>` +
+      `<span class="pill">${esc(t.category.toUpperCase())}</span></div>`).join("");
+  } catch (e) {
+    $("#harnessNote").textContent = "Task harness could not be reached.";
+  }
+}
+$("#fixtureRunBtn").addEventListener("click", async () => {
+  $("#fixtureMsg").textContent = "RUNNING";
+  const res = await fetch("/api/benchmark/fixture-run?confirm=true",
+    { method: "POST" });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    $("#fixtureMsg").textContent = "REFUSED: " + (d.detail || res.status);
+    return;
+  }
+  $("#fixtureMsg").textContent =
+    `${d.summary.passed}/${d.summary.total} FIXTURE TASKS PASSED`;
+  $("#fixtureResults").innerHTML =
+    `<p class="set-note">${esc(d.note)}</p>` +
+    d.results.map((r, i) =>
+      `<div class="brow"><span class="b-idx">F-${pad2(i + 1)}</span>` +
+      `<div><div class="b-title">${esc(r.title)}</div>` +
+      `<div class="b-detail">${esc(r.error || "all checks scored")}</div></div>` +
+      `<div class="b-nums">${r.checks_passed}/${r.checks_total} CHECKS<br>${r.seconds} S</div>` +
+      `<span class="pill st-${r.verdict === "PASS" ? "pass" : "fail"}">${esc(r.verdict)}</span></div>`).join("");
+});
 
 /* ================= appearance (v3.5) ================= */
 /* The server config is the source of truth; this applies it to
@@ -3349,8 +3724,29 @@ async function loadConfig() {
   $("#hkEnabled").checked = (cfg.hotkey || {}).enabled !== false;
   $("#hkCombo").value = (cfg.hotkey || {}).combo || "Ctrl+Alt+D";
   $("#askSection").hidden = cfg.feature_ask_screen === false;
+  const know = cfg.knowledge || {};
+  const web = know.web_search || {};
+  $("#cfgEmbedDir").value = know.embedding_model_dir || "";
+  $("#cfgWebProvider").value = web.provider || "";
+  $("#cfgWebEndpoint").value = web.endpoint || "";
+  $("#cfgWebKey").value = "";
+  $("#cfgWebKeyState").textContent = web.has_key
+    ? `Key is set (ends ${web.key_last4}). Blank keeps it.` : "No key set.";
+  const sb = cfg.sandbox || {};
+  $("#cfgSandboxScreen").value = sb.screen || "1280x800";
+  $("#cfgSandboxVnc").checked = sb.vnc !== false;
+  const caps = cfg.cost_caps || {};
+  $("#cfgCapRunUsd").value = caps.per_run_usd ?? 0;
+  $("#cfgCapDayUsd").value = caps.per_day_usd ?? 0;
+  $("#cfgCapTokens").value = caps.per_run_tokens ?? 0;
+  $("#cfgCapCalls").value = caps.per_run_calls ?? 0;
+  $("#featKnowledge").checked = cfg.feature_knowledge !== false;
+  $("#featSandbox").checked = cfg.feature_sandbox !== false;
   loadProviders();
   loadAccess();
+  loadSandbox();
+  loadMcpClient(false);
+  loadCostCaps();
 }
 async function saveConfig(msgEl) {
   const autonomy = {};
@@ -3367,7 +3763,20 @@ async function saveConfig(msgEl) {
     sounds: collectSounds(),
     hotkey: { enabled: $("#hkEnabled").checked,
               combo: $("#hkCombo").value.trim() },
-    companion_pin: $("#cfgPin").value.trim() };
+    companion_pin: $("#cfgPin").value.trim(),
+    feature_knowledge: $("#featKnowledge").checked,
+    feature_sandbox: $("#featSandbox").checked,
+    knowledge: { embedding_model_dir: $("#cfgEmbedDir").value.trim(),
+      web_search: { provider: $("#cfgWebProvider").value,
+        endpoint: $("#cfgWebEndpoint").value.trim(),
+        api_key: $("#cfgWebKey").value.trim() } },
+    sandbox: { screen: $("#cfgSandboxScreen").value.trim() || "1280x800",
+      vnc: $("#cfgSandboxVnc").checked },
+    cost_caps: {
+      per_run_usd: Number($("#cfgCapRunUsd").value) || 0,
+      per_day_usd: Number($("#cfgCapDayUsd").value) || 0,
+      per_run_tokens: Number($("#cfgCapTokens").value) || 0,
+      per_run_calls: Number($("#cfgCapCalls").value) || 0 } };
   const res = await fetch("/api/config", { method: "POST",
     headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
   msgEl.textContent = res.ok ? "SAVED" :
@@ -3376,6 +3785,115 @@ async function saveConfig(msgEl) {
 }
 $("#cfgSave").addEventListener("click", () => saveConfig($("#cfgMsg")));
 $("#cfgSave2").addEventListener("click", () => saveConfig($("#cfgMsg2")));
+
+/* ================= sandbox, MCP client, cost caps ================= */
+let sandboxTakeover = false;
+async function loadSandbox() {
+  try {
+    const st = await (await fetch("/api/sandbox/status")).json();
+    if (st.detail) {
+      $("#sandboxState").textContent = st.detail;
+      $("#sandboxNote").textContent = "SWITCHED OFF";
+      return;
+    }
+    sandboxTakeover = !!st.takeover;
+    $("#sandboxNote").textContent = st.running
+      ? `RUNNING ON ${st.display}` : st.available
+        ? `${st.backend.toUpperCase()} READY` : "UNAVAILABLE";
+    $("#sandboxState").textContent = st.running
+      ? `Running on display ${st.display} (${st.backend}), home ${st.home}.` +
+        (st.takeover ? " Takeover is on: the agent is paused." : "")
+      : st.available
+        ? `Not running. ${st.backend} is installed` +
+          (st.window_manager ? ` with ${st.window_manager}.` : ", no window manager found.") +
+          ` Home folder: ${st.home}.`
+        : st.note;
+    $("#sandboxVncState").textContent = st.vnc.running
+      ? st.vnc.url : st.vnc.note.toUpperCase();
+    $("#sandboxTakeoverBtn").textContent = st.takeover
+      ? "HAND BACK TO AGENT" : "TAKE OVER";
+    $("#sandboxStartBtn").disabled = st.running || !st.available;
+    $("#sandboxStopBtn").disabled = !st.running;
+    $("#checkpointList").innerHTML = st.checkpoints.length
+      ? st.checkpoints.map(c =>
+          `<span class="tagchip">${esc(c.name)} · ${c.file_count ?? "?"} files</span>` +
+          `<button class="mini-btn" data-act="restoreCheckpoint" data-arg="${esc(c.name)}">RESTORE</button> ` +
+          `<button class="mini-btn" data-act="deleteCheckpoint" data-arg="${esc(c.name)}">DELETE</button>`
+        ).join("<br>")
+      : "None yet.";
+  } catch (e) {
+    $("#sandboxState").textContent = "Sandbox state could not be reached.";
+  }
+}
+async function sandboxAct(path, body) {
+  const res = await fetch(path, { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body || {}) });
+  const d = await res.json().catch(() => ({}));
+  $("#sandboxMsg").textContent = res.ok ? "DONE"
+    : "REFUSED: " + (d.detail || res.status);
+  loadSandbox();
+}
+$("#sandboxStartBtn").addEventListener("click", () =>
+  sandboxAct("/api/sandbox/start?confirm=true"));
+$("#sandboxStopBtn").addEventListener("click", () =>
+  sandboxAct("/api/sandbox/stop?confirm=true"));
+$("#sandboxTakeoverBtn").addEventListener("click", () =>
+  sandboxAct("/api/sandbox/takeover", { on: !sandboxTakeover }));
+$("#checkpointSaveBtn").addEventListener("click", async () => {
+  const name = $("#checkpointName").value.trim();
+  if (!name) return;
+  await sandboxAct("/api/sandbox/checkpoints", { name });
+  $("#checkpointName").value = "";
+});
+async function restoreCheckpoint(name) {
+  await sandboxAct("/api/sandbox/checkpoints/" +
+    encodeURIComponent(name) + "/restore?confirm=true");
+}
+async function deleteCheckpoint(name) {
+  const res = await fetch("/api/sandbox/checkpoints/" +
+    encodeURIComponent(name) + "?confirm=true", { method: "DELETE" });
+  $("#sandboxMsg").textContent = res.ok ? "DELETED" : "FAILED";
+  loadSandbox();
+}
+async function loadMcpClient(discover) {
+  try {
+    const d = await (await fetch("/api/mcp/client" +
+      (discover ? "?discover=true" : ""))).json();
+    if (!d.available) {
+      $("#mcpClientState").textContent = d.error || "MCP client unavailable.";
+      return;
+    }
+    if (d.error) {
+      $("#mcpClientState").textContent = d.error;
+      return;
+    }
+    $("#mcpClientState").innerHTML = d.servers.length
+      ? d.servers.map(sv =>
+          `${esc(sv.name)} (${esc(sv.transport)}, ${sv.enabled ? "enabled" : "disabled"})` +
+          (sv.tools ? `: ${sv.tools.length} tools` +
+            (sv.error ? `, ${esc(sv.error)}` : "") : "")
+        ).join("<br>")
+      : `No MCP servers configured. Add them in ${esc(d.config_path)}.`;
+  } catch (e) {
+    $("#mcpClientState").textContent = "MCP client state could not be reached.";
+  }
+}
+$("#mcpDiscoverBtn").addEventListener("click", async () => {
+  $("#mcpClientMsg").textContent = "CONNECTING";
+  await loadMcpClient(true);
+  $("#mcpClientMsg").textContent = "";
+});
+async function loadCostCaps() {
+  try {
+    const d = await (await fetch("/api/cost-caps")).json();
+    $("#costCapUsage").textContent =
+      `Recorded usage: ${d.usage.tokens} tokens, $${Number(d.usage.cost_usd).toFixed(4)} total, ` +
+      `$${Number(d.today_cost_usd).toFixed(4)} today. ${d.note}`;
+  } catch (e) {
+    $("#costCapUsage").textContent = "Cost usage could not be reached.";
+  }
+}
 
 /* ================= global hotkey recorder (v3.7.3) ================= */
 let hkRecording = false;
@@ -3727,6 +4245,8 @@ featWire("#featCompanion", "feature_companion");
 featWire("#featShare", "screen_share", "#shareToggle");
 featWire("#featVoice", "voice_updates", "#cfgVoice");
 featWire("#featProposals", "proposals_enabled");
+featWire("#featKnowledge", "feature_knowledge");
+featWire("#featSandbox", "feature_sandbox");
 featWire("#featMcp", "feature_mcp");
 featWire("#featApi", "feature_api");
 featWire("#featAnim", "feature_animations");

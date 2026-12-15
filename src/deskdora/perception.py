@@ -111,6 +111,15 @@ class Observation:
             if el.text and el.role in ("text", "password text"):
                 bits += f" = '{el.text[:40]}'"
             lines.append(bits)
+        marks = getattr(self, "vision_marks", None)
+        if marks:
+            from .vision import marks_summary
+            lines.append(
+                "The accessibility tree was empty, so these labels "
+                "were read from a screenshot with local OCR. To "
+                "click one, use click_at with its centre; that "
+                "always asks the user first.")
+            lines.append(marks_summary(marks))
         return "\n".join(lines)
 
 

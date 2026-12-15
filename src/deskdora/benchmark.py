@@ -396,6 +396,9 @@ def run_benchmark(planner_mode="builtin", model="qwen2.5:1.5b", limit=None,
     passed = sum(1 for r in results if r["verdict"] == "PASS")
     print(f"\nBENCHMARK: {passed}/{len(results)} passed -> {results_path}")
     write_benchmark_md(results, os.path.join(out_dir, "BENCHMARK.md"))
+    save_specs(benchmark_specs(),
+               os.path.join(out_dir, "benchmark-specs.json"))
+    write_report(results, out_dir)
     return 0 if passed else 1
 
 
@@ -411,7 +414,7 @@ def write_benchmark_md(results, path):
         "",
         "Standard desktop tasks executed by the agent in a virtualised",
         "Ubuntu/XFCE desktop (Xorg session), each verified by an external",
-        "end-state assertion — never by the agent's own claim.",
+        "end-state assertion, never by the agent's own claim.",
         "",
         f"**Score: {passed}/{len(results)} tasks passed.**",
         "",
@@ -420,8 +423,8 @@ def write_benchmark_md(results, path):
     ]
     for i, r in enumerate(results, 1):
         lines.append(
-            f"| {i} | {r['title']} | {r['verdict']} | {r.get('run_status', '—')} "
-            f"| {r.get('steps', '—')} | {r.get('seconds', '—')}s "
+            f"| {i} | {r['title']} | {r['verdict']} | {r.get('run_status', '-')} "
+            f"| {r.get('steps', '-')} | {r.get('seconds', '-')}s "
             f"| {r.get('assertion_detail', '')} |")
     lines += [
         "",
@@ -439,3 +442,415 @@ def write_benchmark_md(results, path):
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     return path
+
+
+# --------------------------------------------------------------------------
+# Harness format: OSWorld-class task specifications as data.
+#
+# A spec is plain JSON: an instruction, the apps involved, setup
+# steps, and an evaluator describing how the end state is checked.
+# Specs can be saved, loaded, validated and shared without running
+# anything.  The desktop suite above exports to this format, and
+# the local fixture tasks below run in it end to end: setup files
+# are written to a throwaway folder, a runner performs the task,
+# and every evaluator check is scored, so partial credit is real.
+# --------------------------------------------------------------------------
+
+SPEC_VERSION = 1
+CHECK_TYPES = ("file_exists", "file_missing", "file_contains",
+               "file_equals", "json_equals", "dir_contains")
+OP_TYPES = ("mkdir", "write", "append", "move", "copy", "delete")
+
+
+def _category(task_id):
+    for prefix, name in (("organise", "files"), ("form", "forms"),
+                         ("web", "web"), ("sounds", "settings"),
+                         ("feedback", "settings"),
+                         ("sheet", "spreadsheet"),
+                         ("editor", "editor"),
+                         ("terminal", "terminal"),
+                         ("open", "apps"), ("unknown", "probes")):
+        if prefix in task_id:
+            return name
+    return "desktop"
+
+
+def task_spec(task):
+    """Export one desktop benchmark task as a harness spec."""
+    return {
+        "spec_version": SPEC_VERSION,
+        "id": task.id,
+        "title": task.title,
+        "instruction": task.goal or
+        "(goal is built from the setup state at run time)",
+        "category": _category(task.id),
+        "related_apps": [],
+        "config": [{"type": "setup_function",
+                    "name": getattr(task.setup, "__name__", "setup")}],
+        "evaluator": {"type": "end_state_assertion",
+                      "name": getattr(task.assertion, "__name__",
+                                      "assertion"),
+                      "checks": []},
+        "fixture": False,
+        "requires_desktop": True,
+    }
+
+
+def benchmark_specs():
+    return [task_spec(t) for t in benchmark_tasks()]
+
+
+def fixture_tasks():
+    """Local fixture tasks: file work in a throwaway folder, no
+    desktop needed.  Each carries declared operations (what a
+    correct run does) so the fixture executor can prove the
+    harness itself; an agent runner can be passed instead and is
+    scored by the same checks."""
+    def spec(id_, title, instruction, category, setup, ops, checks):
+        return {"spec_version": SPEC_VERSION, "id": id_,
+                "title": title, "instruction": instruction,
+                "category": category, "related_apps": [],
+                "config": [{"type": "setup_files", "files": setup}],
+                "operations": ops,
+                "evaluator": {"type": "checks", "checks": checks},
+                "fixture": True, "requires_desktop": False}
+
+    return [
+        spec("f01-organise-photos", "Fixture: organise photos",
+             "Move every photo into an Images folder", "files",
+             {"a.png": "png", "b.jpg": "jpg", "notes.txt": "hi"},
+             [{"op": "mkdir", "path": "Images"},
+              {"op": "move", "src": "a.png", "dst": "Images/a.png"},
+              {"op": "move", "src": "b.jpg", "dst": "Images/b.jpg"}],
+             [{"type": "file_exists", "path": "Images/a.png"},
+              {"type": "file_exists", "path": "Images/b.jpg"},
+              {"type": "file_missing", "path": "a.png"},
+              {"type": "file_exists", "path": "notes.txt"}]),
+        spec("f02-write-summary", "Fixture: write a summary file",
+             "Write summary.txt containing the word done", "files",
+             {"input.txt": "some input"},
+             [{"op": "write", "path": "summary.txt",
+               "content": "done\n"}],
+             [{"type": "file_contains", "path": "summary.txt",
+               "text": "done"}]),
+        spec("f03-json-record", "Fixture: JSON record",
+             "Create record.json with name Ada and city Pune",
+             "data", {},
+             [{"op": "write", "path": "record.json",
+               "content": "{\"name\": \"Ada\", \"city\": \"Pune\"}"}],
+             [{"type": "json_equals", "path": "record.json",
+               "value": {"name": "Ada", "city": "Pune"}}]),
+        spec("f04-append-log", "Fixture: append to a log",
+             "Append a second line to log.txt", "files",
+             {"log.txt": "first\n"},
+             [{"op": "append", "path": "log.txt",
+               "content": "second\n"}],
+             [{"type": "file_equals", "path": "log.txt",
+               "content": "first\nsecond\n"}]),
+        spec("f05-copy-backup", "Fixture: copy a backup",
+             "Copy report.txt to backup/report.txt", "files",
+             {"report.txt": "quarterly numbers"},
+             [{"op": "mkdir", "path": "backup"},
+              {"op": "copy", "src": "report.txt",
+               "dst": "backup/report.txt"}],
+             [{"type": "file_exists", "path": "backup/report.txt"},
+              {"type": "file_contains",
+               "path": "backup/report.txt", "text": "quarterly"},
+              {"type": "file_exists", "path": "report.txt"}]),
+        spec("f06-remove-temp", "Fixture: remove temp files",
+             "Delete the .tmp files, keep the rest", "files",
+             {"keep.txt": "keep", "a.tmp": "x", "b.tmp": "y"},
+             [{"op": "delete", "path": "a.tmp"},
+              {"op": "delete", "path": "b.tmp"}],
+             [{"type": "file_missing", "path": "a.tmp"},
+              {"type": "file_missing", "path": "b.tmp"},
+              {"type": "file_exists", "path": "keep.txt"}]),
+        spec("f07-nested-folders", "Fixture: nested folders",
+             "Create projects/alpha with a README inside", "files",
+             {},
+             [{"op": "mkdir", "path": "projects/alpha"},
+              {"op": "write", "path": "projects/alpha/README.md",
+               "content": "# Alpha\n"}],
+             [{"type": "dir_contains", "path": "projects",
+               "names": ["alpha"]},
+              {"type": "file_contains",
+               "path": "projects/alpha/README.md",
+               "text": "Alpha"}]),
+        spec("f08-csv-row", "Fixture: CSV row",
+             "Create data.csv with a header and one row", "data",
+             {},
+             [{"op": "write", "path": "data.csv",
+               "content": "item,qty\npens,20\n"}],
+             [{"type": "file_contains", "path": "data.csv",
+               "text": "item,qty"},
+              {"type": "file_contains", "path": "data.csv",
+               "text": "pens,20"}]),
+    ]
+
+
+def validate_spec(spec):
+    """Return a list of problems with one spec; empty means valid."""
+    problems = []
+    if not isinstance(spec, dict):
+        return ["spec is not an object"]
+    for field in ("id", "title", "instruction"):
+        if not str(spec.get(field) or "").strip():
+            problems.append(f"missing {field}")
+    evaluator = spec.get("evaluator") or {}
+    if not isinstance(evaluator, dict) or not evaluator.get("type"):
+        problems.append("evaluator.type is required")
+    for check in evaluator.get("checks") or []:
+        if check.get("type") not in CHECK_TYPES:
+            problems.append(
+                f"unknown check type {check.get('type')!r}")
+        if not check.get("path"):
+            problems.append("check without a path")
+    for op in spec.get("operations") or []:
+        if op.get("op") not in OP_TYPES:
+            problems.append(f"unknown operation {op.get('op')!r}")
+    return problems
+
+
+def save_specs(specs, path):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w") as fh:
+        json.dump({"spec_version": SPEC_VERSION, "tasks": specs},
+                  fh, indent=2)
+    return path
+
+
+def load_specs(path):
+    with open(path) as fh:
+        data = json.load(fh)
+    tasks = data.get("tasks") if isinstance(data, dict) else data
+    if not isinstance(tasks, list):
+        raise ValueError("spec file holds no task list")
+    problems = []
+    for spec in tasks:
+        problems += [f"{spec.get('id', '?')}: {p}"
+                     for p in validate_spec(spec)]
+    if problems:
+        raise ValueError("; ".join(problems))
+    return tasks
+
+
+def _safe_join(root, rel):
+    path = os.path.realpath(os.path.join(root, rel or ""))
+    if path != os.path.realpath(root) and not path.startswith(
+            os.path.realpath(root) + os.sep):
+        raise ValueError(f"path escapes the task folder: {rel}")
+    return path
+
+
+def fixture_executor(spec, workdir):
+    """Perform a fixture task's declared operations inside its
+    folder.  This proves the harness; it is labelled as the
+    fixture executor in results, never as an agent run."""
+    import shutil as _shutil
+    for op in spec.get("operations") or []:
+        kind = op["op"]
+        if kind == "mkdir":
+            os.makedirs(_safe_join(workdir, op["path"]),
+                        exist_ok=True)
+        elif kind in ("write", "append"):
+            path = _safe_join(workdir, op["path"])
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a" if kind == "append" else "w") as fh:
+                fh.write(op.get("content") or "")
+        elif kind in ("move", "copy"):
+            src = _safe_join(workdir, op["src"])
+            dst = _safe_join(workdir, op["dst"])
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if kind == "move":
+                _shutil.move(src, dst)
+            else:
+                _shutil.copyfile(src, dst)
+        elif kind == "delete":
+            path = _safe_join(workdir, op["path"])
+            if os.path.isdir(path):
+                _shutil.rmtree(path)
+            elif os.path.exists(path):
+                os.unlink(path)
+    return {"executor": "fixture", "status": "success"}
+
+
+def _run_check(check, workdir):
+    kind, rel = check["type"], check.get("path") or ""
+    try:
+        path = _safe_join(workdir, rel)
+    except ValueError as exc:
+        return False, str(exc)
+    if kind == "file_exists":
+        ok = os.path.isfile(path)
+        return ok, f"{rel} {'exists' if ok else 'missing'}"
+    if kind == "file_missing":
+        ok = not os.path.exists(path)
+        return ok, f"{rel} {'absent' if ok else 'still present'}"
+    if kind == "dir_contains":
+        names = sorted(os.listdir(path)) if os.path.isdir(path) \
+            else []
+        missing = [n for n in check.get("names") or []
+                   if n not in names]
+        return not missing, (f"{rel} holds {names}" if not missing
+                             else f"{rel} missing {missing}")
+    if not os.path.isfile(path):
+        return False, f"{rel} missing"
+    with open(path) as fh:
+        text = fh.read()
+    if kind == "file_contains":
+        ok = (check.get("text") or "") in text
+        return ok, f"{rel} {'contains' if ok else 'lacks'} " \
+                   f"{check.get('text')!r}"
+    if kind == "file_equals":
+        ok = text == (check.get("content") or "")
+        return ok, f"{rel} content {'matches' if ok else 'differs'}"
+    if kind == "json_equals":
+        try:
+            got = json.loads(text)
+        except ValueError:
+            return False, f"{rel} is not valid JSON"
+        ok = got == check.get("value")
+        return ok, f"{rel} JSON {'matches' if ok else 'differs'}"
+    return False, f"unknown check {kind}"
+
+
+def run_fixture_tasks(work_root, runner=None, specs=None, limit=None):
+    """Run fixture specs under work_root and score every check.
+
+    runner(spec, workdir) performs the task; the default is the
+    fixture executor.  A runner that raises fails that task with
+    the error recorded, and later tasks still run."""
+    specs = list(specs if specs is not None else fixture_tasks())
+    if limit:
+        specs = specs[:limit]
+    runner = runner or fixture_executor
+    os.makedirs(work_root, exist_ok=True)
+    results = []
+    for spec in specs:
+        problems = validate_spec(spec)
+        workdir = os.path.join(work_root, spec.get("id") or "task")
+        import shutil as _shutil
+        if os.path.isdir(workdir):
+            _shutil.rmtree(workdir)
+        os.makedirs(workdir)
+        started = time.time()
+        error = ""
+        if problems:
+            error = "; ".join(problems)
+        else:
+            for step in spec.get("config") or []:
+                if step.get("type") == "setup_files":
+                    for rel, content in (step.get("files")
+                                         or {}).items():
+                        path = _safe_join(workdir, rel)
+                        os.makedirs(os.path.dirname(path),
+                                    exist_ok=True)
+                        with open(path, "w") as fh:
+                            fh.write(content)
+            try:
+                runner(spec, workdir)
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+        checks = []
+        for check in (spec.get("evaluator") or {}).get("checks") \
+                or []:
+            ok, detail = _run_check(check, workdir)
+            checks.append({"type": check["type"],
+                           "path": check.get("path"),
+                           "ok": ok, "detail": detail})
+        passed_checks = sum(1 for c in checks if c["ok"])
+        score = (passed_checks / len(checks)) if checks else 0.0
+        verdict = "PASS" if checks and passed_checks == len(checks) \
+            and not error else "FAIL"
+        results.append({
+            "id": spec.get("id"), "title": spec.get("title"),
+            "category": spec.get("category") or "fixture",
+            "instruction": spec.get("instruction"),
+            "verdict": verdict, "score": round(score, 4),
+            "checks_passed": passed_checks,
+            "checks_total": len(checks), "checks": checks,
+            "error": error,
+            "seconds": round(time.time() - started, 3),
+            "executor": getattr(runner, "__name__", "runner"),
+            "workdir": workdir})
+    return results
+
+
+def score_results(results):
+    total = len(results)
+    passed = sum(1 for r in results if r.get("verdict") == "PASS")
+    by_category = {}
+    for r in results:
+        cat = by_category.setdefault(
+            r.get("category") or "desktop",
+            {"passed": 0, "total": 0})
+        cat["total"] += 1
+        if r.get("verdict") == "PASS":
+            cat["passed"] += 1
+    partial = [r["score"] for r in results
+               if isinstance(r.get("score"), (int, float))]
+    return {"passed": passed, "failed": total - passed,
+            "total": total,
+            "score": round(passed / total, 4) if total else 0.0,
+            "mean_partial_score": round(
+                sum(partial) / len(partial), 4) if partial else None,
+            "by_category": by_category}
+
+
+def compare_results(old, new):
+    old_by = {r["id"]: r.get("verdict") for r in old}
+    regressions, improvements = [], []
+    for r in new:
+        before = old_by.get(r["id"])
+        if before == "PASS" and r.get("verdict") != "PASS":
+            regressions.append(r["id"])
+        elif before and before != "PASS" \
+                and r.get("verdict") == "PASS":
+            improvements.append(r["id"])
+    return {"regressions": regressions,
+            "improvements": improvements,
+            "new_tasks": [r["id"] for r in new
+                          if r["id"] not in old_by]}
+
+
+def render_report(results, title="DeskDora benchmark report"):
+    summary = score_results(results)
+    lines = [f"# {title}", "",
+             f"Score: {summary['passed']}/{summary['total']} tasks "
+             f"passed ({summary['score']:.0%})."]
+    if summary["mean_partial_score"] is not None:
+        lines.append(
+            f"Mean partial score across checks: "
+            f"{summary['mean_partial_score']:.0%}.")
+    lines += ["", "| Task | Category | Verdict | Checks | Time |",
+              "|------|----------|---------|--------|------|"]
+    for r in results:
+        checks = (f"{r['checks_passed']}/{r['checks_total']}"
+                  if r.get("checks_total") else "-")
+        lines.append(
+            f"| {r.get('title') or r.get('id')} | "
+            f"{r.get('category') or '-'} | {r.get('verdict')} | "
+            f"{checks} | {r.get('seconds', '-')}s |")
+    failures = [r for r in results if r.get("verdict") != "PASS"]
+    if failures:
+        lines += ["", "## Failures", ""]
+        for r in failures:
+            detail = r.get("error") or r.get("assertion_detail") \
+                or "; ".join(c["detail"] for c in r.get("checks")
+                             or [] if not c["ok"])
+            lines.append(f"- {r.get('id')}: {detail}")
+    lines += ["", "Every verdict comes from checking the task end "
+              "state, not from the runner claim."]
+    return "\n".join(lines) + "\n"
+
+
+def write_report(results, out_dir, title="DeskDora benchmark report"):
+    os.makedirs(out_dir, exist_ok=True)
+    md_path = os.path.join(out_dir, "benchmark-report.md")
+    json_path = os.path.join(out_dir, "benchmark-report.json")
+    with open(md_path, "w") as fh:
+        fh.write(render_report(results, title))
+    with open(json_path, "w") as fh:
+        json.dump({"summary": score_results(results),
+                   "results": results}, fh, indent=2, default=str)
+    return {"markdown": md_path, "json": json_path}

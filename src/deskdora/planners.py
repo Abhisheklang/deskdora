@@ -47,6 +47,7 @@ import urllib.error
 ALLOWED_ACTIONS = {
     "launch", "click", "double_click", "click_at", "type", "key", "scroll",
     "wait", "extract", "read_clipboard", "build_sheet", "done", "fail",
+    "mcp_tool", "browser_goto",
 }
 TARGET_KEYS = {"role", "name_contains", "exact_name", "label_contains",
                "app_contains", "nth"}
@@ -301,6 +302,32 @@ def validate_plan(plan, element_count=None):
                 raise PlanError(f"{where}: build_sheet source must be 'clipboard'")
             if not isinstance(step.get("save_as"), str) or not step["save_as"]:
                 raise PlanError(f"{where}: build_sheet needs save_as")
+        elif action == "mcp_tool":
+            for field in ("server", "tool"):
+                if not isinstance(step.get(field), str) \
+                        or not step[field].strip():
+                    raise PlanError(
+                        f"{where}: mcp_tool needs a {field} name")
+            args = step.get("arguments", {})
+            if not isinstance(args, dict):
+                raise PlanError(
+                    f"{where}: mcp_tool arguments must be an object")
+            try:
+                encoded = json.dumps(args)
+            except (TypeError, ValueError):
+                raise PlanError(
+                    f"{where}: mcp_tool arguments are not JSON values")
+            if len(encoded) > 65536:
+                raise PlanError(f"{where}: mcp_tool arguments too large")
+        elif action == "browser_goto":
+            url = step.get("url")
+            if not isinstance(url, str) or not url.strip():
+                raise PlanError(f"{where}: browser_goto needs a url")
+            from urllib.parse import urlparse
+            if urlparse(url).scheme.lower() not in (
+                    "http", "https", "file", "data", "about"):
+                raise PlanError(
+                    f"{where}: browser_goto url scheme is not allowed")
         elif action == "fail":
             if not isinstance(step.get("reason"), str):
                 raise PlanError(f"{where}: fail needs a reason")
@@ -323,6 +350,8 @@ object with an "action" field, using exactly these shapes:
 {"action": "scroll", "direction": "down"}
 {"action": "wait", "seconds": 1}
 {"action": "extract", "pattern": "Capital: ([A-Za-z]+)", "name": "capital"}
+{"action": "mcp_tool", "server": "name", "tool": "tool_name", "arguments": {}}  (only tools listed below)
+{"action": "browser_goto", "url": "https://example.com"}  (opens a page in the controlled browser)
 {"action": "done", "answer": "what was accomplished"}
 {"action": "fail", "reason": "why the goal cannot be done"}
 Keep plans short. Always end with a done or fail step.
@@ -340,6 +369,7 @@ class OllamaPlanner:
         self.host = host.rstrip("/")
         self.timeout = timeout
         self.memory = memory
+        self.extra_context = ""
 
     def available(self):
         try:
@@ -369,7 +399,8 @@ class OllamaPlanner:
             raise PlanError(f"Ollama completion failed: {exc}")
 
     def plan(self, goal, observation, history=None):
-        user = _user_prompt(goal, observation, self.memory, history)
+        user = _user_prompt(goal, observation, self.memory, history,
+                            getattr(self, "extra_context", ""))
         body = {
             "model": self.model,
             "messages": [
@@ -559,7 +590,8 @@ class PullAggregator:
         return out
 
 
-def _user_prompt(goal, observation, memory=None, history=None):
+def _user_prompt(goal, observation, memory=None, history=None,
+                 extra_context=""):
     """The user message every LLM planner (local or cloud) sends:
     the goal, the numbered on-screen elements, any taught places,
     and notes from a previous attempt."""
@@ -573,6 +605,8 @@ def _user_prompt(goal, observation, memory=None, history=None):
                 for alias, entry in places.items())
             user += (f"\n\nPlaces the user has taught DeskDora "
                      f"(name=path): {listing}")
+    if extra_context:
+        user += f"\n\n{extra_context}"
     if history:
         user += f"\n\nPrevious attempt notes: {history}"
     return user
@@ -766,6 +800,7 @@ class _CloudPlannerBase:
         self.key_optional = key_optional
         self.timeout = timeout
         self.memory = memory
+        self.extra_context = ""
 
     def available(self):
         """A cloud planner is 'available' when a key is configured
@@ -787,7 +822,8 @@ class _CloudPlannerBase:
 
     def plan(self, goal, observation, history=None):
         self._require_key()
-        user = _user_prompt(goal, observation, self.memory, history)
+        user = _user_prompt(goal, observation, self.memory, history,
+                            getattr(self, "extra_context", ""))
         content = self._complete(SYSTEM_PROMPT, user)
         plan = _extract_json_plan(content)
         return validate_plan(plan, element_count=len(observation.elements))
@@ -1406,3 +1442,127 @@ def get_planner(mode="auto", model="qwen2.5:1.5b", known_apps=None,
     if ollama.available():
         return ollama, f"ollama:{model}"
     return BuiltinPlanner(known_apps, memory=memory), "builtin"
+
+
+# --------------------------------------------------------------------------
+# Planning depth wrappers: budget caps and best-of-N judging.
+# These wrap any planner with the same plan() shape.  They never
+# approve steps; confirmation stays with the agent and the gate.
+# --------------------------------------------------------------------------
+
+class BudgetedPlanner:
+    """A planner with a hard token, cost and call budget.
+
+    The projected charge is checked before the model is called,
+    so a run stops before the call that would cross its cap
+    instead of discovering the overspend afterwards.  A planner
+    with no model (the built-in planner) is never charged: it
+    makes no model calls and the ledger must say so."""
+
+    def __init__(self, planner, budget, output_reserve_tokens=1024):
+        self._planner = planner
+        self.budget = budget
+        self.output_reserve_tokens = max(0, int(output_reserve_tokens))
+        self.name = getattr(planner, "name", "planner")
+
+    def __getattr__(self, item):
+        return getattr(self._planner, item)
+
+    @property
+    def model(self):
+        # Only a planner that really calls a model exposes one;
+        # the agent uses this to decide replan behaviour, and a
+        # wrapped built-in planner must keep its own behaviour.
+        model = getattr(self._planner, "model", None)
+        if model is None:
+            raise AttributeError("model")
+        return model
+
+    def plan(self, goal, observation, history=None):
+        if not hasattr(self._planner, "model"):
+            return self._planner.plan(goal, observation,
+                                      history=history)
+        from .planning import BudgetExceeded, estimate_tokens
+        summary = ""
+        if observation is not None and hasattr(
+                observation, "summary_for_planner"):
+            summary = observation.summary_for_planner()
+        prompt = f"{goal}\n{summary}\n{history or ''}"
+        input_tokens = estimate_tokens(prompt)
+        try:
+            self.budget.check(
+                input_tokens=input_tokens,
+                output_tokens=self.output_reserve_tokens,
+                model=str(getattr(self._planner, "model", "")))
+        except BudgetExceeded as exc:
+            raise PlanError(str(exc)) from exc
+        plan = self._planner.plan(goal, observation, history=history)
+        try:
+            self.budget.charge(
+                label="plan",
+                model=str(getattr(self._planner, "model", "")),
+                input_tokens=input_tokens,
+                completion_text=json.dumps(plan))
+        except BudgetExceeded as exc:
+            raise PlanError(str(exc)) from exc
+        return plan
+
+
+def best_of_n_plans(planner, goal, observation, n=3, history=None,
+                    denied_apps=(), judge=None):
+    """Generate up to n candidate plans and return the judged
+    best as (plan, ranked_scores).  Generation failures are
+    skipped while at least one candidate survives; when every
+    candidate fails or is invalid, PlanError says so.  The cap
+    on n lives in reflect.best_of_n and cannot be raised here."""
+    from .reflect import best_of_n
+
+    errors = []
+
+    def generate(_index):
+        try:
+            return planner.plan(goal, observation, history=history)
+        except Exception as exc:
+            errors.append(str(exc))
+            raise
+
+    best, ranked = best_of_n(generate, n=n, judge=judge,
+                             denied_apps=denied_apps)
+    if best is None:
+        detail = errors[-1] if errors else "no valid candidate plan"
+        raise PlanError(f"best-of-N planning failed: {detail}")
+    return best, ranked
+
+
+class BestOfNPlanner:
+    """Planner wrapper that samples several plans and returns
+    the one the deterministic judge scores highest.  The ranking
+    of the last call is kept on ``last_ranking`` for the run log.
+    Costs n model calls; pair it with BudgetedPlanner or a
+    budget-aware planner when caps matter."""
+
+    def __init__(self, planner, n=3, denied_apps=(), judge=None):
+        self._planner = planner
+        self.n = n
+        self.denied_apps = tuple(denied_apps or ())
+        self.judge = judge
+        self.name = getattr(planner, "name", "planner")
+        self.last_ranking = []
+
+    def __getattr__(self, item):
+        return getattr(self._planner, item)
+
+    @property
+    def model(self):
+        model = getattr(self._planner, "model", None)
+        if model is None:
+            raise AttributeError("model")
+        return model
+
+    def plan(self, goal, observation, history=None):
+        plan, ranked = best_of_n_plans(
+            self._planner, goal, observation, n=self.n,
+            history=history, denied_apps=self.denied_apps,
+            judge=self.judge)
+        self.last_ranking = [score.to_dict() for score in ranked]
+        return plan
