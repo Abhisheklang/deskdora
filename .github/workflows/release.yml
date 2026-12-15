@@ -71,6 +71,32 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: gh release upload "$TAG" deskdora-macos-arm64.zip --repo "$GITHUB_REPOSITORY" --clobber
 
+  macos-intel:
+    needs: [publish]
+    runs-on: macos-13
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install -e ".[macos,vision]"
+          pip install pyinstaller
+      - name: Build executable
+        run: |
+          printf 'from deskdora.cli import main\nraise SystemExit(main())\n' > entry.py
+          pyinstaller --noconfirm --onefile --name deskdora --add-data "src/deskdora/static:deskdora/static" entry.py
+          file dist/deskdora
+          cd dist && zip ../deskdora-macos-intel-x64.zip deskdora
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" deskdora-macos-intel-x64.zip --repo "$GITHUB_REPOSITORY" --clobber
+
   publish:
     needs: [linux-deb, windows]
     runs-on: ubuntu-latest
@@ -102,7 +128,7 @@ jobs:
           Downloads:
           - Linux: deskdora_3.8.0_amd64.deb for Ubuntu/GNOME. Linux is the platform DeskDora is developed and verified on.
           - Windows: deskdora-windows-x64.zip, unsigned. Windows may show a SmartScreen warning because the executable is not code signed.
-          - macOS: deskdora-macos-arm64.zip for Apple silicon, unsigned and not notarized. macOS may block it on first open; allow it in Privacy and Security settings.
+          - macOS: deskdora-macos-arm64.zip for Apple silicon, or deskdora-macos-intel-x64.zip for Intel Macs (built targeting macOS 12 Monterey and later). Both unsigned and not notarized. macOS may block it on first open; allow it in Privacy and Security settings.
 
           Windows and macOS builds are new and have not had the same on-device testing as Linux.
 
@@ -118,8 +144,8 @@ jobs:
           2. Double-click deskdora.exe. SmartScreen says Windows protected your PC because the file is unsigned.
           3. Click More info, then Run anyway.
 
-          macOS (Apple silicon):
-          1. Download deskdora-macos-arm64.zip and extract deskdora.
+          macOS (Apple silicon: deskdora-macos-arm64.zip; Intel: deskdora-macos-intel-x64.zip):
+          1. Download the zip for your Mac and extract deskdora.
           2. Right-click (or Control-click) the deskdora file and choose Open, then confirm Open in the dialog. Do not double-click the first time, Gatekeeper blocks unsigned apps opened that way.
           3. If macOS still refuses, remove the download quarantine flag in Terminal: xattr -d com.apple.quarantine ./deskdora
           4. DeskDora also needs Accessibility permission to read and control other apps: System Settings, Privacy and Security, Accessibility, enable your terminal or the deskdora file.
