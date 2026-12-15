@@ -14,7 +14,6 @@ Drivers shipped:
   test session is probed and reported, never assumed.
 * ``windows``       - UI Automation + Win32 input.
 * ``macos``         - Accessibility (AX) + Quartz input.
-* ``android``       - adb + uiautomator hierarchy, picked explicitly.
 
 Linux is the home platform; the other drivers carry the same
 interface and report their own hardware status.

@@ -103,6 +103,24 @@ jobs:
           - macOS: deskdora-macos-arm64.zip for Apple silicon, unsigned and not notarized. macOS may block it on first open; allow it in Privacy and Security settings.
 
           Windows and macOS builds are new and have not had the same on-device testing as Linux.
+
+          There is no Apple or Windows signing licence behind these builds, so both systems warn on first open. That warning is expected for an unsigned app. Setup per platform:
+
+          Linux (Ubuntu/GNOME):
+          1. Download deskdora_3.8.0_amd64.deb.
+          2. Install it: sudo apt install ./deskdora_3.8.0_amd64.deb
+          3. Start DeskDora from the app grid, or run: deskdora
+
+          Windows:
+          1. Download deskdora-windows-x64.zip and extract deskdora.exe.
+          2. Double-click deskdora.exe. SmartScreen says Windows protected your PC because the file is unsigned.
+          3. Click More info, then Run anyway.
+
+          macOS (Apple silicon):
+          1. Download deskdora-macos-arm64.zip and extract deskdora.
+          2. Right-click (or Control-click) the deskdora file and choose Open, then confirm Open in the dialog. Do not double-click the first time, Gatekeeper blocks unsigned apps opened that way.
+          3. If macOS still refuses, remove the download quarantine flag in Terminal: xattr -d com.apple.quarantine ./deskdora
+          4. DeskDora also needs Accessibility permission to read and control other apps: System Settings, Privacy and Security, Accessibility, enable your terminal or the deskdora file.
           NOTES
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md

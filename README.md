@@ -8,7 +8,7 @@ DeskDora is an open-source agent for Linux desktops. You type a task in plain wo
 
 Planning runs on your machine by default, with a local model via Ollama or the built-in planner, which needs no model at all, and nothing leaves the machine by default. Two paths are optional and run online. The first is cloud planners (v3.1): if you add your own API key for a provider and select it, your goal and a text summary of your screen go to that provider, and not otherwise. The phone companion (v3.0) reaches DeskDora over your local network only, behind a pairing PIN, with no cloud relay. Either way it is the same app, with the same confirmation rules.
 
-Linux is the reference platform: Ubuntu with GNOME on Xorg, with a Wayland driver through the desktop portals. Windows, macOS and Android drivers are included as well; they carry the same interface and report their own platform status in Diagnostics, and Linux remains the platform DeskDora is developed and verified on.
+Linux is the reference platform: Ubuntu with GNOME on Xorg, with a Wayland driver through the desktop portals. Windows and macOS drivers are included as well; they carry the same interface and report their own platform status in Diagnostics, and Linux remains the platform DeskDora is developed and verified on.
 
 ![DeskDora main window, describe a task and watch every step in the activity feed](docs/screenshots/main-window.png)
 
@@ -118,7 +118,7 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 - **Light and dark themes** (v3.5.0): the whole app, floating window and companion included; light is the default, the original dark Control Room theme is one switch away
 - **Whole-desktop control**: file manager, settings, browser, office apps, terminal: anything that exposes an accessibility tree
 - **Grounding: accessibility tree first**: the planner picks numbered elements from the tree. When the tree is empty, local OCR marks from a screenshot are offered instead, and clicking one always confirms first
-- **Drivers**: Linux X11 (AT-SPI + xdotool, the reference driver), Linux Wayland (AT-SPI + xdg-desktop-portal; its real level depends on the compositor and is probed at runtime), Windows (UI Automation), macOS (Accessibility) and Android (adb). Each driver reports what it implements and whether it has run on real hardware
+- **Drivers**: Linux X11 (AT-SPI + xdotool, the reference driver), Linux Wayland (AT-SPI + xdg-desktop-portal; its real level depends on the compositor and is probed at runtime), Windows (UI Automation) and macOS (Accessibility). Each driver reports what it implements and whether it has run on real hardware
 - **Chat history** (v3.2): every past task as a conversation thread: your goal, the plan, each step, the result. Searchable, reopenable, with *Run again* and delete
 - **Task queue** (v3.2): line up several tasks and they run in order, each with its own planner, status and history thread. One desktop has one pointer and one keyboard, so queued tasks take turns, the queue never pretends to run things in parallel. Pause, reorder, remove; the kill switch halts the whole queue
 - **Freeze, resume, reset** (v3.2): pause a run at a step boundary (never mid-action) from the app, the companion or the floating window. After a kill, *Resume* continues the queue, a killed run is never fake-resumed; it restarts cleanly or not at all
@@ -220,7 +220,7 @@ Yes. DeskDora is open source under the MIT licence. No account, no subscription,
 With a local planner, yes: Ollama and the built-in planner run entirely on your machine, and nothing leaves the machine by default. Cloud planners are an opt-in extra for machines without a local model, they only ever see your goal and a text summary of your screen, and only when you select one.
 
 **Which Linux distros and desktops are supported?**
-Ubuntu 22.04 / 24.04 with GNOME on an Xorg session is the reference setup. A Wayland driver works through xdg-desktop-portal, at whatever level your compositor's portal backend implements. Other AT-SPI desktops (KDE, Cinnamon) use the same driver. Windows, macOS and Android drivers are included; Linux is the verified reference platform.
+Ubuntu 22.04 / 24.04 with GNOME on an Xorg session is the reference setup. A Wayland driver works through xdg-desktop-portal, at whatever level your compositor's portal backend implements. Other AT-SPI desktops (KDE, Cinnamon) use the same driver. Windows and macOS drivers are included; Linux is the verified reference platform.
 
 **How is DeskDora different from screenshot-based computer-use agents?**
 Those agents run in the cloud and steer a browser or a virtual machine by guessing pixel coordinates from screenshots. DeskDora is software on your own machine that operates your real desktop apps, file manager, settings, office, terminal, by clicking labelled accessibility elements, not coordinates. With a local planner, nothing is sent anywhere.

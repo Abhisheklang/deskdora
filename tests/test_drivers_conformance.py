@@ -1,7 +1,6 @@
 """Driver contract tests.
 
-The registry ships the two Linux drivers plus Windows, macOS and
-Android drivers behind the same interface, and each must honour
+The registry ships the two Linux drivers plus Windows and macOS drivers behind the same interface, and each must honour
 the same contract the agent loop relies on:
 
 * instantiate without a live session (platform imports are lazy),
@@ -24,8 +23,7 @@ DRIVERS = available_drivers()
 
 
 def test_registry_ships_all_platform_drivers():
-    assert sorted(DRIVERS) == ["android", "linux-wayland", "linux-x11",
-                               "macos", "windows"]
+    assert sorted(DRIVERS) == ["linux-wayland", "linux-x11", "macos", "windows"]
     for cls in DRIVERS.values():
         assert issubclass(cls, DesktopDriver)
 

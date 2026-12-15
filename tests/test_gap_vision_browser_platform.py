@@ -3,7 +3,7 @@
 The live browser test runs a real headless Chromium against a data
 URL page when Playwright is installed, and skips with a reason
 when it is not. Everything else is pure or driven by fakes at the
-subprocess boundary, which is where tesseract and adb live.
+subprocess boundary, which is where tesseract lives.
 """
 import shutil
 import struct
@@ -16,10 +16,6 @@ import pytest
 from deskdora import browser_dom, safety, vision
 from deskdora.drivers import (CapabilityError, available_drivers,
                               detect_driver_id, get_driver)
-from deskdora.drivers.android import (AndroidDriver, escape_input_text,
-                                      key_event_for, parse_bounds,
-                                      parse_focused_package,
-                                      parse_hierarchy)
 from deskdora.drivers.base import ALL_METHODS, DesktopDriver
 from deskdora.drivers.macos import MacOSDriver
 from deskdora.drivers.macos import parse_combo as macos_combo
@@ -306,11 +302,11 @@ def test_registry_detects_each_platform(monkeypatch):
     assert detect_driver_id("win32") == "windows"
     assert detect_driver_id("darwin") == "macos"
     assert detect_driver_id("linux") == "linux-x11"
-    monkeypatch.setenv("DESKDORA_DRIVER", "android")
-    assert detect_driver_id("linux") == "android"
+    monkeypatch.setenv("DESKDORA_DRIVER", "windows")
+    assert detect_driver_id("linux") == "windows"
 
 
-@pytest.mark.parametrize("driver_id", ["windows", "macos", "android"])
+@pytest.mark.parametrize("driver_id", ["windows", "macos"])
 def test_new_drivers_conform_and_report_honestly(driver_id):
     driver = get_driver(driver_id)
     assert isinstance(driver, DesktopDriver)
@@ -352,107 +348,6 @@ def test_macos_driver_off_platform_and_helpers():
     with pytest.raises(CapabilityError):
         macos_combo("cmd+banana")
 
-
-HIERARCHY = """<?xml version="1.0" encoding="UTF-8"?>
-<hierarchy rotation="0">
- <node class="android.widget.FrameLayout" package="com.example.app"
-       bounds="[0,0][1080,2400]" clickable="false">
-  <node class="android.widget.Button" package="com.example.app"
-        text="Save" bounds="[100,200][500,320]" clickable="true"
-        enabled="true"/>
-  <node class="android.widget.EditText" package="com.example.app"
-        text="" content-desc="Your name" bounds="[100,400][900,520]"
-        clickable="true" enabled="true" focused="true"/>
-  <node class="android.widget.EditText" package="com.example.app"
-        text="" content-desc="Password" password="true"
-        bounds="[100,560][900,680]" clickable="true" enabled="true"/>
- </node>
-</hierarchy>"""
-
-
-def test_android_parsing_helpers():
-    assert parse_bounds("[100,200][500,320]") == (100, 200, 400, 120)
-    assert parse_bounds("junk") is None
-    obs = parse_hierarchy(HIERARCHY)
-    assert [el.name for el in obs.elements] == ["Save", "Your name",
-                                                "Password"]
-    assert obs.elements[0].center == (300, 260)
-    assert obs.elements[2].role == "password text"
-    assert escape_input_text("a b'c$d") == "a%sb\\'c\\$d"
-    assert key_event_for("enter") == "KEYCODE_ENTER"
-    with pytest.raises(CapabilityError):
-        key_event_for("ctrl+s")
-    assert parse_focused_package(
-        "mCurrentFocus=Window{abc u0 com.example.app/.Main}") \
-        == "com.example.app"
-
-
-class FakeAdb:
-    def __init__(self, devices=("emulator-5554",)):
-        self.calls = []
-        self.devices = devices
-
-    def __call__(self, argv, **kwargs):
-        self.calls.append(argv)
-        args = argv[1:]
-        if args[:1] == ["devices"]:
-            body = "List of devices attached\n" + "".join(
-                f"{d}\tdevice\n" for d in self.devices)
-            return subprocess.CompletedProcess(argv, 0, stdout=body,
-                                               stderr="")
-        if "uiautomator" in args:
-            return subprocess.CompletedProcess(
-                argv, 0,
-                stdout="UI hierchary dumped to: "
-                       "/sdcard/deskdora-hierarchy.xml\n",
-                stderr="")
-        if "cat" in args:
-            return subprocess.CompletedProcess(argv, 0,
-                                               stdout=HIERARCHY,
-                                               stderr="")
-        if "screencap" in args:
-            return subprocess.CompletedProcess(argv, 0,
-                                               stdout=b"\x89PNG-fake",
-                                               stderr=b"")
-        return subprocess.CompletedProcess(
-            argv, 0, stdout=b"" if kwargs.get("text") is False else "",
-            stderr=b"" if kwargs.get("text") is False else "")
-
-
-def test_android_driver_through_fake_adb(tmp_path):
-    fake = FakeAdb()
-    driver = AndroidDriver(adb_path="/fake/adb", runner=fake)
-    obs = driver.observe()
-    assert obs.elements[0].name == "Save"
-    driver.click(300, 260)
-    assert fake.calls[-1][-4:] == ["input", "tap", "300", "260"]
-    driver.type_text("Ada Lovelace")
-    assert fake.calls[-1][-1] == "Ada%sLovelace"
-    driver.launch("com.example.app")
-    assert "monkey" in fake.calls[-1]
-    with pytest.raises(ValueError):
-        driver.launch("rm -rf /; reboot")
-    shot = driver.screenshot(str(tmp_path / "phone.png"))
-    assert (tmp_path / "phone.png").read_bytes() == b"\x89PNG-fake"
-    assert shot.endswith("phone.png")
-    # Clipboard is not claimed, and asking raises instead of
-    # inventing a value.
-    assert "read_clipboard" not in driver.implemented
-    with pytest.raises(CapabilityError):
-        driver.read_clipboard()
-
-
-def test_android_driver_without_device_is_honest():
-    driver = AndroidDriver(adb_path="/fake/adb",
-                           runner=FakeAdb(devices=()))
-    with pytest.raises(CapabilityError, match="no Android device"):
-        driver.observe()
-    missing = AndroidDriver(adb_path=None, runner=FakeAdb())
-    missing._adb_path = None
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(shutil, "which", lambda name: None)
-        with pytest.raises(CapabilityError, match="needs adb"):
-            missing.click(1, 1)
 
 
 def test_all_drivers_instantiate_without_a_session():

@@ -1,7 +1,7 @@
 """Driver registry.
 
 Linux is DeskDora's home platform and the only one verified on
-hardware. The registry also carries Windows, macOS and Android
+hardware. The registry also carries Windows and macOS
 drivers behind the same interface; each one reports its own
 hardware status honestly and raises CapabilityError when its
 platform or tools are not present.
@@ -13,10 +13,8 @@ Auto-detection picks the host platform:
 * Linux with a Wayland session -> ``linux-wayland``
 * Linux otherwise (Xorg/X11) -> ``linux-x11``
 
-Android is never auto-detected, because the host machine is not
-the phone. Pick it explicitly with ``DESKDORA_DRIVER=android``
-(or the server's ``driver`` config), which also overrides every
-other choice by id. Driver modules are imported lazily so
+``DESKDORA_DRIVER`` overrides the choice by id. Driver modules
+are imported lazily so
 importing the registry never pulls a platform backend in early.
 """
 from __future__ import annotations
@@ -37,7 +35,6 @@ _LOADERS = {
     "linux-wayland": ("linux_wayland", "LinuxWaylandDriver"),
     "windows": ("windows", "WindowsDriver"),
     "macos": ("macos", "MacOSDriver"),
-    "android": ("android", "AndroidDriver"),
 }
 
 
