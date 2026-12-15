@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DeskDora Companion</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <script>
@@ -103,6 +103,31 @@ button:disabled{opacity:.35;cursor:default}
 .thread .tstep b{font-family:var(--mono);font-size:10px;letter-spacing:.08em}
 .ok-t{color:var(--ok)} .bad-t{color:var(--bad)}
 [hidden]{display:none !important}
+
+/* Responsive companion: phone single column, tablet and desktop
+   use the width instead of a narrow centred strip. */
+body{padding-left:max(16px,env(safe-area-inset-left));
+  padding-right:max(16px,env(safe-area-inset-right));
+  padding-bottom:max(40px,env(safe-area-inset-bottom))}
+button,input{min-height:48px}
+.ctlrow{flex-wrap:wrap}
+.ctlrow button{min-width:0;flex:1 1 100px;overflow-wrap:anywhere}
+.runrow{min-height:48px;align-items:center}
+.row .g{min-width:0}
+pre{overflow-wrap:anywhere}
+@media (max-width:360px){
+  body{padding-left:12px;padding-right:12px}
+  h1{font-size:26px}.goal{font-size:20px}.card{padding:14px}
+  .ctlrow button{flex-basis:80px;padding:12px 6px}
+}
+@media (min-width:768px){
+  body{max-width:1180px;display:grid;grid-template-columns:1fr 1fr;
+    column-gap:16px;align-items:start}
+  body>.sub,body>h1{grid-column:1/-1}
+  .card{margin-top:16px;min-width:0}
+  #confirmCard{grid-column:1/-1}
+}
+@media (min-width:1280px){body{max-width:1240px}}
 </style>
 </head>
 <body>
@@ -138,7 +163,7 @@ button:disabled{opacity:.35;cursor:default}
 <div class="card">
   <div class="lab">New task</div>
   <input type="text" id="goalInput" placeholder="Describe the task" aria-label="Task goal"
-    style="width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:12px;font-size:15px">
+    style="width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:13px;font-size:16px">
   <div class="ctlrow">
     <button class="resume" id="startBtn">START TASK</button>
     <button class="ghostbtn" id="queueBtn">QUEUE IT</button>
@@ -183,7 +208,7 @@ button:disabled{opacity:.35;cursor:default}
 <div class="card">
   <div class="lab">Memory search</div>
   <input type="text" id="memQuery" placeholder="Search documents, past runs and help" aria-label="Memory search"
-    style="width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:12px;font-size:15px">
+    style="width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:13px;font-size:16px">
   <div class="ctlrow">
     <button class="resume" id="memSearchBtn">SEARCH</button>
   </div>
