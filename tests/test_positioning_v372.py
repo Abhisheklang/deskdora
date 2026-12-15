@@ -41,11 +41,12 @@ INIT = os.path.join(ROOT, "src", "deskdora", "__init__.py")
 STATIC = os.path.join(ROOT, "src", "deskdora", "static")
 
 DESCRIPTION = (
-    "Desktop agent for Linux (Ubuntu/GNOME) that operates your "
+    "Desktop agent for Linux, Windows and macOS that operates your "
     "computer from plain-language tasks: accessibility-tree "
     "grounding, Ollama-powered planning on your own machine, "
     "optional cloud planners via your own API key, a phone "
-    "companion on your local network, confirmation before "
+    "companion that controls the desktop over your local "
+    "network, confirmation before "
     "destructive actions, and an audit log of every action.")
 
 

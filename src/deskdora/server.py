@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import (connfail, diagnostics, estimates, filejournal, notify,
-               sounds, validation, voice)
+               permissions, sounds, validation, voice)
 from .templates import TemplateStore, builtin_templates
 from .agent import Agent, confirmation_summary, describe_step
 from .apikey import ApiKeyStore, presented_key
@@ -577,12 +577,27 @@ class RunManager:
         return {"ok": True}
 
     def start_run(self, goal, planner_mode=None, routine_name=None,
-                  source="ui", dry_run=None):
+                  source="ui", dry_run=None,
+                  allow_vision_fallback=False):
         cfg = load_config()
         mode = planner_mode or cfg["planner"]
         with self.lock:
             if self.state["running"]:
                 raise HTTPException(409, "a run is already in progress")
+        # Permission gate: without OS accessibility/input access
+        # the agent cannot read or drive the desktop. Block with
+        # the exact settings steps unless the user explicitly
+        # chose the vision fallback for this run. The choice is
+        # per run, never remembered, and confirmations still
+        # apply either way.
+        perm = permission_state()
+        if not perm["ok"] and not allow_vision_fallback:
+            raise HTTPException(403, {
+                "error": "permission_required",
+                "headline": perm["headline"],
+                "missing": perm["missing"],
+                "steps": perm["steps"],
+                "platform": perm["platform"]})
         # Planner validation (v3.7), BEFORE pre-flight: a
         # definitive setup problem — unknown provider or model,
         # model not installed, API key missing or rejected — is a
@@ -1332,6 +1347,7 @@ class RunRequest(BaseModel):
     goal: str
     planner: str | None = None
     dry_run: bool | None = None
+    allow_vision_fallback: bool = False
 
 
 class SoundRequest(BaseModel):
@@ -1397,6 +1413,21 @@ def _require_confirmed(confirm):
         raise HTTPException(
             409, "this action is destructive: pass confirm=true to "
                  "confirm it explicitly")
+
+
+_permission_cache = {"ts": 0.0, "value": None}
+
+
+def permission_state():
+    """OS permission, cached 5 s: /api/status polls every 1.2 s
+    and the probes touch the accessibility bus."""
+    now = time.time()
+    if _permission_cache["value"] is not None and \
+            now - _permission_cache["ts"] < 5:
+        return _permission_cache["value"]
+    value = permissions.check_permission()
+    _permission_cache.update(ts=now, value=value)
+    return value
 
 
 _ollama_probe_cache = {"ts": 0.0, "available": False}
@@ -1465,6 +1496,7 @@ def status(request: Request):
         "config": public_config(cfg),
         "ollama_available": _ollama_available(cfg["model"]),
         "pending_confirmation": pending,
+        "permission": permission_state(),
         "kill_tripped": MANAGER.kill.is_tripped(),
         "progress": MANAGER.progress_payload(),
         "screen_share": MANAGER.screen_info(),
@@ -1484,8 +1516,10 @@ def run(req: RunRequest, request: Request):
                                  "Settings > Features")
     if not req.goal.strip():
         raise HTTPException(400, "goal is empty")
-    return MANAGER.start_run(req.goal.strip(), req.planner,
-                             source=source, dry_run=req.dry_run)
+    return MANAGER.start_run(
+        req.goal.strip(), req.planner, source=source,
+        dry_run=req.dry_run,
+        allow_vision_fallback=req.allow_vision_fallback)
 
 
 @app.post("/api/kill")

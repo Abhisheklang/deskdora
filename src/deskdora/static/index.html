@@ -692,6 +692,17 @@ input[type=text],textarea{font-family:var(--ui)}
   *,*::before,*::after{animation-duration:.001s !important;
     animation-iteration-count:1 !important;transition-duration:.001s !important}
 }
+.perm-banner{border:1px solid var(--bad);background:var(--panel2);
+  padding:16px 18px;margin:18px 0}
+.perm-banner h2{font-family:var(--disp);font-size:22px;margin:0 0 6px;
+  text-transform:uppercase;letter-spacing:.02em;color:var(--text)}
+.perm-banner p{margin:0 0 8px;color:var(--text2);font-size:14px}
+.perm-banner ol{margin:8px 0 12px;padding-left:20px;color:var(--text2);
+  font-size:14px;line-height:1.55}
+.perm-banner label{display:flex;gap:8px;align-items:flex-start;
+  color:var(--text);font-size:14px;cursor:pointer}
+@media (max-width:640px){.perm-banner{padding:14px}
+  .perm-banner h2{font-size:19px}}
 </style>
 </head>
 <body>
@@ -769,6 +780,17 @@ input[type=text],textarea{font-family:var(--ui)}
             the screen through the accessibility tree, plans the steps, and
             does the work — asking before anything risky. Every step is
             logged with a screenshot.</p>
+          <div class="perm-banner" id="permBanner" hidden role="alert">
+            <h2>Please provide permission to continue</h2>
+            <p id="permMissing"></p>
+            <ol id="permSteps"></ol>
+            <label><input type="checkbox" id="visionFallbackChk"
+              style="accent-color:var(--lime);margin-top:2px">
+              <span>Continue without permission using the vision
+              fallback. DeskDora reads screenshots instead of the
+              accessibility tree, and still asks before anything
+              risky.</span></label>
+          </div>
           <div class="cmdline">
             <input type="text" id="goalInput" autocomplete="off" aria-label="Task goal"
               placeholder="e.g. Organise folder /home/you/Downloads by type">
@@ -2220,9 +2242,26 @@ function fmtElapsed(s) {
   return m ? m + " MIN " + ss + " SEC" : ss + " SEC";
 }
 
+function renderPermission(perm) {
+  const banner = $("#permBanner");
+  if (!banner) return;
+  if (!perm || perm.ok) { banner.hidden = true; return; }
+  banner.hidden = false;
+  $("#permMissing").textContent =
+    "DeskDora cannot read or control this desktop yet: " +
+    (perm.missing || []).join("; ") + ".";
+  const list = $("#permSteps");
+  list.textContent = "";
+  (perm.steps || []).forEach(step => {
+    const li = document.createElement("li");
+    li.textContent = step;
+    list.appendChild(li);
+  });
+}
 async function pollStatus() {
   try {
     const st = await (await fetch("/api/status")).json();
+    renderPermission(st.permission);
     const running = !!st.state.running;
     const wasRunning = S.running;
     S.running = running;
@@ -2450,10 +2489,21 @@ async function startGoal(goal, planner) {
   if (planner) body.planner = planner;
   const chk = $("#dryRunChk");
   if (chk) body.dry_run = chk.checked;
+  const vchk = $("#visionFallbackChk");
+  if (vchk && vchk.checked) body.allow_vision_fallback = true;
   const res = await fetch("/api/run", { method: "POST",
     headers: {"Content-Type": "application/json",
               "X-DeskDora-Client": "ui"}, body: JSON.stringify(body) });
-  if (!res.ok) { alert("Could not start: " + (await res.text())); return; }
+  if (!res.ok) {
+    const text = await res.text();
+    if (res.status === 403 && text.includes("permission_required")) {
+      pollStatus();
+      $("#permBanner").scrollIntoView({behavior: "smooth",
+        block: "center"});
+      return;
+    }
+    alert("Could not start: " + text); return;
+  }
   const data = await res.json().catch(() => ({}));
   if (data && data.ok === false) { pollStatus(); return; }  // pop-up explains
   S.backfilledFor = null;

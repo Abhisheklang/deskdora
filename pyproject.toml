@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "deskdora"
 version = "3.8.0"
-description = "Desktop agent for Linux (Ubuntu/GNOME) that operates your computer from plain-language tasks: accessibility-tree grounding, Ollama-powered planning on your own machine, optional cloud planners via your own API key, a phone companion on your local network, confirmation before destructive actions, and an audit log of every action."
+description = "Desktop agent for Linux, Windows and macOS that operates your computer from plain-language tasks: accessibility-tree grounding, Ollama-powered planning on your own machine, optional cloud planners via your own API key, a phone companion that controls the desktop over your local network, confirmation before destructive actions, and an audit log of every action."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
