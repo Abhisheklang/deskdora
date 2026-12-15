@@ -2,13 +2,13 @@
 
 # DeskDora
 
-**Desktop agent for Linux (Ubuntu/GNOME) that operates your computer from plain-language tasks: accessibility-tree grounding, Ollama-powered planning on your own machine, optional cloud planners via your own API key, a phone companion on your local network, confirmation before destructive actions, and an audit log of every action.**
+**Desktop agent for Linux, Windows and macOS that operates your computer from plain-language tasks: accessibility-tree grounding, Ollama-powered planning on your own machine, optional cloud planners via your own API key, a phone companion that controls the desktop over your local network, confirmation before destructive actions, and an audit log of every action.**
 
-DeskDora is an open-source agent for Linux desktops. You type a task in plain words, for example *"Organise folder ~/Downloads by type"* or *"Fill the form: name=..., email=..., city=... and submit"*, and it does the work itself: opening apps, pressing buttons, filling fields, reading the screen back to you. There are no scripts to write and no macros to record, The accessibility tree is the first source it reads; when a surface exposes no elements, a local OCR fallback reads text from a screenshot on the same machine.
+DeskDora is an open-source agent for Linux, Windows and macOS desktops. You type a task in plain words, for example *"Organise folder ~/Downloads by type"* or *"Fill the form: name=..., email=..., city=... and submit"*, and it does the work itself: opening apps, pressing buttons, filling fields, reading the screen back to you. There are no scripts to write and no macros to record, The accessibility tree is the first source it reads; when a surface exposes no elements, a local OCR fallback reads text from a screenshot on the same machine.
 
 Planning runs on your machine by default, with a local model via Ollama or the built-in planner, which needs no model at all, and nothing leaves the machine by default. Two paths are optional and run online. The first is cloud planners (v3.1): if you add your own API key for a provider and select it, your goal and a text summary of your screen go to that provider, and not otherwise. The phone companion (v3.0) reaches DeskDora over your local network only, behind a pairing PIN, with no cloud relay. Either way it is the same app, with the same confirmation rules.
 
-Linux is the reference platform: Ubuntu with GNOME on Xorg, with a Wayland driver through the desktop portals. Windows and macOS drivers are included as well; they carry the same interface and report their own platform status in Diagnostics, and Linux remains the platform DeskDora is developed and verified on.
+Linux, Windows and macOS builds are on the [Releases page](https://github.com/Abhisheklang/deskdora/releases). The same agent and interface run on each platform, with a driver per operating system: AT-SPI on Linux, UI Automation on Windows, and Accessibility on macOS. Each driver reports its platform status in Diagnostics. The phone companion controls the desktop from a phone on your local network.
 
 ![DeskDora main window, describe a task and watch every step in the activity feed](docs/screenshots/main-window.png)
 
@@ -46,7 +46,7 @@ Full recording: [deskdora-web.mp4](docs/media/deskdora-web.mp4).
 
 Computer-use agents that work from screenshots have to guess pixel coordinates, and a resized window can break them.
 
-DeskDora reads the desktop through the operating system's **accessibility tree (AT-SPI)**: every window, button, text field and menu as a numbered, labelled element. The planner picks an element by number. A button is clicked because it is the button, not because it sits at (412, 308).
+DeskDora reads the desktop through the operating system's **accessibility tree** (AT-SPI on Linux, UI Automation on Windows, Accessibility on macOS): every window, button, text field and menu as a numbered, labelled element. The planner picks an element by number. A button is clicked because it is the button, not because it sits at (412, 308).
 
 When the tree comes back empty, for example on a canvas app or a remote desktop, DeskDora falls back to reading the screenshot with local OCR (tesseract, when installed) and offers the planner numbered text marks. Clicking a mark is a coordinate click, so it always asks for confirmation first. Nothing is uploaded for OCR.
 
@@ -62,9 +62,17 @@ An agent that can operate your whole PC can also delete your files, so the limit
 - **Audit log**: every run recorded as structured JSONL with a screenshot per step, replayable in the UI.
 - **Sandbox mode**: you can run it inside a VM first. That is how it is tested.
 
-## Install DeskDora on Ubuntu
+## Install DeskDora
 
-**Installable app (Ubuntu 24.04):** download `deskdora_3.8.0_amd64.deb` from the [Releases page](https://github.com/Abhisheklang/deskdora/releases), then:
+Download the build for your system from the [Releases page](https://github.com/Abhisheklang/deskdora/releases):
+
+- **Linux:** `deskdora_3.8.0_amd64.deb` (Ubuntu/GNOME)
+- **Windows:** `deskdora-windows-x64.zip`
+- **macOS:** `deskdora-macos-arm64.zip` for Apple silicon, `deskdora-macos-intel-x64.zip` for Intel Macs
+
+The Windows and macOS builds are unsigned, so each system warns on first open. The release notes carry the setup steps for each platform.
+
+**Linux:** install the downloaded package with:
 
 ```bash
 sudo apt install ./deskdora_3.8.0_amd64.deb
@@ -72,7 +80,7 @@ sudo apt install ./deskdora_3.8.0_amd64.deb
 
 Launch **DeskDora** from your applications menu. It starts the local service and opens a native GTK window, no browser involved. The package is self-contained: its Python dependencies are bundled into a private virtualenv, so installation needs no network beyond apt's own archives. (Build it yourself with `packaging/build-deb.sh`.)
 
-**From source:**
+**From source on Linux:**
 
 ```bash
 # System dependencies
@@ -97,7 +105,7 @@ deskdora run "Organise folder ~/Downloads by type"
 deskdora serve
 ```
 
-> **Session support:** the reference session is **Xorg/X11** ("Ubuntu on Xorg" on the login screen), where DeskDora is developed and verified. A **Wayland driver** (v1.1) works through xdg-desktop-portal, AT-SPI perception, the Screenshot portal (with a ScreenCast/PipeWire fallback), and RemoteDesktop input where the compositor's portal backend implements it (GNOME/KDE do; the wlroots backend does not implement RemoteDesktop at all, and in a headless test session its screencopy format negotiation also blocks capture, the exact probe results ship in the release report). Set `driver` in the config to `linux-wayland` to use it. The Wayland driver probes its real level at runtime, so what it reports is what your compositor actually offers.
+> **Linux session support:** Xorg/X11 ("Ubuntu on Xorg" on the login screen) and Wayland are both supported. A **Wayland driver** (v1.1) works through xdg-desktop-portal, AT-SPI perception, the Screenshot portal (with a ScreenCast/PipeWire fallback), and RemoteDesktop input where the compositor's portal backend implements it (GNOME/KDE do; the wlroots backend does not implement RemoteDesktop at all, and in a headless test session its screencopy format negotiation also blocks capture, the exact probe results ship in the release report). Set `driver` in the config to `linux-wayland` to use it. The Wayland driver probes its real level at runtime, so what it reports is what your compositor actually offers.
 
 ## Planners: Ollama, built-in, or cloud
 
@@ -122,7 +130,7 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 - **Light and dark themes** (v3.5.0): the whole app, floating window and companion included; light is the default, the original dark Control Room theme is one switch away
 - **Whole-desktop control**: file manager, settings, browser, office apps, terminal: anything that exposes an accessibility tree
 - **Grounding: accessibility tree first**: the planner picks numbered elements from the tree. When the tree is empty, local OCR marks from a screenshot are offered instead, and clicking one always confirms first
-- **Drivers**: Linux X11 (AT-SPI + xdotool, the reference driver), Linux Wayland (AT-SPI + xdg-desktop-portal; its real level depends on the compositor and is probed at runtime), Windows (UI Automation) and macOS (Accessibility). Each driver reports what it implements and whether it has run on real hardware
+- **Drivers**: Linux X11 (AT-SPI + xdotool), Linux Wayland (AT-SPI + xdg-desktop-portal; its real level depends on the compositor and is probed at runtime), Windows (UI Automation) and macOS (Accessibility). Each driver reports what it implements and its platform status in Diagnostics
 - **Chat history** (v3.2): every past task as a conversation thread: your goal, the plan, each step, the result. Searchable, reopenable, with *Run again* and delete
 - **Task queue** (v3.2): line up several tasks and they run in order, each with its own planner, status and history thread. One desktop has one pointer and one keyboard, so queued tasks take turns, the queue never pretends to run things in parallel. Pause, reorder, remove; the kill switch halts the whole queue
 - **Freeze, resume, reset** (v3.2): pause a run at a step boundary (never mid-action) from the app, the companion or the floating window. After a kill, *Resume* continues the queue, a killed run is never fake-resumed; it restarts cleanly or not at all
@@ -212,14 +220,14 @@ Yes. DeskDora is open source under the MIT licence. No account, no subscription,
 **Does DeskDora work offline?**
 With a local planner, yes: Ollama and the built-in planner run entirely on your machine, and nothing leaves the machine by default. Cloud planners are an opt-in extra for machines without a local model, they only ever see your goal and a text summary of your screen, and only when you select one.
 
-**Which Linux distros and desktops are supported?**
-Ubuntu 22.04 / 24.04 with GNOME on an Xorg session is the reference setup. A Wayland driver works through xdg-desktop-portal, at whatever level your compositor's portal backend implements. Other AT-SPI desktops (KDE, Cinnamon) use the same driver. Windows and macOS drivers are included; Linux is the verified reference platform.
+**Which platforms are supported?**
+Linux, Windows and macOS, with a build for each on the Releases page: a .deb for Ubuntu/GNOME, a zip for Windows, and zips for Apple silicon and Intel Macs. On Linux, Ubuntu 22.04 / 24.04 with GNOME works on Xorg and Wayland (through xdg-desktop-portal, at whatever level your compositor's portal backend implements), and other AT-SPI desktops (KDE, Cinnamon) use the same driver.
 
 **How is DeskDora different from screenshot-based computer-use agents?**
 Those agents run in the cloud and steer a browser or a virtual machine by guessing pixel coordinates from screenshots. DeskDora is software on your own machine that operates your real desktop apps, file manager, settings, office, terminal, by clicking labelled accessibility elements, not coordinates. With a local planner, nothing is sent anywhere.
 
 **Can I control DeskDora from my phone?**
-Yes. The phone companion is a web page served on your local network, no app to install, no cloud relay. Pair it with a PIN and you get live progress, history, screen share, and the full remote: start or queue tasks, freeze, resume, reset, stop, and answer confirmations from the phone.
+Yes. The phone companion controls the desktop from your phone. It is a web page served on your local network, no app to install, no cloud relay. Pair it with a PIN and you get live progress, history, screen share, and the full remote: start or queue tasks, freeze, resume, reset, stop, and answer confirmations from the phone.
 
 **What stops it from deleting or sending something by mistake?**
 Three things. A mandatory confirmation before any delete, send, submit or install, it cannot be switched off. Per-category autonomy rules (files, apps, web, messages, money) enforced on every action, with money permanently barred from free-run. And a kill switch plus a complete audit log, so every action it ever took can be reviewed and file moves can be undone.
