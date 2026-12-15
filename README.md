@@ -204,17 +204,6 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 
 Tools: `run_task`, `get_status`, `list_runs`, `get_run_log`, `approve_confirmation`, `deny_confirmation`, `stop`.
 
-## Honest limits
-
-- The X11 driver is the reference driver. The Wayland driver's real-world level depends on the compositor's portal backend (see the session note above). GNOME is the reference desktop; other AT-SPI desktops (KDE, Cinnamon) use the same driver.
-- The edge light's soft glow needs a compositor; without one it renders as a plain border.
-- Companion screen share runs at a few frames per second, enough to monitor a run, not smooth video.
-- Some widgets expose their rows poorly to the accessibility tree (certain icon views); tasks depending on those can fail. The OCR fallback only reads text, so a surface with no readable text still stops the run, and it says so.
-- The built-in planner understands a defined grammar, not arbitrary English, and its parsing is strict: a goal it cannot consume in full is refused ("I can't parse this goal") rather than partially executed. The Ollama planner handles free-form goals, but a small local model will plan imperfectly, plans are validated, and failed steps stop the run rather than cascade.
-- Offline speech recognition is only as good as its small local models: in our reference test setup, Vosk and PocketSphinx transcribe a real human voice well and synthetic (espeak) speech poorly.
-- Benchmark numbers come from a virtualised XFCE desktop standing in for GNOME (the reference test setup); see BENCHMARK.md for exactly what ran.
-- The cloud provider integrations implement each provider's documented protocol (OpenAI-compatible, Anthropic, Gemini-style).
-
 ## FAQ
 
 **Is DeskDora free?**
