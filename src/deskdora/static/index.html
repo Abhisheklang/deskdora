@@ -688,6 +688,66 @@ input[type=text],textarea{font-family:var(--ui)}
   .kpi-strip{grid-template-columns:1fr}
   .fromrun input{min-width:0}
 }
+/* ---------- responsive pass: narrow windows and touch ----------
+   Fixes measured at 320 and 390 with seeded rows: settings hints
+   forced a second grid column that pushed rows off the right
+   edge, list rows squeezed their text to a few pixels beside
+   the action buttons, and several controls were under a
+   comfortable touch height. */
+.frow2 input[type=password]{background:var(--panel);
+  border:1px solid var(--line);border-radius:4px;color:var(--text);
+  padding:11px 14px;font-size:14px;width:100%}
+.frow2 input[type=password]:focus{outline:none;border-color:var(--lime-ink)}
+.m-question{overflow-wrap:anywhere}
+.switch{display:inline-block;vertical-align:middle}
+#askInput{flex:1;min-width:0;background:var(--panel);color:var(--text);
+  border:1px solid var(--line);border-radius:4px;padding:16px 18px;
+  font-family:var(--ui);font-size:16.5px}
+#askInput:focus{outline:none;border-color:var(--lime-ink)}
+@media (max-width:768px){
+  .dd-btn{min-height:40px}
+  .chip{min-height:40px;padding:10px 15px}
+  .pill-btn{min-height:40px}
+  .mini-btn{min-height:38px;padding:9px 15px}
+  .seg button{min-height:38px}
+  .switch{height:36px}
+  .switch i{inset:5px 0}
+  label.mono-lab{display:inline-flex;align-items:center;gap:7px;
+    min-height:36px}
+  label.mono-lab input[type=checkbox]{width:18px;height:18px;flex:none}
+  .dd-menu{max-width:min(440px,calc(100vw - 24px));
+    max-height:min(330px,70vh)}
+  .dd-opt{min-height:40px;white-space:normal}
+  input[type=range]{min-height:36px}
+  .set-foot a{padding:10px;margin:-10px}
+}
+@media (max-width:640px){
+  .frow2>*{min-width:0}
+  .frow2 .hint{grid-column:1}
+  .frow2 .dd,.frow2 .seg{max-width:100%}
+  .rrow{grid-template-columns:minmax(0,1fr);gap:8px;padding:14px 2px}
+  .rr-idx{grid-column:auto}
+  .rr-name{overflow-wrap:anywhere}
+  .rr-actions{flex-wrap:wrap}
+  .runrow{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;
+    padding:14px 2px}
+  .rr-time{grid-column:1/-1}
+  .brow{grid-template-columns:36px minmax(0,1fr);gap:8px 10px}
+  .b-nums{grid-column:2;text-align:left;white-space:normal}
+  .irow{flex-direction:column;align-items:flex-start;gap:2px}
+  .ival{text-align:left}
+  .instrument{padding:6px 14px 14px}
+  #runSearch{min-width:0 !important;flex:1 1 100%}
+  .modal{padding:12px}
+  .modal-panel{padding:26px 20px 22px;max-height:92vh;overflow:auto}
+  .m-question{font-size:26px}
+  .m-confirm,.m-cancel{white-space:normal;min-height:48px}
+  #wizard{padding:24px 16px 40px}
+  .wiz-title{font-size:34px}
+  .wiz-btn{min-height:44px}
+  .gap-input{min-width:0}
+  .fromrun input{min-width:0;flex:1 1 100%}
+}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.001s !important;
     animation-iteration-count:1 !important;transition-duration:.001s !important}
@@ -1751,7 +1811,15 @@ function ddSetActive(el, idx) {
   const li = document.getElementById(st.uid + "-opt-" + idx);
   if (li) {
     st.btn.setAttribute("aria-activedescendant", li.id);
-    li.scrollIntoView({ block: "nearest" });
+    /* Scroll the menu itself, not the page: scrollIntoView also
+       scrolled the main pane and, on narrow windows where the
+       menu opens upward, left the menu scrolled past the
+       selected option. */
+    const top = li.offsetTop, bottom = top + li.offsetHeight;
+    if (top < st.menu.scrollTop)
+      st.menu.scrollTop = top - 6;
+    else if (bottom > st.menu.scrollTop + st.menu.clientHeight)
+      st.menu.scrollTop = bottom - st.menu.clientHeight + 6;
   }
 }
 function ddOpen(el) {
@@ -1763,9 +1831,20 @@ function ddOpen(el) {
   st.btn.setAttribute("aria-expanded", "true");
   const rect = el.getBoundingClientRect();
   const menuH = Math.min(st.menu.scrollHeight, 330);
-  el.classList.toggle("dd-up",
-    rect.bottom + menuH + 12 > window.innerHeight
-    && rect.top > menuH + 12);
+  /* The menu lives inside the scrolling main pane, so the space
+     that counts is inside that pane, not the window: opening
+     upward past the pane top clipped the first options where
+     no scrolling could reach them. Cap the menu height to the
+     space on the side it opens. */
+  const pane = el.closest("main");
+  const paneRect = pane ? pane.getBoundingClientRect()
+    : { top: 0, bottom: window.innerHeight };
+  const spaceUp = rect.top - paneRect.top - 12;
+  const spaceDown = paneRect.bottom - rect.bottom - 12;
+  const up = spaceDown < menuH && spaceUp > spaceDown;
+  el.classList.toggle("dd-up", up);
+  st.menu.style.maxHeight =
+    Math.max(160, Math.min(330, up ? spaceUp : spaceDown)) + "px";
   el.classList.toggle("dd-right",
     rect.left + st.menu.offsetWidth > window.innerWidth - 8);
   const start = st.selectedIdx >= 0

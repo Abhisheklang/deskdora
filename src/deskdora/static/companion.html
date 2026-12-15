@@ -128,6 +128,12 @@ pre{overflow-wrap:anywhere}
   #confirmCard{grid-column:1/-1}
 }
 @media (min-width:1280px){body{max-width:1240px}}
+/* Long history values wrap under the goal instead of squeezing
+   it on narrow phones. */
+@media (max-width:400px){
+  .row{flex-wrap:wrap}
+  .row .s{white-space:normal;text-align:right}
+}
 </style>
 </head>
 <body>
