@@ -14,7 +14,11 @@ Linux is the reference platform: Ubuntu with GNOME on Xorg, with a Wayland drive
 
 ## See it in action
 
-A short recording of the running app, through Memory, Benchmark, History, Settings and the phone companion: [deskdora-web.mp4](docs/media/deskdora-web.mp4).
+A short recording of the running app, through Memory, Benchmark, History, Settings and the phone companion:
+
+![DeskDora recording, Memory, Benchmark, History, Settings and the phone companion](docs/media/deskdora-web.gif)
+
+Full recording: [deskdora-web.mp4](docs/media/deskdora-web.mp4).
 
 ### Screenshots
 
