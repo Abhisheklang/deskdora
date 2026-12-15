@@ -116,6 +116,8 @@ jobs:
 
           Desktop agent that operates your computer from tasks you describe in your own words, with confirmation before deleting or sending and an audit log of every action.
 
+          Supports Linux, Windows and macOS, including Intel Macs on macOS 12 Monterey and later and Apple silicon Macs.
+
           What is new in this release:
           - Local vision and OCR fallback when a surface exposes no accessibility elements. Clicks still ask for confirmation.
           - MCP client, skills and plugins, signed webhooks, a Python SDK.
@@ -128,7 +130,9 @@ jobs:
           Downloads:
           - Linux: deskdora_3.8.0_amd64.deb.
           - Windows: deskdora-windows-x64.zip, unsigned. Windows may show a SmartScreen warning because the executable is not code signed.
-          - macOS: deskdora-macos-arm64.zip for Apple silicon, or deskdora-macos-intel-x64.zip for Intel Macs (built targeting macOS 12 Monterey and later). Both unsigned and not notarized. macOS may block it on first open; allow it in Privacy and Security settings.
+          - macOS Intel: deskdora-macos-intel-x64.zip for Intel Macs, built for macOS 12 Monterey and later, attached to this release. Unsigned and not notarized.
+          - macOS Apple silicon: deskdora-macos-arm64.zip, build queued and attaching to this release when a runner picks it up. Unsigned and not notarized.
+          macOS may block either build on first open; allow it in Privacy and Security settings.
 
           Windows and macOS builds are new and have not had the same on-device testing as Linux.
 
@@ -145,7 +149,7 @@ jobs:
           3. Click More info, then Run anyway.
 
           macOS (Apple silicon: deskdora-macos-arm64.zip; Intel: deskdora-macos-intel-x64.zip):
-          1. Download the zip for your Mac and extract deskdora.
+          1. Download the zip for your Mac from this release and extract deskdora. The Intel zip is attached now; the Apple silicon zip attaches when its queued build runs.
           2. Right-click (or Control-click) the deskdora file and choose Open, then confirm Open in the dialog. Do not double-click the first time, Gatekeeper blocks unsigned apps opened that way.
           3. If macOS still refuses, remove the download quarantine flag in Terminal: xattr -d com.apple.quarantine ./deskdora
           4. DeskDora also needs Accessibility permission to read and control other apps: System Settings, Privacy and Security, Accessibility, enable your terminal or the deskdora file.

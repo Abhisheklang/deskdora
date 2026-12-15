@@ -8,7 +8,7 @@ DeskDora is an open-source agent for Linux, Windows and macOS desktops. You type
 
 Planning runs on your machine by default, with a local model via Ollama or the built-in planner, which needs no model at all, and nothing leaves the machine by default. Two paths are optional and run online. The first is cloud planners (v3.1): if you add your own API key for a provider and select it, your goal and a text summary of your screen go to that provider, and not otherwise. The phone companion (v3.0) reaches DeskDora over your local network only, behind a pairing PIN, with no cloud relay. Either way it is the same app, with the same confirmation rules.
 
-Linux, Windows and macOS builds are on the [Releases page](https://github.com/Abhisheklang/deskdora/releases). The same agent and interface run on each platform, with a driver per operating system: AT-SPI on Linux, UI Automation on Windows, and Accessibility on macOS. Each driver reports its platform status in Diagnostics. The phone companion controls the desktop from a phone on your local network. If the operating system has not granted accessibility or input permission, DeskDora shows a banner with the exact settings steps for that platform before a task starts, with an option to continue on the vision fallback instead.
+DeskDora supports Linux, Windows and macOS. The Linux .deb, the Windows zip and the Intel macOS zip are attached to the current release on the [Releases page](https://github.com/Abhisheklang/deskdora/releases); the Intel build targets macOS 12 Monterey and later. The Apple silicon macOS build is queued and will attach to the same release when a runner picks it up. The same agent and interface run on each platform, with a driver per operating system: AT-SPI on Linux, UI Automation on Windows, and Accessibility on macOS. Each driver reports its platform status in Diagnostics. The phone companion controls the desktop from a phone on your local network. If the operating system has not granted accessibility or input permission, DeskDora shows a banner with the exact settings steps for that platform before a task starts, with an option to continue on the vision fallback instead.
 
 ![DeskDora main window, describe a task and watch every step in the activity feed](docs/screenshots/main-window.png)
 
@@ -68,7 +68,8 @@ Download the build for your system from the [Releases page](https://github.com/A
 
 - **Linux:** `deskdora_3.8.0_amd64.deb` (Ubuntu/GNOME)
 - **Windows:** `deskdora-windows-x64.zip`
-- **macOS:** `deskdora-macos-arm64.zip` for Apple silicon, `deskdora-macos-intel-x64.zip` for Intel Macs
+- **macOS Intel:** `deskdora-macos-intel-x64.zip` for Intel Macs, built for macOS 12 Monterey and later, attached to the current release
+- **macOS Apple silicon:** `deskdora-macos-arm64.zip`, build queued and attaching to the same release when a runner picks it up
 
 The Windows and macOS builds are unsigned, so each system warns on first open. The release notes carry the setup steps for each platform.
 
@@ -221,7 +222,7 @@ Yes. DeskDora is open source under the MIT licence. No account, no subscription,
 With a local planner, yes: Ollama and the built-in planner run entirely on your machine, and nothing leaves the machine by default. Cloud planners are an opt-in extra for machines without a local model, they only ever see your goal and a text summary of your screen, and only when you select one.
 
 **Which platforms are supported?**
-Linux, Windows and macOS, with a build for each on the Releases page: a .deb for Ubuntu/GNOME, a zip for Windows, and zips for Apple silicon and Intel Macs. On Linux, Ubuntu 22.04 / 24.04 with GNOME works on Xorg and Wayland (through xdg-desktop-portal, at a level that depends on the compositor's portal backend), and other AT-SPI desktops (KDE, Cinnamon) use the same driver.
+Linux, Windows and macOS. The current release has a .deb for Ubuntu/GNOME, a zip for Windows, and a zip for Intel Macs built for macOS 12 Monterey and later. The Apple silicon macOS zip is queued and will attach to the same release when its build runs. On Linux, Ubuntu 22.04 / 24.04 with GNOME works on Xorg and Wayland (through xdg-desktop-portal, at a level that depends on the compositor's portal backend), and other AT-SPI desktops (KDE, Cinnamon) use the same driver.
 
 **How is DeskDora different from screenshot-based computer-use agents?**
 Those agents run in the cloud and steer a browser or a virtual machine by guessing pixel coordinates from screenshots. DeskDora is software on your own machine that operates your real desktop apps, file manager, settings, office, terminal, by clicking labelled accessibility elements, not coordinates. With a local planner, nothing is sent anywhere.
