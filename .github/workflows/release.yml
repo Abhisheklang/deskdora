@@ -73,7 +73,7 @@ jobs:
 
   macos-intel:
     needs: [publish]
-    runs-on: macos-13
+    runs-on: macos-15-intel
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
@@ -114,7 +114,7 @@ jobs:
           cat > notes.md <<'NOTES'
           DeskDora 3.8.0.
 
-          Desktop agent that operates your computer from plain-language tasks, with confirmation before destructive actions and an audit log of every action.
+          Desktop agent that operates your computer from tasks you describe in your own words, with confirmation before deleting or sending and an audit log of every action.
 
           What is new in this release:
           - Local vision and OCR fallback when a surface exposes no accessibility elements. Clicks still ask for confirmation.
@@ -126,7 +126,7 @@ jobs:
           - Windows and macOS drivers.
 
           Downloads:
-          - Linux: deskdora_3.8.0_amd64.deb for Ubuntu/GNOME. Linux is the platform DeskDora is developed and verified on.
+          - Linux: deskdora_3.8.0_amd64.deb.
           - Windows: deskdora-windows-x64.zip, unsigned. Windows may show a SmartScreen warning because the executable is not code signed.
           - macOS: deskdora-macos-arm64.zip for Apple silicon, or deskdora-macos-intel-x64.zip for Intel Macs (built targeting macOS 12 Monterey and later). Both unsigned and not notarized. macOS may block it on first open; allow it in Privacy and Security settings.
 
@@ -134,7 +134,7 @@ jobs:
 
           There is no Apple or Windows signing licence behind these builds, so both systems warn on first open. That warning is expected for an unsigned app. Setup per platform:
 
-          Linux (Ubuntu/GNOME):
+          Linux:
           1. Download deskdora_3.8.0_amd64.deb.
           2. Install it: sudo apt install ./deskdora_3.8.0_amd64.deb
           3. Start DeskDora from the app grid, or run: deskdora
