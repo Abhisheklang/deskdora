@@ -3,9 +3,9 @@
 
 The server is a thin client of DeskDora's own HTTP API — every tool
 call goes through the running DeskDora service, so the mandatory
-confirmations, the per-category autonomy policy and the kill switch
+confirmations, the per-category autonomy policy and the stop control
 apply to MCP clients exactly as they do to the UI.  There is no
-bypass: a destructive step an MCP client starts still blocks until
+bypass: a step that deletes or sends still waits until
 a human approves it (via any surface: UI, companion, or the
 approve_confirmation tool below — which is itself a human-driven
 client action).
@@ -152,20 +152,20 @@ def tool_deny_confirmation(client, args):
 
 def tool_stop(client, args):
     client.call("POST", "/api/kill")
-    return _text("Kill switch tripped: the agent stops before its "
+    return _text("Stopped: the agent stops before its "
                  "next step.")
 
 
 TOOLS = [
     {"name": "run_task",
-     "description": "Give DeskDora a desktop task in plain words. "
+     "description": "Give DeskDora a desktop task described in your own words. "
                     "The run goes through DeskDora's full safety "
-                    "layer: confirmations, autonomy policy, kill "
-                    "switch. Returns immediately; poll get_status.",
+                    "layer: confirmations, autonomy policy and the stop "
+                    "control. Returns immediately; poll get_status.",
      "inputSchema": {"type": "object",
                      "properties": {
                          "goal": {"type": "string",
-                                  "description": "The task, in plain words"},
+                                  "description": "The task, in your own words"},
                          "planner": {"type": "string",
                                      "description": "Optional planner "
                                      "override (auto, builtin, ollama, "
@@ -206,7 +206,7 @@ TOOLS = [
                                     {"type": "string"}}},
      "handler": tool_deny_confirmation},
     {"name": "stop",
-     "description": "Trip DeskDora's kill switch: the agent halts "
+     "description": "Stop DeskDora: the agent stops "
                     "before its next step.",
      "inputSchema": {"type": "object", "properties": {}},
      "handler": tool_stop},

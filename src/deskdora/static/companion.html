@@ -379,7 +379,7 @@ async function proposalAct(id, verb) {
 /* Plain-words fallback for the confirmation card, used only when
    the server did not send a summary (the server normally does).
    Mirrors confirmation_summary in agent.py: one wording per action
-   type, and a warning sentence rather than raw step data for
+   type, and a confirmation sentence rather than raw step data for
    anything unexpected. */
 function describeStepPlain(step) {
   if (!step || !step.action)
@@ -495,7 +495,7 @@ async function poll() {
     }
     $("#goalText").textContent = st.state.goal || "No run yet";
     $("#lastEvent").textContent = describeEvent(st.last_event) +
-      (st.kill_tripped ? " · KILL SWITCH TRIPPED" : "");
+      (st.kill_tripped ? " · STOPPED" : "");
 
     const prog = st.progress || {};
     $("#plannerLine").textContent = prog.planner_display
@@ -516,7 +516,7 @@ async function poll() {
         (st.state.result.status || "").toUpperCase();
     } else if (prog.queue_total) {
       progTxt = `QUEUE · ${prog.queue_total} WAITING` +
-        (prog.queue_halted ? " · HALTED" : prog.queue_paused
+        (prog.queue_halted ? " · STOPPED" : prog.queue_paused
           ? " · PAUSED" : "");
     }
     if (prog.running && prog.eta_seconds)
@@ -529,7 +529,7 @@ async function poll() {
                     prog.queue_halted);
     rx.disabled = !(!prog.running && st.state.result);
     $("#ctlNote").textContent = st.kill_tripped
-      ? "KILL TRIPPED — RESUME CONTINUES THE QUEUE; THE STOPPED RUN DOES NOT RESUME"
+      ? "STOPPED — RESUME CONTINUES THE QUEUE; THE STOPPED RUN DOES NOT RESUME"
       : prog.paused ? "FROZEN — TAKES EFFECT BETWEEN STEPS"
       : prog.running ? "FREEZE PAUSES AT THE NEXT STEP BOUNDARY"
       : st.state.result ? "RESET CLEARS THIS RUN BACK TO IDLE"
@@ -540,7 +540,7 @@ async function poll() {
     if (st.pending_confirmation) {
       pendingId = st.pending_confirmation.id;
       card.hidden = false;
-      // Plain words only: the server sends a one-sentence summary
+      // One sentence only: the server sends a one-sentence summary
       // of the pending step; the raw step data is never shown.
       $("#confirmStep").textContent =
         st.pending_confirmation.summary ||

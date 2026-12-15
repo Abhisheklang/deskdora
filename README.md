@@ -2,9 +2,9 @@
 
 # DeskDora
 
-**Desktop agent for Linux, Windows and macOS that operates your computer from plain-language tasks: accessibility-tree grounding, Ollama-powered planning on your own machine, optional cloud planners via your own API key, a phone companion that controls the desktop over your local network, confirmation before destructive actions, and an audit log of every action.**
+**Desktop agent for Linux, Windows and macOS that operates your computer from tasks you describe in your own words: accessibility-tree grounding, Ollama-powered planning on your own machine, optional cloud planners via your own API key, a phone companion that controls the desktop over your local network, confirmation before actions such as deleting or sending, and an audit log of every action.**
 
-DeskDora is an open-source agent for Linux, Windows and macOS desktops. You type a task in plain words, for example *"Organise folder ~/Downloads by type"* or *"Fill the form: name=..., email=..., city=... and submit"*, and it does the work itself: opening apps, pressing buttons, filling fields, reading the screen back to you. There are no scripts to write and no macros to record, The accessibility tree is the first source it reads; when a surface exposes no elements, a local OCR fallback reads text from a screenshot on the same machine.
+DeskDora is an open-source agent for Linux, Windows and macOS desktops. You type what you want done, for example *"Organise folder ~/Downloads by type"* or *"Fill the form: name=..., email=..., city=... and submit"*, and it does the work itself: opening apps, pressing buttons, filling fields, reading the screen back to you. There are no scripts to write and no macros to record, The accessibility tree is the first source it reads; when a surface exposes no elements, a local OCR fallback reads text from a screenshot on the same machine.
 
 Planning runs on your machine by default, with a local model via Ollama or the built-in planner, which needs no model at all, and nothing leaves the machine by default. Two paths are optional and run online. The first is cloud planners (v3.1): if you add your own API key for a provider and select it, your goal and a text summary of your screen go to that provider, and not otherwise. The phone companion (v3.0) reaches DeskDora over your local network only, behind a pairing PIN, with no cloud relay. Either way it is the same app, with the same confirmation rules.
 
@@ -52,13 +52,13 @@ When the tree comes back empty, for example on a canvas app or a remote desktop,
 
 When it cannot proceed, the run stops and says why: element not found, a goal it can't plan, a confirmation denied. It does not click at random and hope.
 
-## Safety
+## Confirmation and control
 
-An agent that can operate your whole PC can also delete your files, so the limits below are part of how it runs, not a settings page:
+DeskDora asks before it deletes, sends, submits, or installs anything, and you stay in control of each run:
 
-- **Mandatory confirmation** before any action that deletes, sends, submits, or installs: a dialog blocks the run until *you* decide. This cannot be switched off.
-- **Application allow-list**: restrict which apps the agent may launch at all.
-- **Kill switch**: an always-visible stop button (plus a stop file and signal) that halts the agent before its next step.
+- **Confirmation**: before an action that deletes, sends, submits, or installs, a dialog shows the step and waits for your answer.
+- **Application list**: choose which apps the agent may launch.
+- **Stop control**: an always-visible stop button (plus a stop file and signal) that stops the agent before its next step.
 - **Audit log**: every run recorded as structured JSONL with a screenshot per step, replayable in the UI.
 - **Sandbox mode**: you can run it inside a VM first. That is how it is tested.
 
@@ -126,13 +126,13 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 
 - **Desktop app**: a native GTK/WebKit window, not a browser tab: give the agent a task and follow every step in the activity feed while it works
 - **Offline or online, per task**: plan on this computer (Ollama or the built-in planner) or online through a cloud provider with your own API key; the planner that ran is badged in the UI and written into every run log
-- **First-run setup wizard** (v3.6.0): your name, light or dark theme, your AI (the offline/online choice explained *before* you pick), and the safety rules in plain words. Every step can be skipped; re-run it any time from Settings
+- **First-run setup wizard** (v3.6.0): your name, light or dark theme, your AI (the offline/online choice explained *before* you pick), and how confirmation works. Every step can be skipped; re-run it any time from Settings
 - **Light and dark themes** (v3.5.0): the whole app, floating window and companion included; light is the default, the original dark Control Room theme is one switch away
 - **Whole-desktop control**: file manager, settings, browser, office apps, terminal: anything that exposes an accessibility tree
 - **Grounding: accessibility tree first**: the planner picks numbered elements from the tree. When the tree is empty, local OCR marks from a screenshot are offered instead, and clicking one always confirms first
 - **Drivers**: Linux X11 (AT-SPI + xdotool), Linux Wayland (AT-SPI + xdg-desktop-portal; its real level depends on the compositor and is probed at runtime), Windows (UI Automation) and macOS (Accessibility). Each driver reports what it implements and its platform status in Diagnostics
 - **Chat history** (v3.2): every past task as a conversation thread: your goal, the plan, each step, the result. Searchable, reopenable, with *Run again* and delete
-- **Task queue** (v3.2): line up several tasks and they run in order, each with its own planner, status and history thread. One desktop has one pointer and one keyboard, so queued tasks take turns, the queue never pretends to run things in parallel. Pause, reorder, remove; the kill switch halts the whole queue
+- **Task queue** (v3.2): line up several tasks and they run in order, each with its own planner, status and history thread. One desktop has one pointer and one keyboard, so queued tasks take turns, the queue never pretends to run things in parallel. Pause, reorder, remove; the stop control pauses the whole queue
 - **Freeze, resume, reset** (v3.2): pause a run at a step boundary (never mid-action) from the app, the companion or the floating window. After a kill, *Resume* continues the queue, a killed run is never fake-resumed; it restarts cleanly or not at all
 - **Floating control window** (v3.2): a small always-on-top window while the agent works: task, progress %, step x/y, Stop / Freeze / Resume / Reset. It hides when idle and never takes keyboard focus
 - **Completion response** (v3.7.2): a finished run answers: a WORK DONE card in the Run view (goal, step count, time taken) and a DONE state in the floating window, until you dismiss it or start the next task. Success only, a failed or stopped run never shows it
@@ -147,11 +147,11 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 - **Companion screen share** (v3.2): a paired phone can watch the desktop screen, view-only, at a monitoring-grade few frames per second. Off by default; the app shows a SCREEN SHARED indicator while anyone is watching, and the stream serves nothing while it is off. Companion-side only, the app itself has no live view
 - **New task from the phone** (v3.4): start or queue a goal from the companion, with the same planner, confirmations and autonomy rules as a desktop-typed task
 
-### Safety and control
+### Confirmation and control
 
-- **Per-category autonomy** (v3.0): files / apps / web / messages / money, each free-run, confirm-first, or never, enforced on every action. One hard floor: money can never be set to free-run
-- **Features panel** (v3.2): Settings → Features has a master switch for every major feature: floating window, edge light, companion, screen share, voice, proposals, MCP, API access, UI animations. Off stops the machinery, not just the UI. The safety layer is not a feature, confirmations and the money floor have no off switch
-- **Per-app permissions** (v3.3): a deny list in Settings → App permissions. The agent refuses any step that targets a denied app, at the action layer, with the reason in the log. Password managers are offered as suggestions, never imposed
+- **Per-category autonomy** (v3.0): files / apps / web / messages / money, each set to run, ask first, or not run, applied to every action. Money actions always ask first
+- **Features panel** (v3.2): Settings → Features has a master switch for every major feature: floating window, edge light, companion, screen share, voice, proposals, MCP, API access, UI animations. Off stops the machinery, not just the UI. Confirmation before deleting, sending, submitting or installing, and before money actions, always stays on
+- **Per-app permissions** (v3.3): a list in Settings → App permissions of apps the agent should not use. Steps targeting a listed app are skipped, with the reason in the log. Password managers are offered as suggestions, never imposed
 - **Dry-run plan approval** (v3.3): tick *Review plan first* (or set it as the default) and the plan appears as readable steps before anything runs. Untick steps and the engine skips them; the log records them as skipped by you
 - **Undo for file actions** (v3.3): file moves are journaled with hashes; History → *Undo file changes* puts everything back. Files that changed since the run are reported as conflicts, never overwritten
 - **Focus guard** (v1.1): the agent refuses to type into the wrong window instead of following focus blindly
@@ -159,7 +159,7 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 
 ### The brain
 
-- **Connection pop-ups** (v3.3): if an Ollama or cloud planner can't be reached, the run stops before it starts and the app says why in plain language: invalid key, rate limited, model not found, Ollama isn't running. Retry, *Use the built-in planner instead*, or *Open provider settings*, the planner is never switched silently, and the companion shows the same state
+- **Connection pop-ups** (v3.3): if an Ollama or cloud planner can't be reached, the run stops before it starts and the app says why: invalid key, rate limited, model not found, Ollama isn't running. Retry, *Use the built-in planner instead*, or *Open provider settings*, the planner is never switched silently, and the companion shows the same state
 - **Planner error page** (v3.7.0): a setup problem no retry will fix (unsupported provider or model, a model that isn't downloaded, a missing or rejected API key) opens a full page before the run starts, with the fix on it. Your settings are never changed behind the error
 - **Model downloads, with real progress** (v3.7.2): pulling a model shows the downloaded size, the total and the percentage. Models already in Ollama appear under *Already downloaded* and can be picked with no download. A .gguf file obtained elsewhere can be added from disk, DeskDora reads only its header and shows what it found before Ollama loads it
 - **Ask about my screen** (v3.3): a read-only question box on the Run view. Answers come from the accessibility tree, labelled with the provider and model that produced them; the built-in planner answers with simple on-screen text lookups and says so
@@ -168,9 +168,9 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 - **Voice** (v2.0): spoken progress updates via offline TTS (espeak), and voice input through a pluggable offline STT pipeline (Vosk / PocketSphinx)
 - **Proactive proposals** (v3.0): when a watched folder fills with loose files, DeskDora proposes an organise, and only executes it unasked if the files category is set to free-run
 - **Teach a routine** (v3.3): save a finished run as a routine and its folder paths become parameters with the original values as defaults, so the routine works for the next folder, not just the recorded one
-- **Routines in plain words** (v3.3): describe it ("every morning organise my Downloads") and DeskDora drafts the goal and the schedule for your confirmation. Descriptions it can't read are refused honestly, not guessed at
+- **Routines** (v3.3): describe one ("every morning organise my Downloads") and DeskDora drafts the goal and the schedule for your confirmation. Descriptions it can't read are refused honestly, not guessed at
 - **Scheduled routines** (v2.0): re-run a routine in one click, on a cron schedule, or on a folder-change trigger. Stored on your machine
-- **Template gallery** (v3.4): ready tasks (organise Downloads, rename photos by date, PDF table → spreadsheet, tidy the Desktop, empty the trash) that load as editable goals and run through the normal planner and safety layers, plus your own templates saved from history runs
+- **Template gallery** (v3.4): ready tasks (organise Downloads, rename photos by date, PDF table → spreadsheet, tidy the Desktop, empty the trash) that load as editable goals and run through the normal planner and confirmation, plus your own templates saved from history runs
 - **Diagnostics** (v3.4): a dedicated view that measures this machine live: session type (Xorg/Wayland), compositor, the accessibility tree's health per app, portal availability, provider connectivity, overlay capability, with a one-click plain-text summary for support. Nothing is hard-coded
 - **Run report export** (v3.3): any run in History exports as one self-contained HTML report: goal, planner, steps, screenshots, timings. Viewable offline, printable to PDF
 - **Sound tones** (v3.3, reworked v3.7.2): a tone when a run completes, fails, waits for confirmation, the queue finishes, and more. Six tones synthesised in the app window (no sound files ship with DeskDora), each event with its own picker and preview in Settings → Sounds, plus a master switch and volume
@@ -182,9 +182,9 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 
 - **Browser DOM grounding**: with the optional Playwright extra, DeskDora can open a page in a controlled browser and read its elements from the DOM. Navigation, clicks and typing in that browser go through the same confirmation gate as desktop actions, and password fields are refused
 - **MCP client**: DeskDora can call tools on MCP servers you configure in `mcp-servers.json`. The planner sees the configured tools, mutating calls ask for confirmation with the arguments shown, and tool results are treated as untrusted data
-- **Skills, plugins and hooks**: add-ons live in a folder in the data directory and are off until you enable them and grant their declared permissions. Skills are instructions the planner reads, plugins contribute skills and routine templates, and hooks run one command on a run event (started, finished, confirmation needed, kill tripped)
-- **Webhooks**: outbound deliveries tell another program about run events, signed so the receiver can verify them. A signed inbound webhook can start a task or trip the kill switch; it can never approve anything, and the run it starts still pauses for the usual confirmations
-- **Demonstration replay**: a finished run can be recorded as a demonstration and replayed later with no model calls. Destructive and money steps confirm again on every replay
+- **Skills, plugins and hooks**: add-ons live in a folder in the data directory and are off until you enable them and grant their declared permissions. Skills are instructions the planner reads, plugins contribute skills and routine templates, and hooks run one command on a run event (started, finished, confirmation needed, stopped)
+- **Webhooks**: outbound deliveries tell another program about run events, signed so the receiver can verify them. A signed inbound webhook can start a task or stop the agent; it can never approve anything, and the run it starts still pauses for the usual confirmations
+- **Demonstration replay**: a finished run can be recorded as a demonstration and replayed later with no model calls. Deleting, sending and money steps confirm again on every replay
 - **Reflection and exactly-once writes**: after a step, DeskDora can check the screen again and report whether the step did what it claimed. Write steps can be recorded in a ledger so a retry or replan does not send, submit or pay twice
 - **Planning depth**: token and cost budgets with caps in Settings, steering a run while it works, structured questions when the agent needs a decision, a no-progress circuit breaker, and task graphs split across subagents on the same desktop
 - **Knowledge search**: index documents and search them, past runs, help text and element documentation from the Memory view, with answers that cite their sources. Web search works through a provider you configure, and stays off until you do
@@ -197,7 +197,7 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 
 **API key.** Settings → Access → *Generate key* shows a key once; only its hash is kept. Present it as `X-Api-Key: <key>` (or an `Authorization: Bearer <key>` header) to call the HTTP API from scripts and other tools, start runs, read status and run logs, answer confirmations. Revoking it takes effect immediately.
 
-**MCP server.** `deskdora-mcp` is a stdio MCP server. It talks to the running DeskDora service, so an MCP client gets exactly the powers of the UI, and the same limits: a run it starts still pauses for confirmation, still obeys the autonomy policy, and still dies on the kill switch. To connect an MCP client, add:
+**MCP server.** `deskdora-mcp` is a stdio MCP server. It talks to the running DeskDora service, so an MCP client gets exactly the powers of the UI, and the same limits: a run it starts still pauses for confirmation, still obeys the autonomy policy, and still stops from the stop control. To connect an MCP client, add:
 
 ```json
 {
@@ -230,7 +230,7 @@ Those agents run in the cloud and steer a browser or a virtual machine by guessi
 Yes. The phone companion controls the desktop from your phone. It is a web page served on your local network, no app to install, no cloud relay. Pair it with a PIN and you get live progress, history, screen share, and the full remote: start or queue tasks, freeze, resume, reset, stop, and answer confirmations from the phone.
 
 **What stops it from deleting or sending something by mistake?**
-Three things. A mandatory confirmation before any delete, send, submit or install, it cannot be switched off. Per-category autonomy rules (files, apps, web, messages, money) enforced on every action, with money permanently barred from free-run. And a kill switch plus a complete audit log, so every action it ever took can be reviewed and file moves can be undone.
+DeskDora asks for confirmation before it deletes, sends, submits or installs anything. Autonomy rules per category (files, apps, web, messages, money) apply to every action, and money actions always ask. A stop control and a complete audit log let you stop a run and review every action, and file moves can be undone.
 
 **Which AI models can DeskDora use?**
 Any Ollama model locally (the default is `qwen2.5:1.5b`), LM Studio, 19 cloud providers with your own API key, or a custom endpoint speaking an OpenAI-compatible, Anthropic or Gemini-style protocol. Or no model at all: the built-in planner handles a defined set of everyday tasks deterministically.

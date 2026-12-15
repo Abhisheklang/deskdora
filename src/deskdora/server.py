@@ -991,7 +991,7 @@ class RunManager:
             self.state["running"] = False
             self.state["result"] = result
             self.progress["current_action"] = \
-                "Killed — step did not return"
+                "Stopped, step did not return"
             self._run_generation += 1
             self._run_cancel = None
             pending = self.pending
@@ -1411,7 +1411,7 @@ def _require_confirmed(confirm):
     UI asks in a dialog first where it has one)."""
     if confirm is not True:
         raise HTTPException(
-            409, "this action is destructive: pass confirm=true to "
+            409, "confirmation required: pass confirm=true to "
                  "confirm it explicitly")
 
 

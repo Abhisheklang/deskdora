@@ -126,7 +126,7 @@ button{font-family:inherit}
   letter-spacing:.12em;color:var(--text3);text-align:center;line-height:1.5}
 .rail-kill.tripped{color:var(--mustard-ink)}
 
-/* ---------- pull-tab kill switch (breaks the grid, once) ---------- */
+/* ---------- pull-tab stop control (breaks the grid, once) ---------- */
 #pullTab{position:fixed;right:0;top:0;bottom:0;width:var(--tab-w);z-index:60;
   background:var(--rail);border:none;border-left:1.5px solid var(--mustard-ink);
   color:var(--mustard-ink);cursor:pointer;display:flex;flex-direction:column;
@@ -743,13 +743,13 @@ input[type=text],textarea{font-family:var(--ui)}
   <div class="rail-foot">
     <div class="rail-dot" id="railDot"></div>
     <div class="rail-state" id="railState">AGENT<br>IDLE</div>
-    <div class="rail-kill" id="railKill">KILL<br>READY</div>
+    <div class="rail-kill" id="railKill">STOP<br>READY</div>
   </div>
 </nav>
 
-<!-- ======================= PULL-TAB KILL SWITCH ======================= -->
-<button id="pullTab" aria-label="Kill switch — stop the agent immediately"
-        title="Kill switch — stop the agent immediately">
+<!-- ======================= PULL-TAB STOP CONTROL ======================= -->
+<button id="pullTab" aria-label="Stop the agent"
+        title="Stop the agent">
   <span class="pt-arrow" aria-hidden="true">&#9664;</span>
   <span class="pt-text">PULL TO STOP</span>
   <span class="pt-arrow" aria-hidden="true">&#9664;</span>
@@ -776,9 +776,9 @@ input[type=text],textarea{font-family:var(--ui)}
 
         <div id="cmdIdle">
           <h1 class="mega">Tell it<br>what to do<span class="lime-dot">.</span></h1>
-          <p class="lede">Describe the outcome in plain words. DeskDora reads
+          <p class="lede">Describe the outcome in your own words. DeskDora reads
             the screen through the accessibility tree, plans the steps, and
-            does the work — asking before anything risky. Every step is
+            does the work, asking before it deletes, sends, submits or installs anything. Every step is
             logged with a screenshot.</p>
           <div class="perm-banner" id="permBanner" hidden role="alert">
             <h2>Please provide permission to continue</h2>
@@ -788,8 +788,8 @@ input[type=text],textarea{font-family:var(--ui)}
               style="accent-color:var(--lime);margin-top:2px">
               <span>Continue without permission using the vision
               fallback. DeskDora reads screenshots instead of the
-              accessibility tree, and still asks before anything
-              risky.</span></label>
+              accessibility tree, and still asks before deleting,
+              sending, submitting or installing.</span></label>
           </div>
           <div class="cmdline">
             <input type="text" id="goalInput" autocomplete="off" aria-label="Task goal"
@@ -993,7 +993,7 @@ input[type=text],textarea{font-family:var(--ui)}
         <div class="frow2"><span class="mono-lab">Name</span>
           <input type="text" id="routineName" placeholder="e.g. Morning tidy"></div>
         <div class="frow2"><span class="mono-lab">Goal</span>
-          <input type="text" id="routineGoal" placeholder="The task, in plain words"></div>
+          <input type="text" id="routineGoal" placeholder="What do you want done?"></div>
         <div class="frow2"><span class="mono-lab">Schedule</span>
           <input type="text" id="routineSchedule" placeholder="Cron — optional, e.g. 0 9 * * 1">
           <span class="hint">Five-field cron format.</span></div>
@@ -1063,7 +1063,7 @@ input[type=text],textarea{font-family:var(--ui)}
 
     <div style="margin-top:38px">
       <div class="sec-head"><span class="sec-no">04</span><span class="sec-name">FORGET</span><span class="rule"></span></div>
-      <p class="set-note" style="margin:0 0 14px">Delete single entries above, or wipe it all:</p>
+      <p class="set-note" style="margin:0 0 14px">Delete single entries above, or clear them all:</p>
       <button class="pill-btn ghosty" id="memoryClear">CLEAR ALL MEMORY</button>
       <span class="shot-lab" id="memoryMsg" style="margin-left:12px"></span>
     </div>
@@ -1596,10 +1596,10 @@ input[type=text],textarea{font-family:var(--ui)}
     </section>
 
     <section class="wiz-step" data-wiz-step="3" hidden>
-      <h2 class="wiz-title">How the safety<br>net works<span class="lime-dot">.</span></h2>
+      <h2 class="wiz-title">How confirmation<br>works<span class="lime-dot">.</span></h2>
       <div class="wiz-panel">
         <p><strong>DeskDora asks before it acts.</strong> Before anything
-          risky &mdash; deleting, sending, submitting, installing &mdash; it
+          deleting, sending, submitting or installing &mdash; it
           stops and shows you the exact step. Nothing happens until you say
           yes, and no answer means no.</p>
         <p><strong>Money always asks.</strong> Payments and purchases can
@@ -1608,9 +1608,8 @@ input[type=text],textarea{font-family:var(--ui)}
         <p><strong>Every action is on the record.</strong> Each step is
           written to an audit log with a screenshot, so you can replay
           exactly what happened &mdash; and the stop control is always on
-          screen if you want it halted now.</p>
-        <p class="hint">There is no switch that turns the asking off. You can
-          loosen or tighten it per kind of task later, in Settings.</p>
+          screen when you want to stop a run.</p>
+        <p class="hint">You can adjust how often it asks per kind of task later, in Settings. Money actions always ask.</p>
       </div>
     </section>
 
@@ -2334,7 +2333,7 @@ async function pollStatus() {
       "no-motion", st.config.feature_animations === false);
     applyTheme(st.config.theme);
     $("#railKill").className = "rail-kill" + (st.kill_tripped ? " tripped" : "");
-    $("#railKill").innerHTML = st.kill_tripped ? "KILL<br>TRIPPED" : "KILL<br>READY";
+    $("#railKill").innerHTML = st.kill_tripped ? "STOP<br>ON" : "STOP<br>READY";
     $("#pullTab").classList.toggle("tripped", !!st.kill_tripped);
     // Connection-failure pop-up (v3.3): shown once per failure;
     // the companion mirrors the same state.
@@ -2461,7 +2460,7 @@ async function pollStatus() {
       modal.dataset.cid = p.id;
       $("#confirmQ").textContent =
         "Allow DeskDora to " + lowFirst(describeStep(p.step)) + "?";
-      // Plain words only: the server sends a one-sentence summary
+      // One sentence only: the server sends a one-sentence summary
       // of the pending step; the raw step data is never shown.
       $("#confirmStep").textContent =
         p.summary || describeStep(p.step) + ".";
@@ -3124,7 +3123,7 @@ document.addEventListener("click", (e) => {
   }
 });
 
-/* routines in plain words */
+/* routines */
 let draftTrigger = null;
 $("#describeBtn").addEventListener("click", async () => {
   const text = $("#describeInput").value.trim();
@@ -3296,7 +3295,7 @@ function renderQueue(q) {
   const waiting = q.queued + (q.running_id ? 1 : 0);
   badge.hidden = waiting === 0;
   badge.textContent = waiting;
-  $("#queueState").textContent = q.halted ? "HALTED — KILL SWITCH" :
+  $("#queueState").textContent = q.halted ? "STOPPED" :
     q.paused ? "PAUSED" : q.running_id ? "WORKING" : "IDLE";
   if (S.view !== "queue") return;
   const el = $("#queueList");

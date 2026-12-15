@@ -30,8 +30,7 @@ BUILTIN_TEMPLATES = [
      "note": "Sorts the Desktop into per-type subfolders."},
     {"id": "builtin-empty-trash", "name": "Empty the trash",
      "goal": "Empty the trash",
-     "note": "Destructive — the confirmation and autonomy layers "
-             "apply exactly as for a typed goal."},
+     "note": "Asks for confirmation first, the same as a typed goal."},
 ]
 
 

@@ -385,7 +385,7 @@ class Agent:
 
     def _check_kill(self):
         if self.kill.is_tripped() or self._is_cancelled():
-            raise StepFailure("kill switch tripped")
+            raise StepFailure("stopped by user")
 
     def _shot(self, tag):
         return self.log.screenshot(tag)
@@ -535,7 +535,7 @@ class Agent:
                        text=item["text"])
             if item["kind"] == "abort":
                 raise StepFailure(
-                    "kill switch tripped: the user aborted the run "
+                    "stopped by user: the run was stopped "
                     "by steering")
             if item["text"]:
                 self.steering_notes.append(item["text"])
@@ -1430,7 +1430,7 @@ class Agent:
                 if self.pause_gate is not None and self.pause_gate.paused:
                     self._emit("run_paused", index=i)
                     if not self.pause_gate.wait(self.kill):
-                        raise StepFailure("kill switch tripped")
+                        raise StepFailure("stopped by user")
                     self._emit("run_resumed", index=i)
                 if self.executed >= self.max_steps:
                     raise StepFailure(f"step cap reached ({self.max_steps})")

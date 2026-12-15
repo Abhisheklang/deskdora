@@ -16,7 +16,7 @@ your whole computer. Its interface should feel like the panel of
 a machine that does serious work: black surfaces, hairline
 divisions, huge exact numerals, one lime signal colour, and a
 human voice — set in serif — that narrates what the agent is
-doing and asks before it does anything irreversible.
+doing and asks before it deletes, sends, submits or installs.
 
 ## Research sources (viewed live, 2026-11-17)
 
@@ -47,13 +47,13 @@ One accent, sparingly. Everything else is black, grey, or white.
 | **`lime`** | **`#CEDE62`** | **THE accent** (Haulix) — a tile, a pill, a progress fill, a dot. Never a wash, never a background field |
 | `lime-live` | `#DAF64C` | The single most-live element only (Nixtio): the executing step |
 | `lime-dim` | `#A4AF45` | Lime at rest: completed segments, quiet brand marks |
-| **`mustard`** | **`#ECD06F`** | **Reserved**: the kill switch / irreversible danger ONLY (Grids) |
+| **`mustard`** | **`#ECD06F`** | **Reserved**: the stop control only (Grids) |
 | `ok` | `#06D6A0` | Success — pills only |
 | `bad` | `#EF476F` | Failure / critical — pills only |
 
 Rules that follow from the palette: lime never tints a large
 surface; mustard appears nowhere except the stop gesture and
-irreversible-action warnings; status colours are sampled
+confirmation prompts; status colours are sampled
 sparingly, as pills, never as panel fills.
 
 ## Light palette — v3.5: "Control Room, daylight"
@@ -101,8 +101,8 @@ and is forbidden there.
 The **edge light does not follow the theme**: it paints lime /
 amber on the desktop itself, not on an app surface, and its job
 is to be seen against arbitrary desktop content in either mode.
-The kill switch keeps its meaning in both themes — mustard is
-still danger, only, and in light mode it speaks through
+The stop control keeps its meaning in both themes — mustard is
+still reserved for stopping, only, and in light mode it speaks through
 `mustard-ink` whenever it is text or an outline rather than a
 fill.
 
@@ -151,14 +151,13 @@ view headlines 40–56px, KPI numerals 48–64px, modal question
   same composition is the "give a task" state: giant headline
   prompt, input integrated into the composition (no form card),
   quick-start chips as pills.
-- **The kill switch breaks the grid — exactly once.** A fixed,
+- **The stop control breaks the grid — exactly once.** A fixed,
   full-height pull-tab on the right edge: "PULL TO STOP",
   mustard-outlined. A physical gesture (Sweet Tape's pull tab),
   not a corner button. Clickable across its whole area and
   keyboard-operable.
 - **Activity / Action log**: one timeline — hairline spine, one
-  line per event: mono timestamp, status pill, plain-language
-  action, result. No card per event. The currently-executing row
+  line per event: mono timestamp, status pill, action described in your own words, result. No card per event. The currently-executing row
   is the only lime-filled row in the product.
 - **Benchmark**: one wide statistics panel — fat capsule bars per
   task (fill = verdict) and a KPI strip of huge numerals with
@@ -197,7 +196,7 @@ glow. Source: `src/deskdora/static/logo.svg`; PNG renders in
 ## The 5 rules
 
 1. **One accent, sparingly.** Lime is a tile, a pill, a fill, or a
-   dot — never a wash. Mustard is danger, only.
+   dot — never a wash. Mustard is for the stop control, only.
 2. **No drop shadows.** Hairlines, the solid rail, and scale do
    the work shadows used to do.
 3. **Instruments, not cards.** Every number has a denominator
@@ -205,8 +204,8 @@ glow. Source: `src/deskdora/static/logo.svg`; PNG renders in
 4. **Type is the hero.** The grid is visible — and broken exactly
    once, by the pull-tab.
 5. **The agent has a narrative and a serif voice.** It says what
-   it is doing in plain language, and it asks — in serif — before
-   anything irreversible.
+   it is doing in your own words, and it asks, in serif, before
+   deleting, sending, submitting or installing.
 
 ## Addendum — v2.0 / v3.0 surfaces (same system, no new language)
 
@@ -218,7 +217,7 @@ rule.
   numbered hairline rows (`P—01`…), the path in JetBrains Mono, the
   source (`USER` / `LEARNED`) as a mono meta line; apps and habits in
   the same row system; forgetting is a ghost pill per row and one
-  ghost "clear all" — destructive styling stays the routine-delete
+  ghost "clear all" — delete styling stays the routine-delete
   pattern (hairline, red on hover), never mustard.
 - **Proposals** live on the Run screen as section `04 · PROACTIVE`:
   the same row system, the goal as an Oswald row title, `ORGANISE IT`

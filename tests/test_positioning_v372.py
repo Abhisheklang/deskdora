@@ -42,12 +42,14 @@ STATIC = os.path.join(ROOT, "src", "deskdora", "static")
 
 DESCRIPTION = (
     "Desktop agent for Linux, Windows and macOS that operates your "
-    "computer from plain-language tasks: accessibility-tree "
+    "computer from tasks you describe in your own words: "
+    "accessibility-tree "
     "grounding, Ollama-powered planning on your own machine, "
     "optional cloud planners via your own API key, a phone "
     "companion that controls the desktop over your local "
     "network, confirmation before "
-    "destructive actions, and an audit log of every action.")
+    "actions such as deleting or sending, and an audit log of "
+    "every action.")
 
 
 def _read(path):

@@ -115,7 +115,7 @@ def test_ui_served():
     res = client.get("/")
     assert res.status_code == 200
     assert "DeskDora" in res.text
-    assert "KILL SWITCH" in res.text
+    assert "STOP" in res.text
 
 
 def test_live_view_removed():

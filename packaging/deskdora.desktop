@@ -2,7 +2,7 @@
 Type=Application
 Name=DeskDora
 GenericName=Desktop Agent
-Comment=Desktop agent: operates your desktop from plain-language tasks
+Comment=Desktop agent: operates your desktop from tasks you describe in your own words
 Exec=/usr/bin/deskdora-launcher
 Icon=deskdora
 Terminal=false

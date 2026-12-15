@@ -71,8 +71,8 @@ def build_agent(goal, planner_mode="auto", model="qwen2.5:1.5b",
     kill = KillSwitch()
     kill.reset()
     if auto_approve:
-        print("[DeskDora] NOTE: auto-approve policy is ON — destructive "
-              "actions will be confirmed automatically. This is disclosed "
+        print("[DeskDora] NOTE: auto-approve policy is ON, so actions "
+              "that usually ask will be confirmed automatically. This is disclosed "
               "in the run log.", file=sys.stderr)
         policy = approve_all
     else:
