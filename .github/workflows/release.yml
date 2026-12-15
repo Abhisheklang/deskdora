@@ -1,0 +1,112 @@
+name: Release builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        default: v3.8.0
+
+permissions:
+  contents: write
+
+jobs:
+  linux-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build .deb
+        run: bash packaging/build-deb.sh "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb
+          path: dist/*.deb
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -e ".[windows,vision]"
+          pip install pyinstaller
+      - name: Build executable
+        shell: pwsh
+        run: |
+          "from deskdora.cli import main`nraise SystemExit(main())" | Set-Content entry.py
+          pyinstaller --noconfirm --onefile --name deskdora --add-data "src/deskdora/static;deskdora/static" entry.py
+          Compress-Archive -Path dist/deskdora.exe -DestinationPath deskdora-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: deskdora-windows-x64.zip
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -e ".[macos,vision]"
+          pip install pyinstaller
+      - name: Build executable
+        run: |
+          printf 'from deskdora.cli import main\nraise SystemExit(main())\n' > entry.py
+          pyinstaller --noconfirm --onefile --name deskdora --add-data "src/deskdora/static:deskdora/static" entry.py
+          cd dist && zip ../deskdora-macos-arm64.zip deskdora
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: deskdora-macos-arm64.zip
+
+  publish:
+    needs: [linux-deb, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Create release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          ls -lh assets
+          cat > notes.md <<'NOTES'
+          DeskDora 3.8.0.
+
+          Desktop agent that operates your computer from plain-language tasks, with confirmation before destructive actions and an audit log of every action.
+
+          What is new in this release:
+          - Local vision and OCR fallback when a surface exposes no accessibility elements. Clicks still ask for confirmation.
+          - MCP client, skills and plugins, signed webhooks, a Python SDK.
+          - Demonstration record and replay with a signed receipt, reflection and verification of each step.
+          - Planning with subagents, steering while a task runs, cost caps.
+          - Browser DOM control, memory and document search with citations.
+          - Sandboxed virtual desktop, benchmark harness.
+          - Windows and macOS drivers.
+
+          Downloads:
+          - Linux: deskdora_3.8.0_amd64.deb for Ubuntu/GNOME. Linux is the platform DeskDora is developed and verified on.
+          - Windows: deskdora-windows-x64.zip, unsigned. Windows may show a SmartScreen warning because the executable is not code signed.
+          - macOS: deskdora-macos-arm64.zip for Apple silicon, unsigned and not notarized. macOS may block it on first open; allow it in Privacy and Security settings.
+
+          Windows and macOS builds are new and have not had the same on-device testing as Linux.
+          NOTES
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DeskDora $TAG" --notes-file notes.md
+          fi
+          gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
