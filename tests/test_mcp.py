@@ -198,7 +198,7 @@ def test_stdio_server_against_real_service(tmp_path):
         assert status["running"] is False
         res = ask({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
                    "params": {"name": "stop", "arguments": {}}})
-        assert "Kill switch" in res["result"]["content"][0]["text"]
+        assert "Stopped" in res["result"]["content"][0]["text"]
         proc.stdin.close()
         proc.wait(timeout=10)
     finally:
