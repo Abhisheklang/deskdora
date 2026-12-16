@@ -115,11 +115,11 @@ class SandboxDesktop:
         missing = []
         if not backend or backend == "xephyr-no-display":
             if not tools.get("Xvfb"):
-                missing.append("Xvfb (package xvfb)")
+                missing.append("the sandbox display tool (package xvfb)")
             if not tools.get("Xephyr"):
-                missing.append("Xephyr (package xserver-xephyr)")
+                missing.append("the nested desktop tool (package xserver-xephyr)")
             if backend == "xephyr-no-display":
-                missing.append("a host DISPLAY for Xephyr, or Xvfb")
+                missing.append("a desktop session for the nested desktop")
         wm = next((w for w in WINDOW_MANAGERS if tools.get(w)), "")
         return {
             "available": bool(backend) and
@@ -147,12 +147,12 @@ class SandboxDesktop:
                         if running and session.get("vnc_pid")
                         and _pid_alive(session["vnc_pid"]) else ""),
                 "note": "localhost only" if tools.get("x11vnc")
-                else "x11vnc is not installed (package x11vnc)",
+                else "sandbox screen sharing is not installed (package x11vnc)",
             },
             "checkpoints": self.checkpoints(),
             "note": ("" if backend and
                      backend != "xephyr-no-display" else
-                     "Sandbox desktop is unavailable on this "
+                     "The sandbox desktop needs one more tool on this "
                      "machine: " + "; ".join(missing) + "."),
         }
 
@@ -172,7 +172,7 @@ class SandboxDesktop:
             if not os.path.exists(f"/tmp/.X{n}-lock") and \
                     not os.path.exists(f"/tmp/.X11-unix/X{n}"):
                 return n
-        raise SandboxError("no free X display number in 90-129")
+        raise SandboxError("no free sandbox display is available right now")
 
     def start(self):
         st = self.status()

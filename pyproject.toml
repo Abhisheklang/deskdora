@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deskdora"
-version = "3.8.0"
+version = "3.8.1"
 description = "Desktop agent for Linux, Windows and macOS that operates your computer from tasks you describe in your own words: accessibility-tree grounding, Ollama-powered planning on your own machine, optional cloud planners via your own API key, a phone companion that controls the desktop over your local network, confirmation before actions such as deleting or sending, and an audit log of every action."
 readme = "README.md"
 requires-python = ">=3.10"

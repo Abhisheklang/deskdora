@@ -66,7 +66,7 @@ DeskDora asks before it deletes, sends, submits, or installs anything, and you s
 
 Download the build for your system from the [Releases page](https://github.com/Abhisheklang/deskdora/releases):
 
-- **Linux:** `deskdora_3.8.0_amd64.deb` (Ubuntu/GNOME)
+- **Linux:** `deskdora_3.8.1_amd64.deb` (Ubuntu/GNOME)
 - **Windows:** `deskdora-windows-x64.zip`
 - **macOS Intel:** `deskdora-macos-intel-x64.zip` for Intel Macs, built for macOS 12 Monterey and later, attached to the current release
 - **macOS Apple silicon:** `deskdora-macos-arm64.zip`
@@ -76,7 +76,7 @@ The Windows and macOS builds are unsigned, so each system warns on first open. T
 **Linux:** install the downloaded package with:
 
 ```bash
-sudo apt install ./deskdora_3.8.0_amd64.deb
+sudo apt install ./deskdora_3.8.1_amd64.deb
 ```
 
 Launch **DeskDora** from your applications menu. It starts the local service and opens a native GTK window, no browser involved. The package is self-contained: its Python dependencies are bundled into a private virtualenv, so installation needs no network beyond apt's own archives. (Build it yourself with `packaging/build-deb.sh`.)

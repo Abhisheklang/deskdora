@@ -68,7 +68,7 @@ def test_summary_text_mentions_everything():
     diag = diagnostics.collect(FakeDriver(2), dict(
         server.DEFAULT_CONFIG))
     text = diagnostics.summary_text(diag)
-    for needle in ("Session:", "Compositor:", "AT-SPI:",
+    for needle in ("Session:", "Compositor:", "Accessibility tree:",
                    "Portals:", "Provider Built-in", "Edge light:"):
         assert needle in text, needle
 

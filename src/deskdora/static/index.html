@@ -1367,7 +1367,7 @@ input[type=text],textarea{font-family:var(--ui)}
     </div>
 
     <div style="margin-top:38px" id="settingsCostCaps">
-      <div class="sec-head"><span class="sec-no">08</span><span class="sec-name">COST CAPS</span><span class="rule"></span><span class="sec-note">ZERO MEANS NO CAP</span></div>
+      <div class="sec-head"><span class="sec-no">08</span><span class="sec-name">COST CAPS</span><span class="rule"></span><span class="sec-note">ZERO MEANS NOT SET</span></div>
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Per run, USD</span>
           <input type="text" id="cfgCapRunUsd" inputmode="decimal" placeholder="0"></div>
@@ -2469,7 +2469,7 @@ async function pollStatus() {
     else if (window.__customIds && window.__customIds.has(provId)) suffix = " · CUSTOM";
     else if (provId === "LMSTUDIO") suffix = " · LOCAL";
     else if (provId && provId !== "BUILTIN")
-      suffix = st.ollama_available ? " · OLLAMA UP" : " · OLLAMA DOWN";
+      suffix = st.ollama_available ? " · OLLAMA READY" : " · OLLAMA NOT RUNNING";
     $("#plannerPill").textContent = "PLANNER " + pm + suffix;
     $("#insPlanner").textContent = pm + suffix;
     S.plannerMode = st.state.planner_mode || st.config.planner;
@@ -3942,18 +3942,15 @@ async function loadSandbox() {
     }
     sandboxTakeover = !!st.takeover;
     $("#sandboxNote").textContent = st.running
-      ? `RUNNING ON ${st.display}` : st.available
-        ? `${st.backend.toUpperCase()} READY` : "UNAVAILABLE";
+      ? "RUNNING" : st.available ? "READY" : "NOT AVAILABLE";
     $("#sandboxState").textContent = st.running
-      ? `Running on display ${st.display} (${st.backend}), home ${st.home}.` +
+      ? "The sandbox desktop is running." +
         (st.takeover ? " Takeover is on: the agent is paused." : "")
       : st.available
-        ? `Not running. ${st.backend} is installed` +
-          (st.window_manager ? ` with ${st.window_manager}.` : ", no window manager found.") +
-          ` Home folder: ${st.home}.`
+        ? "The sandbox desktop is off. Start it here when a separate desktop is needed."
         : st.note;
     $("#sandboxVncState").textContent = st.vnc.running
-      ? st.vnc.url : st.vnc.note.toUpperCase();
+      ? st.vnc.url : "Screen sharing for the sandbox is off.";
     $("#sandboxTakeoverBtn").textContent = st.takeover
       ? "HAND BACK TO AGENT" : "TAKE OVER";
     $("#sandboxStartBtn").disabled = st.running || !st.available;
@@ -4005,7 +4002,7 @@ async function loadMcpClient(discover) {
     const d = await (await fetch("/api/mcp/client" +
       (discover ? "?discover=true" : ""))).json();
     if (!d.available) {
-      $("#mcpClientState").textContent = d.error || "MCP client unavailable.";
+      $("#mcpClientState").textContent = d.error || "MCP tools are not available yet.";
       return;
     }
     if (d.error) {
@@ -4018,7 +4015,7 @@ async function loadMcpClient(discover) {
           (sv.tools ? `: ${sv.tools.length} tools` +
             (sv.error ? `, ${esc(sv.error)}` : "") : "")
         ).join("<br>")
-      : `No MCP servers configured. Add them in ${esc(d.config_path)}.`;
+      : "No MCP tools connected yet.";
   } catch (e) {
     $("#mcpClientState").textContent = "MCP client state could not be reached.";
   }

@@ -505,7 +505,7 @@ async function poll() {
     if (cloudIds && cloudIds.has(provId)) suffix = " · CLOUD";
     else if (provId === "LMSTUDIO") suffix = " · LOCAL";
     else if (provId && provId !== "BUILTIN" && provId !== "-")
-      suffix = st.ollama_available ? " · OLLAMA UP" : " · OLLAMA DOWN";
+      suffix = st.ollama_available ? " · OLLAMA READY" : " · OLLAMA NOT RUNNING";
     $("#connNote").textContent = "CONNECTED · PLANNER " + pm + suffix;
     const pill = $("#statePill"), txt = $("#stateTxt");
     let cls = "", label = "IDLE";
@@ -603,10 +603,11 @@ async function poll() {
     try {
     const mcp = await (await fetch("/api/mcp")).json();
     $("#mcpState").textContent = mcp.available
-      ? "SERVER AVAILABLE · RUNS VIA MCP APPEAR HERE AND CAN BE STOPPED HERE"
-      : "SERVER NOT FOUND ON THIS MACHINE";
-    $("#mcpConfig").textContent =
-      JSON.stringify(mcp.config, null, 2);
+      ? "MCP server is on. Runs started through MCP appear here and can be stopped here."
+      : "MCP server is off. Turn it on in DeskDora Settings, under Access.";
+    $("#mcpConfig").hidden = !mcp.available;
+    $("#mcpConfig").textContent = mcp.available
+      ? JSON.stringify(mcp.config, null, 2) : "";
 
     } catch (e) { /* mcp section failed this cycle */ }
     try {
@@ -641,10 +642,10 @@ async function pollGap() {
     } else {
       sandboxTakeover = !!st.takeover;
       $("#sandboxState").textContent = st.running
-        ? `Sandbox running on ${st.display} (${st.backend})` +
-          (st.takeover ? ", takeover on, agent paused." : ".")
+        ? "Sandbox is running" +
+          (st.takeover ? ". Takeover is on, so the agent is paused." : ".")
         : st.available
-          ? `Sandbox not running. ${st.backend} is ready in Settings.`
+          ? "Sandbox is off. Start it in DeskDora Settings, under Sandbox desktop."
           : st.note;
       $("#takeoverBtn").textContent = st.takeover
         ? "HAND BACK TO AGENT" : "TAKE OVER SANDBOX";
@@ -654,22 +655,22 @@ async function pollGap() {
   try {
     const d = await getJson("/api/cost-caps");
     const caps = d.caps || {};
-    const capText = (v, unit) => v ? `${v} ${unit}` : "no cap";
+    const capText = (v, unit) => v ? `${v} ${unit}` : "not set";
     $("#costCapState").textContent =
       `Cost caps: per run ${capText(caps.per_run_usd, "USD")}, ` +
       `per day ${capText(caps.per_day_usd, "USD")}, ` +
       `tokens ${capText(caps.per_run_tokens, "per run")}. ` +
-      `Recorded today: $${Number(d.today_cost_usd || 0).toFixed(4)}.`;
+      `Recorded today: $${Number(d.today_cost_usd || 0).toFixed(2)}.`;
   } catch (e) { /* section failed this cycle */ }
   try {
     const d = await getJson("/api/mcp/client");
     $("#mcpClientState").textContent = !d.available
-      ? (d.error || "MCP client unavailable.")
+      ? (d.error || "MCP tools are not available yet.")
       : d.error ? d.error
       : d.servers.length
         ? "MCP client servers: " + d.servers.map(sv =>
             `${sv.name} (${sv.enabled ? "enabled" : "disabled"})`).join(", ")
-        : "No MCP client servers configured.";
+        : "No MCP tools connected yet. Add one in DeskDora Settings.";
   } catch (e) { /* section failed this cycle */ }
 }
 $("#takeoverBtn").addEventListener("click", async () => {

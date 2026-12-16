@@ -284,7 +284,7 @@ def test_pyproject_optional_extras():
     assert any("comtypes" in d for d in extras["windows"])
     assert any("pyobjc" in d for d in extras["macos"])
     assert any("Pillow" in d for d in extras["vision"])
-    assert data["project"]["version"] == "3.8.0"
+    assert data["project"]["version"] == "3.8.1"
 
 
 def test_web_search_endpoint_must_be_http():

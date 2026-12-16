@@ -190,7 +190,7 @@ def test_sandbox_unavailable_is_honest(tmp_path):
     assert status["available"] is False
     assert status["running"] is False
     assert status["missing"]
-    assert "unavailable" in status["note"]
+    assert "needs one more tool" in status["note"]
     with pytest.raises(SandboxError):
         box.start()
 

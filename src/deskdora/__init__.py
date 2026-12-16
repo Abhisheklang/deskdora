@@ -8,4 +8,4 @@ provider, and performs the clicking and typing itself -
 asking for confirmation before deleting, sending, submitting or installing, and logging every action.
 """
 
-__version__ = "3.8.0"
+__version__ = "3.8.1"

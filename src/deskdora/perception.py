@@ -20,7 +20,7 @@ def _require_pyatspi() -> None:
     if pyatspi is None:
         raise RuntimeError(
             "pyatspi is not available: install python3-pyatspi and run inside "
-            "a desktop session with AT-SPI enabled (see README requirements)."
+            "a desktop session with accessibility access enabled (see README requirements)."
         )
 
 # Roles worth handing to a planner: things you can click, type into, read,

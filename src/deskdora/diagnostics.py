@@ -215,14 +215,14 @@ def summary_text(diag):
     ]
     at = diag["atspi"]
     if at["reachable"]:
-        lines.append(f"AT-SPI: reachable, {at['total_elements']} "
+        lines.append(f"Accessibility tree: reachable, {at['total_elements']} "
                      f"elements across {len(at['apps'])} apps, "
                      f"{len(at['windows'])} windows")
         for app in at["apps"]:
             lines.append(f"  - {app['app']}: {app['elements']} "
                          f"elements ({app['health']})")
     else:
-        lines.append(f"AT-SPI: NOT reachable ({at.get('error', '')})")
+        lines.append(f"Accessibility tree: not reachable ({at.get('error', '')})")
     p = diag["portals"]
     lines.append(
         f"Portals: {'responding' if p['responding'] else 'not responding'}"

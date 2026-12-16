@@ -144,7 +144,7 @@ HELP_DOCS = [
      "The Memory view can index text documents you choose and "
      "search them on this machine. Results show the document, the "
      "line range and the matching passage so an answer can be "
-     "checked against its source. Search uses TF-IDF unless a "
+     "checked against its source. Search matches words unless a "
      "local embedding model is configured."),
     ("Web search provider",
      "Web search is off until a provider is configured in "
@@ -155,7 +155,7 @@ HELP_DOCS = [
      "search the web."),
     ("Sandbox desktop",
      "Settings under Sandbox desktop starts a separate nested "
-     "desktop when Xephyr or Xvfb is installed. It has its own "
+     "desktop when the sandbox display tool is installed. It has its own "
      "home folder, checkpoints snapshot that folder, and the "
      "takeover switch pauses the agent so a person can drive. "
      "When the tools are missing the panel says unavailable and "
@@ -170,7 +170,7 @@ HELP_DOCS = [
     ("Cost caps",
      "Settings under Cost caps sets a per-run and per-day spend "
      "cap and a per-run token cap for paid planners. A cap of "
-     "zero means no cap. Local planners cost nothing and are not "
+     "zero means not set. Local planners cost nothing and are not "
      "blocked by money caps."),
     ("MCP server and client",
      "DeskDora can be driven by an MCP client through the "

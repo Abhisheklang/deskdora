@@ -49,7 +49,7 @@ def _linux(env, probes):
             "Start DeskDora from inside your desktop session, "
             "not from a plain terminal or SSH login.")
     if not probes["atspi"]():
-        missing.append("accessibility (AT-SPI) is not available")
+        missing.append("accessibility access is not available")
         steps.append(
             "Install the accessibility package: "
             "sudo apt install python3-pyatspi")
@@ -59,7 +59,7 @@ def _linux(env, probes):
             "same switch is under Settings, Accessibility, "
             "Seeing, Screen Reader.")
     if not wayland and not probes["xdotool"]():
-        missing.append("input tool (xdotool) is not installed")
+        missing.append("the input tool is not installed")
         steps.append(
             "Install the input tool: sudo apt install xdotool")
     if wayland:
