@@ -59,11 +59,12 @@ def test_skip_env_is_operator_only():
 def test_banner_in_ui_and_gate_in_server():
     root = os.path.join(os.path.dirname(__file__), "..")
     ui = open(os.path.join(
-        root, "src/deskdora/static/index.html")).read()
+        root, "src/deskdora/static/index.html"),
+        encoding="utf-8").read()
     assert "Please provide permission to continue" in ui
     assert "visionFallbackChk" in ui
     assert "allow_vision_fallback" in ui
     server = open(os.path.join(
-        root, "src/deskdora/server.py")).read()
+        root, "src/deskdora/server.py"), encoding="utf-8").read()
     assert "permission_required" in server
     assert '"permission": permission_state()' in server

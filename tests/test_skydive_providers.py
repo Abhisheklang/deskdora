@@ -78,6 +78,8 @@ def test_trusted_binary_checks(tmp_path, monkeypatch):
     local_bin.mkdir(parents=True)
     installed = _make_binary(local_bin, "claude")
     monkeypatch.setenv("HOME", str(tmp_path))
+    # expanduser("~") reads USERPROFILE, not HOME, on Windows.
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     assert subscription.check_trusted_binary(installed) == \
         os.path.realpath(installed)
 
@@ -203,6 +205,11 @@ def test_subscription_unknown_provider_and_status_cards():
     assert not subscription.is_subscription_provider("openai")
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="the fake CLI is a #!/bin/sh script run through the real "
+           "subprocess runner; Windows cannot exec a shebang script "
+           "(the fake-runner tests above cover the same logic there)")
 def test_subscription_real_fake_binary_end_to_end(tmp_path, monkeypatch):
     """A real executable script standing in for the Codex CLI,
     through the real subprocess runner."""

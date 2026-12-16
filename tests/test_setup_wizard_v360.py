@@ -42,7 +42,7 @@ def config_env(tmp_path, monkeypatch):
 
 
 def _read(*parts):
-    with open(os.path.join(*parts)) as fh:
+    with open(os.path.join(*parts), encoding="utf-8") as fh:
         return fh.read()
 
 

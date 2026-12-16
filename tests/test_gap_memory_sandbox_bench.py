@@ -230,6 +230,10 @@ def test_sandbox_checkpoint_tamper_refused(tmp_path):
         box.restore("snap")
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="the fake Xvfb is a #!/bin/sh script and Xvfb itself is "
+           "a Linux display server; Windows cannot exec either")
 def test_sandbox_fake_server_lifecycle(tmp_path):
     bindir = tmp_path / "bin"
     bindir.mkdir()

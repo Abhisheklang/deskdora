@@ -53,7 +53,7 @@ DESCRIPTION = (
 
 
 def _read(path):
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         return fh.read()
 
 

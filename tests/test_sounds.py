@@ -281,7 +281,7 @@ def test_legacy_bool_update_migrates_on_save(api):
 # ----------------------------------------------------------------------
 
 def _read_index():
-    with open(INDEX) as fh:
+    with open(INDEX, encoding="utf-8") as fh:
         return fh.read()
 
 

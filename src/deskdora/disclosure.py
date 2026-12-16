@@ -157,9 +157,9 @@ KNOWN_PROVIDER_LABELS = {
 
 _SUBSCRIPTION_INDICATORS = {
     "codex-plan": "Sending to OpenAI through your signed-in "
-                  "Codex CLI. No API key is used.",
+    "Codex CLI. No API key is used.",
     "claude-plan": "Sending to Anthropic through your signed-in "
-                   "Claude Code CLI. No API key is used.",
+    "Claude Code CLI. No API key is used.",
 }
 
 # Planners that run here unless the user pointed them elsewhere.

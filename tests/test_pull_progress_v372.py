@@ -407,7 +407,7 @@ def test_imported_model_lands_in_the_installed_list(
 # ----------------------------------------------------------------------
 
 def _read_index():
-    with open(INDEX) as fh:
+    with open(INDEX, encoding="utf-8") as fh:
         return fh.read()
 
 

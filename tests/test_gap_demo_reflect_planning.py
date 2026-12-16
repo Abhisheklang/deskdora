@@ -209,8 +209,12 @@ def test_replay_readback_failure_stops_and_receipt_says_so():
 def test_replay_signed_receipt_hmac_and_tamper(tmp_path):
     signer = ReceiptSigner(str(tmp_path / "receipt.key"))
     assert signer.algorithm in ("HMAC-SHA256", "Ed25519")
-    mode = stat.S_IMODE(os.stat(tmp_path / "receipt.key").st_mode)
-    assert mode == 0o600
+    if os.name == "posix":
+        # Windows has no POSIX mode bits (chmod there only toggles
+        # read-only, and the file reports 0o666), so the owner-only
+        # mode is only assertable where the OS carries it.
+        mode = stat.S_IMODE(os.stat(tmp_path / "receipt.key").st_mode)
+        assert mode == 0o600
     script = compile_script(recorded_demo())
     engine = ReplayEngine(
         lambda step: "ok", gate=ConfirmationGate(approve_all),

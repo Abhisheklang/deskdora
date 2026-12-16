@@ -24,7 +24,7 @@ WINDOW_PY = os.path.join(os.path.dirname(__file__), "..", "src",
 
 
 def _src():
-    return open(WINDOW_PY).read()
+    return open(WINDOW_PY, encoding="utf-8").read()
 
 
 def _build_edge_body():

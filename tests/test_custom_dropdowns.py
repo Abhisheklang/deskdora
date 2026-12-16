@@ -13,7 +13,7 @@ STATIC = os.path.join(os.path.dirname(__file__), "..", "src",
 
 
 def _read(name):
-    with open(os.path.join(STATIC, name)) as fh:
+    with open(os.path.join(STATIC, name), encoding="utf-8") as fh:
         return fh.read()
 
 

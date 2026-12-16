@@ -411,7 +411,7 @@ def _read_index():
     import os
     path = os.path.join(os.path.dirname(__file__), "..",
                         "src", "deskdora", "static", "index.html")
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         return fh.read()
 
 

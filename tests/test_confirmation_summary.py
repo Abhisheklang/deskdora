@@ -204,7 +204,7 @@ def test_status_payload_carries_the_plain_summary():
 
 def test_cards_never_render_raw_step_json():
     for name in ("companion.html", "index.html"):
-        with open(os.path.join(STATIC, name)) as fh:
+        with open(os.path.join(STATIC, name), encoding="utf-8") as fh:
             html = fh.read()
         assert "JSON.stringify(st.pending_confirmation.step" not in html
         assert "JSON.stringify(p.step" not in html
@@ -213,7 +213,8 @@ def test_cards_never_render_raw_step_json():
 
 
 def test_companion_card_has_a_plain_fallback_for_every_action():
-    with open(os.path.join(STATIC, "companion.html")) as fh:
+    with open(os.path.join(STATIC, "companion.html"),
+              encoding="utf-8") as fh:
         html = fh.read()
     assert "describeStepPlain" in html
     for action in ALLOWED_ACTIONS:

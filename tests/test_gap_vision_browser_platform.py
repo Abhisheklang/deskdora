@@ -8,6 +8,7 @@ subprocess boundary, which is where tesseract lives.
 import shutil
 import struct
 import subprocess
+import sys
 import urllib.parse
 import zlib
 
@@ -82,14 +83,17 @@ def test_run_ocr_uses_argv_and_parses(tmp_path):
         return subprocess.CompletedProcess(argv, 0, stdout=TSV,
                                            stderr="")
 
-    words = vision.run_ocr(str(image), tesseract_bin="/bin/true",
+    # The runner is fake, so the binary only has to exist for the
+    # availability check; /bin/true does not exist on macOS or
+    # Windows, the interpreter running the tests always does.
+    words = vision.run_ocr(str(image), tesseract_bin=sys.executable,
                            runner=fake_runner)
     assert words[1].text == "Export"
     assert calls[0][1:] == [str(image), "stdout", "--psm", "6",
                             "-l", "eng", "tsv"]
     with pytest.raises(ValueError):
         vision.run_ocr(str(image), lang="eng; rm -rf",
-                       tesseract_bin="/bin/true", runner=fake_runner)
+                       tesseract_bin=sys.executable, runner=fake_runner)
 
 
 def test_marks_merge_atspi_first_and_skip_duplicates():

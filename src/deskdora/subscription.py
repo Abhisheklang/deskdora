@@ -110,15 +110,19 @@ def check_trusted_binary(path, cwd=None):
         raise SubscriptionError(f"subscription CLI not found: {path}")
     if not os.access(real, os.X_OK):
         raise SubscriptionError(f"subscription CLI is not executable: {path}")
-    here = os.path.realpath(cwd or os.getcwd())
-    home = os.path.realpath(os.path.expanduser("~"))
+    # normcase folds case on Windows, where the same directory can
+    # be spelled with different casing by cwd, HOME/USERPROFILE and
+    # the binary path; on POSIX it is a no-op.
+    here = os.path.normcase(os.path.realpath(cwd or os.getcwd()))
+    home = os.path.normcase(os.path.realpath(os.path.expanduser("~")))
+    real_cmp = os.path.normcase(real)
     # A binary sitting in the working directory, or anywhere under
     # a project folder DeskDora was launched from, could have been
     # planted by that project.  The home directory itself is the
     # exception: ~/.local/bin is a normal install location, so only
     # a binary directly in ~ is refused from there.
-    planted = os.path.dirname(real) == here or (
-        real.startswith(here + os.sep) and here != home)
+    planted = os.path.dirname(real_cmp) == here or (
+        real_cmp.startswith(here + os.sep) and here != home)
     if planted:
         raise SubscriptionError(
             "refusing to run a subscription CLI from inside the "

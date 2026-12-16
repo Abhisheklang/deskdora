@@ -453,7 +453,7 @@ def test_download_fix_action_uses_pull_endpoint(config_env,
 # ----------------------------------------------------------------------
 
 def _read(*parts):
-    with open(os.path.join(*parts)) as fh:
+    with open(os.path.join(*parts), encoding="utf-8") as fh:
         return fh.read()
 
 

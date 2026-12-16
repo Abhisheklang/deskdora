@@ -16,8 +16,13 @@ def test_registry_detects_linux_x11_by_default(monkeypatch):
     monkeypatch.delenv("DESKDORA_DRIVER", raising=False)
     monkeypatch.delenv("XDG_SESSION_TYPE", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    assert detect_driver_id() == "linux-x11"
-    driver = get_driver()
+    # Detection follows the host platform, so name it explicitly:
+    # on the macOS and Windows CI runners the bare call correctly
+    # answers "macos" / "windows", not "linux-x11".
+    assert detect_driver_id("linux") == "linux-x11"
+    assert detect_driver_id("darwin") == "macos"
+    assert detect_driver_id("win32") == "windows"
+    driver = get_driver("linux-x11")
     assert driver.id == "linux-x11"
 
 
@@ -76,7 +81,10 @@ class FakeBus(PortalBus):
 def wayland(tmp_path):
     shot = tmp_path / "portal-shot.png"
     shot.write_bytes(b"\x89PNG-fake")
-    bus = FakeBus(shot_uri="file://" + str(shot))
+    # as_uri() builds a real file URI on every platform; plain
+    # "file://" + path puts a Windows drive path in the URI
+    # authority, where urlparse then finds no path at all.
+    bus = FakeBus(shot_uri=shot.as_uri())
     return LinuxWaylandDriver(bus=bus), bus
 
 

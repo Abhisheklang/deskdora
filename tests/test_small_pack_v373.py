@@ -28,7 +28,7 @@ INDEX = os.path.join(os.path.dirname(__file__), "..", "src",
 
 
 def read_index():
-    with open(INDEX) as fh:
+    with open(INDEX, encoding="utf-8") as fh:
         return fh.read()
 
 
@@ -213,7 +213,7 @@ def test_backup_round_trip_and_preimport_snapshot(client, tmp_path):
     pre = r.json()["pre_import_backup"]
     assert os.path.isfile(pre)
     # The snapshot holds the PRE-import (mutated) state.
-    with open(pre) as fh:
+    with open(pre, encoding="utf-8") as fh:
         snap = json.load(fh)
     assert snap["config"]["user_name"] == "Changed"
     # And the live state is the backup's again.

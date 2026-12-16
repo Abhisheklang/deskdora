@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Repository hygiene gate, run in CI and by the test suite.
 
 Checks, without any network access:

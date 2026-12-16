@@ -15,7 +15,7 @@ WINDOW_PY = os.path.join(os.path.dirname(__file__), "..", "src",
 
 
 def _edge_light_source():
-    src = open(WINDOW_PY).read()
+    src = open(WINDOW_PY, encoding="utf-8").read()
     start = src.index("class EdgeLight")
     return src[start:]
 

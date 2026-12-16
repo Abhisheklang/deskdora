@@ -474,17 +474,19 @@ def test_credentials_encrypted_file_roundtrip_and_tamper(tmp_path):
     store.set("provider-key", "sk-secret-value")
     assert store.get("provider-key") == "sk-secret-value"
     assert store.names() == ["provider-key"]
-    assert "sk-secret-value" not in open(path).read()
-    assert oct(os.stat(path).st_mode)[-3:] == "600"
+    assert "sk-secret-value" not in open(path, encoding="utf-8").read()
+    if os.name == "posix":
+        # See the receipt-key test: no POSIX mode bits on Windows.
+        assert oct(os.stat(path).st_mode)[-3:] == "600"
     wrong = credentials.CredentialStore(
         backend=credentials._EncryptedFileBackend(
             path, "wrong horse", iterations=1000))
     with pytest.raises(credentials.CredentialError, match="integrity"):
         wrong.get("provider-key")
-    data = json.loads(open(path).read())
+    data = json.loads(open(path, encoding="utf-8").read())
     data["provider-key"]["ciphertext"] = "AAAA" + \
         data["provider-key"]["ciphertext"][4:]
-    open(path, "w").write(json.dumps(data))
+    open(path, "w", encoding="utf-8").write(json.dumps(data))
     with pytest.raises(credentials.CredentialError, match="integrity"):
         store.get("provider-key")
     store.delete("provider-key")

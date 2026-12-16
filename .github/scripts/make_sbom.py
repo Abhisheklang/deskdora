@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Write an SPDX 2.3 JSON SBOM for a DeskDora release.
 
 Reads the declared dependencies from pyproject.toml and, when the
