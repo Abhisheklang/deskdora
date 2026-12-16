@@ -13,11 +13,16 @@ import threading
 import time
 
 from .drivers import get_driver
-from .drivers.base import DriverError
+from .drivers.base import DesktopDriver as _BaseDriver, DriverError
 from .planners import PlanError, extract_pattern_problem, validate_plan
 from .autonomy import FILE_APPS
 from .autonomy import evaluate as autonomy_evaluate
-from .safety import is_terminal_app
+from .safety import clean_clipboard_text, is_terminal_app
+from .guide import GuideBoard, GuideError
+from .modes import (ActionRequest, ModeGate, StopController,
+                    TakeoverMonitor, background_capability)
+from .protocol import TimingBreakdown
+from .risk import score_step
 from .planning import (AskUserQueue, CircuitOpen, ManagerWorkerRunner,
                        compact_history, estimate_tokens)
 from .reflect import (LedgerConflict, fingerprint, is_write_step,
@@ -117,6 +122,20 @@ def describe_step(step):
                 f"{step.get('server', '')}")
     if action == "browser_goto":
         return f"Open {step.get('url', '')} in the browser"
+    if action in ("right_click", "middle_click", "right_click_at",
+                  "middle_click_at", "multi_click_at", "move",
+                  "drag", "open", "click_element", "press_element",
+                  "type_element", "focus_element", "scroll_element",
+                  "set_value", "toggle", "say", "point", "draw",
+                  "erase", "clear", "answer", "ask", "note",
+                  "inspect", "copy_region", "hold_key",
+                  "release_key", "hold_button", "release_button",
+                  "release_all", "task_add", "task_activate",
+                  "task_done"):
+        words = action.replace("_", " ")
+        detail = (step.get("name") or step.get("text")
+                  or step.get("shape") or tdesc or "")
+        return (f"{words.capitalize()} {detail}".strip())
     if action == "done":
         return "Finish"
     if action == "fail":
@@ -226,6 +245,66 @@ def confirmation_summary(step):
         text += f", where {rendered}." if rendered else "."
     elif action == "browser_goto":
         text = f"Open {step.get('url', '')} in the browser."
+    elif action == "open":
+        text = f"Open {step.get('name') or step.get('command') or 'an app'}."
+    elif action in ("right_click", "middle_click", "click_element",
+                    "press_element", "toggle"):
+        verb = {"right_click": "Right-click",
+                "middle_click": "Middle-click"}.get(action, "Press")
+        text = (f"{verb} '{name}'." if name
+                else f"{verb} an element on the screen.")
+    elif action in ("right_click_at", "middle_click_at",
+                    "multi_click_at", "move"):
+        verb = action.replace("_at", "").replace("_", "-")
+        text = (f"{verb.capitalize()} at screen position "
+                f"{step.get('x')}, {step.get('y')}.")
+    elif action == "drag":
+        text = (f"Drag from {step.get('x1')}, {step.get('y1')} "
+                f"to {step.get('x2')}, {step.get('y2')}.")
+    elif action in ("type_element", "set_value"):
+        typed = str(step.get("text") or "")
+        text = f"Set this text: '{typed}'"
+        text += f" in '{name}'." if name else "."
+    elif action == "focus_element":
+        text = (f"Focus '{name}'." if name
+                else "Focus an element on the screen.")
+    elif action == "scroll_element":
+        text = f"Scroll {step.get('direction', 'down')}"
+        text += f" in '{name}'." if name else "."
+    elif action in ("hold_key", "release_key"):
+        verb = "Hold" if action == "hold_key" else "Release"
+        text = f"{verb} the {step.get('key', '')} key."
+    elif action in ("hold_button", "release_button"):
+        verb = "Hold" if action == "hold_button" else "Release"
+        text = f"{verb} the {step.get('button', 'left')} mouse button."
+    elif action == "release_all":
+        text = "Release every held key and mouse button."
+    elif action == "inspect":
+        text = "Read the screen elements again."
+    elif action == "say":
+        text = f"Say: {step.get('text', '')}."
+    elif action == "point":
+        text = (f"Point at screen position {step.get('x')}, "
+                f"{step.get('y')} with a guide drawing.")
+    elif action == "draw":
+        text = f"Draw a {step.get('shape', 'mark')} guide mark."
+    elif action == "erase":
+        text = "Erase a guide drawing."
+    elif action == "clear":
+        text = "Clear the guide drawings."
+    elif action == "answer":
+        text = "Show an answer card."
+    elif action == "ask":
+        text = f"Ask you: {step.get('text', '')}."
+    elif action == "note":
+        text = f"Note: {step.get('text', '')}."
+    elif action in ("task_add", "task_activate", "task_done"):
+        verb = {"task_add": "Add task",
+                "task_activate": "Start task",
+                "task_done": "Finish task"}[action]
+        text = f"{verb}: {step.get('text', '')}."
+    elif action == "copy_region":
+        text = "Copy a region of the screen to the clipboard."
     elif action == "done":
         text = "Finish the task and report the result."
     elif action == "fail":
@@ -291,7 +370,11 @@ class Agent:
                  budget=None, steer_queue=None,
                  circuit_breaker=None, ask_queue=None,
                  mcp_manager=None, plugin_registry=None,
-                 browser_session=None, vision_enabled=True):
+                 browser_session=None, vision_enabled=True,
+                 mode="drive", bound_app=None, guide_board=None,
+                 takeover_tolerance=8, streaming=True,
+                 instant=True, on_guide=None, on_say=None,
+                 tasks_store=None, dry_run=False):
         self.planner = planner
         self.planner_mode = planner_mode
         self.gate = gate
@@ -369,6 +452,37 @@ class Agent:
         self._browser_owned = False
         self.vision_enabled = bool(vision_enabled)
         self._preapproved = set()
+        # Modes and live-run controls. Guide never acts, background
+        # only uses element actions in the bound app, drive is the
+        # ordinary pointer and keyboard path. The mode gate is
+        # checked for every step in execute_plan, so a planner
+        # cannot talk its way out of the mode the user picked.
+        self.mode = str(mode or "drive").lower()
+        self.bound_app = bound_app
+        self.guide_board = guide_board or GuideBoard()
+        self.on_guide = on_guide
+        self.on_say = on_say
+        self.tasks_store = tasks_store
+        self.streaming = bool(streaming)
+        self.instant = bool(instant)
+        self.takeover = TakeoverMonitor(
+            tolerance_px=takeover_tolerance)
+        self.stop_controller = StopController()
+        self.timing = TimingBreakdown()
+        self.risk_last = None
+        self._last_instant = None
+        self._last_instant_at = None
+        self._held = set()
+        self._guide_turn = 0
+        platform = self._driver_platform()
+        backend_present = hasattr(self.d, "press_element") and \
+            type(self.d).press_element is not _BaseDriver.press_element
+        self.background_capability = background_capability(
+            platform, backend_present=bool(backend_present),
+            stop_monitor_present=True)
+        self.mode_gate = ModeGate(
+            mode=self.mode, dry_run=dry_run, bound_app=bound_app,
+            background_capability=self.background_capability)
 
     # -- helpers ---------------------------------------------------------
     def _emit(self, kind, **fields):
@@ -389,6 +503,178 @@ class Agent:
 
     def _shot(self, tag):
         return self.log.screenshot(tag)
+
+    def _driver_platform(self):
+        module = type(self.d).__module__.rsplit(".", 1)[-1]
+        if module in ("macos", "windows"):
+            return module
+        if module.startswith("linux"):
+            return "linux"
+        import sys
+        return {"darwin": "macos", "win32": "windows"}.get(
+            sys.platform, "linux")
+
+    # -- modes, risk, takeover, Esc --------------------------------
+    def _mode_request(self, step):
+        target = step.get("target") or {}
+        name = (target.get("name_contains")
+                or target.get("label_contains")
+                or target.get("exact_name") or "")
+        app = target.get("app_contains") or step.get("element_app")
+        role = target.get("role") or ""
+        if "element" in step and self.plan_observation is not None:
+            try:
+                el = self.plan_observation.elements[step["element"]]
+            except Exception:
+                el = None
+            if el is not None:
+                name = name or el.name or el.label
+                app = app or el.app
+                role = role or el.role
+        if step["action"] in ("launch", "open"):
+            name = step.get("command") or step.get("name") or name
+            app = app or _launch_app_hint(str(name))
+        verb = step["action"]
+        if verb == "type_element":
+            verb = "type_into_element"
+        if verb in ("click", "double_click") and "element" in step \
+                and self.mode == "background":
+            verb = "click_element"
+        return ActionRequest(
+            verb, target_name=str(name or ""), target_app=app,
+            element_role=str(role or ""),
+            description=describe_step(step))
+
+    def _assess_step(self, step, plan, index):
+        """Mode gate plus risk verdict for one step. Returns
+        (needs_confirmation, risk_dict). Raises StepFailure for a
+        refused step: guide acting verbs, background foreground
+        verbs, password targets and hard risk denies never reach
+        the executor, and no autonomy setting can override them."""
+        request = self._mode_request(step)
+        decision = self.mode_gate.authorize(request)
+        context = self._step_context(plan, index, step)
+        element = None
+        if "element" in step and self.plan_observation is not None:
+            try:
+                element = self.plan_observation.elements[
+                    step["element"]]
+            except Exception:
+                element = None
+        risk = score_step(step, element=element, context=context)
+        self.risk_last = risk.to_dict()
+        self._emit("risk", index=index, step=step,
+                   risk=self.risk_last, mode=self.mode,
+                   mode_decision=decision)
+        if decision["status"] == "refused":
+            raise StepFailure(decision["reason"])
+        if risk.denied:
+            raise StepFailure(
+                "refused: " + "; ".join(risk.reasons))
+        # The floor that overrides a free-run autonomy category is
+        # the risky-target floor (Delete, Send, Submit, Pay and
+        # friends as the named target). Other scored risk is
+        # reported and left to the autonomy policy the user set,
+        # so a category they deliberately freed still runs.
+        risky_target = risk.floor_applied and any(
+            "risky target name" in reason
+            for reason in risk.reasons)
+        needs = decision["status"] == "needs_confirmation" \
+            or risky_target
+        return needs, self.risk_last
+
+    def press_escape(self):
+        """Esc once dismisses transient drawings and answer cards;
+        Esc twice stops the run and releases held input. Called by
+        the server when the user presses Esc in the app window or
+        taps Stop on the compact surface."""
+        outcome = self.stop_controller.press_escape()
+        if outcome["action"] == "stop_all":
+            self.guide_board.clear()
+            self._release_held()
+            self.kill.trip()
+        else:
+            self.guide_board.clear(only_transient=True)
+        self._emit("escape", **outcome)
+        if self.on_guide is not None:
+            self.on_guide(self.guide_board.render_spec())
+        return outcome
+
+    def _release_held(self):
+        try:
+            self.d.release_all()
+        except Exception:
+            pass
+        self._held.clear()
+
+    def feed_takeover_mouse(self, x, y, button=False, wheel=False):
+        snap = self.takeover.feed_mouse(
+            x, y, button=button, wheel=wheel)
+        if snap["paused"]:
+            self._emit("takeover", **snap)
+        return snap
+
+    def feed_takeover_keyboard(self, key):
+        snap = self.takeover.feed_keyboard(key)
+        if snap["paused"]:
+            self._emit("takeover", **snap)
+        return snap
+
+    def resume_takeover(self):
+        pos = None
+        try:
+            pos = self.d.pointer_position()
+        except Exception:
+            pos = None
+        snap = self.takeover.resume(*(pos or (None, None)))
+        self._emit("takeover_resumed", **snap)
+        return snap
+
+    def _check_takeover(self):
+        """Sample the pointer at a step boundary. Movement past
+        the tolerance since DeskDora last placed the pointer is
+        the user taking over: pause here, never mid-action, and
+        wait for an explicit resume or the kill switch."""
+        if self.mode == "background":
+            return
+        try:
+            pos = self.d.pointer_position()
+        except Exception:
+            pos = None
+        if pos is not None and not self.takeover.paused:
+            self.feed_takeover_mouse(pos[0], pos[1])
+        if self.takeover.paused:
+            self._emit("run_paused", reason=self.takeover.reason,
+                       takeover=True)
+            while self.takeover.paused:
+                self._check_kill()
+                time.sleep(0.2)
+            self._emit("run_resumed", takeover=True)
+
+    def _note_synthetic_pointer(self):
+        try:
+            pos = self.d.pointer_position()
+        except Exception:
+            pos = None
+        if pos is not None:
+            self.takeover.note_synthetic(pos[0], pos[1])
+
+    def _guide_apply(self, step):
+        if not self._guide_turn:
+            self._guide_turn = 1
+            self.guide_board.begin_turn(self._guide_turn)
+        # Password geometry only, never values: secure elements
+        # are already filtered out of observations, so the board
+        # simply keeps whatever rects the server supplied.
+        try:
+            result = self.guide_board.apply(step)
+        except GuideError as exc:
+            raise StepFailure(str(exc)) from exc
+        spec = self.guide_board.render_spec()
+        self._emit("guide", step=step, result=result, board=spec)
+        if self.on_guide is not None:
+            self.on_guide(spec)
+        return result
 
     # -- gap wiring: skills, MCP catalogue, vision, gate reuse ----
     def _planner_extra_context(self, goal):
@@ -676,6 +962,16 @@ class Agent:
             matches = obs.find(**query)
             nth = target.get("nth", 0)
             if len(matches) <= nth:
+                if self.denied_apps:
+                    # Denied-app elements are filtered out before
+                    # resolution, so an unresolvable target may
+                    # be exactly that. Say so plainly.
+                    raise StepFailure(
+                        "per-app permissions: no element matches "
+                        f"target {target}; elements of denied apps "
+                        f"({', '.join(self.denied_apps)}) are hidden "
+                        "and the agent will not interact with them "
+                        "(Settings, App permissions)")
                 raise StepFailure(f"no element matches target {target}")
             return matches[nth]
         return None
@@ -941,12 +1237,17 @@ class Agent:
     def _exec_primitive(self, step):
         self._check_kill()
         action = step["action"]
-        if action == "launch":
-            if not self.allow_list.permits(step["command"]):
-                raise StepFailure(f"app not in allow-list: {step['command']}")
+        if action in ("launch", "open"):
+            if action == "open":
+                step = {**step, "command": self._open_command(step)}
+                action = "launch"
+            # Denied first: a password manager launch is a per-app
+            # permissions refusal, not an allow-list miss.
             self._check_app_allowed(_launch_app_hint(step["command"]))
             self._check_app_allowed(step["command"].split()[0]
                                     .rsplit("/", 1)[-1])
+            if not self.allow_list.permits(step["command"]):
+                raise StepFailure(f"app not in allow-list: {step['command']}")
             try:
                 self._launch_snapshot = set(self.d.observe().windows)
             except Exception:
@@ -1033,8 +1334,13 @@ class Agent:
                 raise StepFailure(f"clipboard read failed: {exc}")
             if not text.strip():
                 raise StepFailure("clipboard is empty")
-            self.answers[step.get("name", "clipboard")] = text
-            return f"read {len(text)} chars from clipboard"
+            cleaned, truncated = clean_clipboard_text(text)
+            self.answers[step.get("name", "clipboard")] = cleaned
+            self._emit("clipboard", chars=len(cleaned),
+                       truncated=truncated)
+            return (f"read {len(cleaned)} chars from clipboard"
+                    + (" (trimmed to the size limit)"
+                       if truncated else ""))
         if action == "mcp_tool":
             if self.mcp_manager is None:
                 raise StepFailure(
@@ -1090,6 +1396,224 @@ class Agent:
                 f" ({title})" if title else "")
         if action == "build_sheet":
             return self._build_sheet(step)
+        return self._exec_extended(step)
+
+    # -- command-language and mode primitives ----------------------
+    _OPEN_APPS = {
+        "browser": "xdg-open about:blank", "files": "xdg-open .",
+        "file manager": "xdg-open .", "terminal": "x-terminal-emulator",
+        "calculator": "gnome-calculator", "text editor": "gedit",
+        "settings": "gnome-control-center",
+    }
+
+    def _open_command(self, step):
+        name = str(step.get("name") or step.get("command") or "").strip()
+        low = name.lower()
+        if low in self._OPEN_APPS:
+            import sys
+            if sys.platform == "darwin":
+                return {"browser": "open about:blank",
+                        "files": "open .",
+                        "file manager": "open .",
+                        "terminal": "open -a Terminal",
+                        "calculator": "open -a Calculator",
+                        "text editor": "open -a TextEdit",
+                        "settings": "open -a Settings"}.get(
+                            low, name)
+            if sys.platform == "win32":
+                return {"browser": "start about:blank",
+                        "files": "explorer .",
+                        "file manager": "explorer .",
+                        "terminal": "wt",
+                        "calculator": "calc",
+                        "text editor": "notepad",
+                        "settings": "ms-settings:"}.get(low, name)
+            return self._OPEN_APPS[low]
+        # A plain app name launches as itself; the allow-list and
+        # denied checks in the launch branch still decide.
+        return name
+
+    def _pointer_xy(self, step):
+        if step.get("at_pointer") or "x" not in step:
+            pos = None
+            try:
+                pos = self.d.pointer_position()
+            except Exception:
+                pos = None
+            if pos is None:
+                raise StepFailure(
+                    "the pointer position is not available on "
+                    "this system, so 'click here' cannot run")
+            return int(pos[0]), int(pos[1])
+        return int(step["x"]), int(step["y"])
+
+    def _exec_extended(self, step):
+        action = step["action"]
+        self._check_kill()
+        # Guide drawings and answer cards.
+        if action in ("draw", "point", "erase", "clear", "answer"):
+            if action == "point":
+                step = {**step, "shape": step.get("shape") or "point"}
+            elif action == "draw":
+                step = {**step}
+            self._guide_apply(step)
+            return f"guide {action} shown"
+        if action == "say":
+            text = str(step.get("text") or "")
+            self.answers["answer"] = text
+            self._emit("say", text=text)
+            if self.on_say is not None:
+                self.on_say(text)
+            return "said it"
+        if action == "ask":
+            card = self.ask_user(
+                str(step.get("text") or step.get("question") or ""),
+                step.get("options") or ["Yes", "No"])
+            return f"asked the user ({card.id})"
+        if action in ("note", "task_add", "task_activate",
+                      "task_done"):
+            text = str(step.get("text") or step.get("name") or "")
+            if self.tasks_store is not None:
+                try:
+                    self.tasks_store(action, text, step)
+                except Exception as exc:
+                    raise StepFailure(
+                        f"task list update failed: {exc}") from exc
+            self._emit("task", action_name=action, text=text)
+            return f"{action.replace('_', ' ')}: {text}"
+        if action == "inspect":
+            obs = self.d.observe()
+            self.plan_observation = obs
+            summary = obs.summary_for_planner()
+            self.answers[step.get("name", "inspect")] = summary
+            return f"inspected {len(obs.elements)} elements"
+        if action == "copy_region":
+            from . import actions as _actions
+            _actions.copy_region_to_clipboard(
+                int(step.get("x", 0)), int(step.get("y", 0)),
+                int(step.get("w", 0)), int(step.get("h", 0)))
+            return "copied the region to the clipboard"
+        # Pointer verbs (drive mode).
+        if action == "move":
+            x, y = self._pointer_xy(step)
+            self.d.move(x, y)
+            return f"moved pointer to {x},{y}"
+        if action in ("right_click_at", "middle_click_at",
+                      "multi_click_at", "right_click",
+                      "middle_click"):
+            if "element" in step or step.get("target"):
+                el = self._resolve(step)
+                self._check_app_allowed(getattr(el, "app", None))
+                x, y = el.center
+            else:
+                x, y = self._pointer_xy(step)
+            self.last_target = {"role": "point", "name": f"{x},{y}",
+                                "bounds": [x - 12, y - 12, 24, 24]}
+            self._emit("target", element=self.last_target)
+            self._check_kill()
+            if action.startswith("right"):
+                self.d.right_click(x, y)
+            elif action.startswith("middle"):
+                self.d.middle_click(x, y)
+            else:
+                self.d.multi_click(
+                    x, y, count=int(step.get("count", 2)),
+                    button=step.get("button", "left"))
+            return f"{action.replace('_', ' ')} at {x},{y}"
+        if action == "drag":
+            self.d.drag(int(step["x1"]), int(step["y1"]),
+                        int(step["x2"]), int(step["y2"]),
+                        button=step.get("button", "left"),
+                        duration=float(step.get("duration", 0.45)))
+            return "dragged"
+        if action in ("hold_key", "release_key", "hold_button",
+                      "release_button", "release_all"):
+            if action == "hold_key":
+                self.d.hold_key(step["key"])
+                self._held.add(("key", step["key"]))
+            elif action == "release_key":
+                self.d.release_key(step["key"])
+                self._held.discard(("key", step["key"]))
+            elif action == "hold_button":
+                x, y = self._pointer_xy(step)
+                self.d.hold_button(x, y, step.get("button", "left"))
+                self._held.add(("button", step.get("button", "left")))
+            elif action == "release_button":
+                x, y = self._pointer_xy(step)
+                self.d.release_button(
+                    x, y, step.get("button", "left"))
+                self._held.discard(
+                    ("button", step.get("button", "left")))
+            else:
+                self._release_held()
+            return action.replace("_", " ")
+        # Element verbs. In background mode these go through the
+        # accessibility action and never move the pointer; in
+        # drive mode a click_element is an ordinary click.
+        if action in ("click_element", "press_element", "toggle",
+                      "focus_element", "type_element",
+                      "set_value", "scroll_element"):
+            el = self._resolve(step)
+            if el is None:
+                raise StepFailure(f"{action} needs an element")
+            self._check_app_allowed(getattr(el, "app", None))
+            if self.mode == "background" and self.bound_app \
+                    and str(getattr(el, "app", "")).lower() \
+                    not in str(self.bound_app).lower() \
+                    and str(self.bound_app).lower() \
+                    not in str(getattr(el, "app", "")).lower():
+                raise StepFailure(
+                    "that element belongs to a different app than "
+                    "the one bound for background mode")
+            self.last_target = el.to_dict()
+            self._emit("target", element=el.to_dict())
+            self._check_kill()
+            background = self.mode == "background"
+            if action in ("click_element", "press_element",
+                          "toggle"):
+                if background or action == "press_element":
+                    self.d.press_element(el)
+                else:
+                    self.d.activate_window(
+                        getattr(el, "window", ""))
+                    self.d.click(*el.center)
+                return f"pressed {el.role} '{el.name}'"
+            if action == "focus_element":
+                if background:
+                    self.d.focus_element(el)
+                else:
+                    self.d.activate_window(
+                        getattr(el, "window", ""))
+                    self.d.click(*el.center)
+                self._pin_focus(getattr(el, "app", None),
+                                getattr(el, "window", None))
+                return f"focused {el.role} '{el.name}'"
+            if action in ("type_element", "set_value"):
+                if background or action == "set_value":
+                    self.d.set_value(el, step.get("text", ""))
+                else:
+                    self.d.activate_window(
+                        getattr(el, "window", ""))
+                    self.d.click(*el.center)
+                    time.sleep(0.25)
+                    self.d.type_text(step.get("text", ""))
+                return f"set text in {el.role} '{el.name}'"
+            if action == "scroll_element":
+                direction = step.get("direction", "down")
+                amount = step.get("amount", 3)
+                if background:
+                    # Scroll the element itself where the driver
+                    # supports axes; no pointer fallback.
+                    dx = amount if direction == "right" else \
+                        -amount if direction == "left" else 0
+                    dy = amount if direction == "down" else \
+                        -amount if direction == "up" else 0
+                    self.d.scroll_axes(el.center[0], el.center[1],
+                                       dx, dy)
+                else:
+                    self.d.scroll(el.center[0], el.center[1],
+                                  direction)
+                return f"scrolled {direction} in '{el.name}'"
         raise StepFailure(f"unhandled action {action}")
 
     def _build_sheet(self, step):
@@ -1237,13 +1761,8 @@ class Agent:
 
     # -- main loop -----------------------------------------------------------
     # -- planning ------------------------------------------------------
-    def build_plan(self, goal):
-        """Observe and plan, without executing.  Used by run() and
-        by the dry-run approval flow, which shows this plan to the
-        user before a single action is taken.  Per-app permissions
-        apply here too: elements of denied apps are removed from
-        the observation, so no planner can target what it cannot
-        see (the action layer still refuses as a second line)."""
+    def _observe_for_plan(self, goal):
+        started = time.monotonic()
         obs = self.d.observe()
         if self.denied_apps:
             from .perception import Observation
@@ -1257,6 +1776,19 @@ class Agent:
         self._shot("initial")
         self._drain_steering()
         self._apply_planner_context(goal)
+        self.timing.record(
+            "observe",
+            see=(time.monotonic() - started) * 1000)
+        return obs
+
+    def build_plan(self, goal):
+        """Observe and plan, without executing.  Used by run() and
+        by the dry-run approval flow, which shows this plan to the
+        user before a single action is taken.  Per-app permissions
+        apply here too: elements of denied apps are removed from
+        the observation, so no planner can target what it cannot
+        see (the action layer still refuses as a second line)."""
+        obs = self._observe_for_plan(goal)
         plan = self._plan_with_budget(goal, obs)
         return validate_plan(
             plan, element_count=len(obs.elements)
@@ -1393,6 +1925,35 @@ class Agent:
         return detail
 
     def run(self, goal):
+        # Instant grammar first: short commands ("scroll down",
+        # "next tab", "open calculator", "again") run without a
+        # model call, through the same mode, risk and confirmation
+        # checks as any planned step.
+        if self.instant and self.mode != "guide":
+            from .commands import CommandError, parse_instant
+            command = parse_instant(
+                goal, last=self._last_instant,
+                last_at=self._last_instant_at)
+            if command is not None:
+                try:
+                    step = command.to_step()
+                except CommandError as exc:
+                    self._emit("instant_command", goal=goal,
+                               ok=False, error=str(exc))
+                    self.log.finish("failed", reason=str(exc))
+                    return {"status": "failed", "reason": str(exc),
+                            "answers": {}, "steps_executed": 0}
+                self._last_instant = command
+                self._last_instant_at = time.time()
+                self._emit("instant_command", goal=goal, step=step)
+                self._emit("plan", steps=[step],
+                           planner_mode="instant")
+                return self.execute_plan(
+                    goal, [step, {"action": "done",
+                                  "answer": "Done."}])
+        if self.streaming and self.budget is None and hasattr(
+                self.planner, "plan_stream"):
+            return self._run_streaming(goal)
         try:
             plan = self.build_plan(goal)
         except PlanError as exc:
@@ -1409,7 +1970,64 @@ class Agent:
         self._emit("plan", steps=plan, planner_mode=self.planner_mode)
         return self.execute_plan(goal, plan)
 
-    def execute_plan(self, goal, plan, skip=frozenset()):
+    def _run_streaming(self, goal):
+        """Execute validated steps as the planner streams them.
+        Each step goes through execute_plan, so mode, risk,
+        autonomy and confirmation checks are identical to the
+        whole-plan path; a refused or failed step stops the
+        stream instead of letting later steps run past it."""
+        try:
+            obs = self._observe_for_plan(goal)
+        except StepFailure as exc:
+            status = "killed" if "stopped by user" in str(exc) \
+                else "failed"
+            self.log.finish(status, reason=str(exc))
+            return {"status": status, "reason": str(exc),
+                    "answers": {}, "steps_executed": 0}
+        self._emit("plan_stream_start",
+                   planner_mode=self.planner_mode, mode=self.mode)
+        index = 0
+        think_started = time.monotonic()
+        try:
+            for step in self.planner.plan_stream(goal, obs):
+                validate_plan([step],
+                              element_count=len(obs.elements)
+                              if hasattr(self.planner, "model")
+                              else None)
+                self.timing.record(
+                    f"step{index}",
+                    think=(time.monotonic() - think_started)
+                    * 1000)
+                think_started = time.monotonic()
+                if step["action"] == "done":
+                    return self.execute_plan(
+                        goal, [step], index_offset=index)
+                if step["action"] == "fail":
+                    return self.execute_plan(
+                        goal, [step], index_offset=index)
+                result = self.execute_plan(
+                    goal, [step], finalize=False,
+                    index_offset=index, allow_replan=False)
+                index += 1
+                if result["status"] != "success":
+                    return self.execute_plan(
+                        goal, [{"action": "fail",
+                                "reason": result.get("reason")
+                                or "step failed"}],
+                        index_offset=index)
+        except PlanError as exc:
+            self._emit("plan_failed", error=str(exc))
+            return self.execute_plan(
+                goal, [{"action": "fail",
+                        "reason": f"planning failed: {exc}"}],
+                index_offset=index)
+        return self.execute_plan(
+            goal, [{"action": "done", "answer": "Done."}],
+            index_offset=index)
+
+    def execute_plan(self, goal, plan, skip=frozenset(),
+                     finalize=True, index_offset=0,
+                     allow_replan=True):
         """Execute a built plan.  ``skip`` is the dry-run contract:
         indices the user unticked are logged as skipped-by-user
         and never reach the executor - enforcement here, in the
@@ -1418,7 +2036,8 @@ class Agent:
         self._recovered = set()
         self._current_goal = goal
         try:
-            replans = 1 if hasattr(self.planner, "model") else 0
+            replans = 1 if allow_replan and hasattr(
+                self.planner, "model") else 0
             i = 0
             while i < len(plan):
                 step = plan[i]
@@ -1448,6 +2067,21 @@ class Agent:
                     break
                 if action == "fail":
                     raise StepFailure(step.get("reason", "planner gave up"))
+                self._check_takeover()
+                # Mode and risk verdicts come before autonomy: a
+                # risky target confirms even in a free-run
+                # category, and a refused verb never executes.
+                try:
+                    risk_needs, _risk = self._assess_step(
+                        step, plan, i)
+                except StepFailure as exc:
+                    self._emit("step_start",
+                               index=i + index_offset, step=step)
+                    self._emit("step_result",
+                               index=i + index_offset, ok=False,
+                               error=str(exc))
+                    status, reason = "blocked", str(exc)
+                    break
                 # Safety gate: the per-category autonomy policy
                 # decides - deny (category set to never), confirm
                 # (ask the human through the gate), or allow (safe
@@ -1459,6 +2093,11 @@ class Agent:
                 decision, category, significant = autonomy_evaluate(
                     self.autonomy, step,
                     context=self._step_context(plan, i, step))
+                if risk_needs and decision == "allow":
+                    decision = "confirm"
+                    self._emit("autonomy", step=step,
+                               category=category,
+                               decision="confirm-risk-floor")
                 if decision == "deny":
                     self._emit("autonomy", step=step, category=category,
                                decision="deny")
@@ -1493,7 +2132,16 @@ class Agent:
                     file_op_before = self._file_op_snapshot(
                         step["file_op"]) if step.get("file_op") \
                         else None
+                    act_started = time.monotonic()
                     detail = self._exec_and_verify(step)
+                    act_ms = (time.monotonic() - act_started) * 1000
+                    self.timing.record(
+                        f"step{i + index_offset}", act=act_ms)
+                    self._emit(
+                        "timing", index=i + index_offset,
+                        action=action, act_ms=round(act_ms, 1),
+                        timing=self.timing.summary())
+                    self._note_synthetic_pointer()
                     time.sleep(self.settle)
                     after_obs = self._observe_quiet() \
                         if self._needs_observation() else None
@@ -1622,27 +2270,36 @@ class Agent:
                 next(iter(self.answers.values()), None)
             if not isinstance(answer, str):
                 answer = str(answer)
-        self._shot("final")
+        if finalize:
+            self._shot("final")
         result = {"status": status, "answer": answer, "reason": reason,
                   "answers": self.answers,
-                  "steps_executed": self.executed}
-        if self.demonstration_recorder is not None:
+                  "steps_executed": self.executed,
+                  "mode": self.mode,
+                  "timing": self.timing.summary(),
+                  "risk": self.risk_last,
+                  "guide": self.guide_board.render_spec()}
+        if finalize and self.demonstration_recorder is not None:
             demonstration = self.demonstration_recorder.finish(status)
             result["demonstration"] = demonstration
             self._emit("demonstration_recorded",
                        steps=len(demonstration["steps"]),
                        status=status)
-        if self.budget is not None:
+        if finalize and self.budget is not None:
             result["budget"] = self.budget.snapshot()
         if self.reflection_results:
             result["reflections"] = self.reflection_results
-        if self._browser_owned and self.browser_session is not None:
+        if finalize and self._browser_owned \
+                and self.browser_session is not None:
             try:
                 self.browser_session.close()
             except Exception:
                 pass
             self.browser_session = None
             self._browser_owned = False
-        self.log.finish(status, answer=answer, reason=reason,
-                        answers=self.answers, steps_executed=self.executed)
+        if finalize:
+            self._release_held()
+            self.log.finish(status, answer=answer, reason=reason,
+                            answers=self.answers,
+                            steps_executed=self.executed)
         return result

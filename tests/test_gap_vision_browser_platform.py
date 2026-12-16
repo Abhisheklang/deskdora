@@ -183,9 +183,9 @@ def test_distill_dom_stable_ids_and_filtering():
         "junk",
     ]
     elements = browser_dom.distill_dom(raw)
-    assert [el.name for el in elements] == ["Password", "Save", "Save"]
-    assert elements[0].role == "password text"
-    assert elements[1].id != elements[2].id
+    # Password fields are excluded entirely, never listed.
+    assert [el.name for el in elements] == ["Save", "Save"]
+    assert elements[0].id != elements[1].id
     again = browser_dom.distill_dom(raw)
     assert [el.id for el in again] == [el.id for el in elements]
 
@@ -263,8 +263,8 @@ def test_browser_dom_live_round_trip():
     with session:
         snap = session.goto(url)
         by_name = {el["name"]: el for el in snap["elements"]}
-        assert {"Your name", "Password", "Save", "Pay now"} \
-            <= set(by_name)
+        assert {"Your name", "Save", "Pay now"} <= set(by_name)
+        assert "Password" not in by_name
         assert snap["title"] == "Checkout test"
 
         approve = safety.ConfirmationGate(safety.approve_all)
@@ -272,9 +272,9 @@ def test_browser_dom_live_round_trip():
                                    "Ada", approve)
         assert result["ok"] is True
 
-        with pytest.raises(ValueError, match="password"):
-            session.type_text(by_name["Password"]["id"], "secret",
-                              approve)
+        # The password field has no id to type into at all.
+        with pytest.raises(LookupError):
+            session.type_text("el-password", "secret", approve)
 
         result = session.click(by_name["Save"]["id"], approve)
         assert result["ok"] is True

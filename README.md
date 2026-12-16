@@ -14,11 +14,11 @@ DeskDora supports Linux, Windows and macOS. The Linux .deb, the Windows zip and 
 
 ## See it in action
 
-The edge-light recording: DeskDora opened from the desktop, set up, then running a task with the edge light on while it works:
+A walkthrough of the app: describing a task, then History, Memory search, Benchmark, Settings, Guide drawings and the phone companion:
 
-![DeskDora edge-light recording, setup and a task running on the desktop](docs/media/deskdora-web.gif)
+![DeskDora walkthrough, task entry, History, Memory, Benchmark, Settings, Guide and companion](docs/media/deskdora-walkthrough.gif)
 
-Full recording: [deskdora-web.mp4](docs/media/deskdora-web.mp4).
+Full recording: [deskdora-walkthrough.mp4](docs/media/deskdora-walkthrough.mp4).
 
 ### Screenshots
 
@@ -37,6 +37,10 @@ Full recording: [deskdora-web.mp4](docs/media/deskdora-web.mp4).
 **Settings**, including the sandbox desktop and cost caps for paid planners:
 
 ![DeskDora Settings, sandbox controls and cost caps](docs/screenshots/settings.png)
+
+**Guide**, drawings and answer cards on screen while DeskDora explains and never acts:
+
+![DeskDora Guide, drawings and an answer card](docs/screenshots/guide.png)
 
 **Phone companion**, the same agent watched and controlled from a phone on your local network:
 
@@ -66,7 +70,7 @@ DeskDora asks before it deletes, sends, submits, or installs anything, and you s
 
 Download the build for your system from the [Releases page](https://github.com/Abhisheklang/deskdora/releases):
 
-- **Linux:** `deskdora_3.8.1_amd64.deb` (Ubuntu/GNOME)
+- **Linux:** `deskdora_3.9.0_amd64.deb` (Ubuntu/GNOME)
 - **Windows:** `deskdora-windows-x64.zip`
 - **macOS Intel:** `deskdora-macos-intel-x64.zip` for Intel Macs, built for macOS 12 Monterey and later, attached to the current release
 - **macOS Apple silicon:** `deskdora-macos-arm64.zip`
@@ -76,7 +80,7 @@ The Windows and macOS builds are unsigned, so each system warns on first open. T
 **Linux:** install the downloaded package with:
 
 ```bash
-sudo apt install ./deskdora_3.8.1_amd64.deb
+sudo apt install ./deskdora_3.9.0_amd64.deb
 ```
 
 Launch **DeskDora** from your applications menu. It starts the local service and opens a native GTK window, no browser involved. The package is self-contained: its Python dependencies are bundled into a private virtualenv, so installation needs no network beyond apt's own archives. (Build it yourself with `packaging/build-deb.sh`.)
@@ -117,6 +121,7 @@ The local planners (Ollama, built-in) run on this computer; the cloud and custom
 | `ollama` | A local LLM (default `qwen2.5:1.5b`) writes a JSON step plan; every plan is validated against an action allow-list before anything runs | `deskdora run --planner ollama`, or auto mode when a server is reachable |
 | `builtin` | A deterministic, rule-based planner with a small documented grammar (organise folders, settings toggles, form fills, article fact-finding, PDF→spreadsheet, open/click/type/press chains) | Offline, modest hardware, tests & benchmark |
 | cloud providers | 19 named cloud providers (OpenAI, Google Gemini, Anthropic Claude, DeepSeek, Groq, Mistral, OpenRouter, xAI, Cohere, Azure OpenAI, …) plus the two local servers (Ollama, LM Studio), 21 built-in presets in all, over four wire protocols, using **your own API key** | Settings → AI Providers; select the provider as the planner |
+| plan providers | ChatGPT plan through the signed-in Codex CLI, or Claude plan through the signed-in Claude Code CLI. No API key; DeskDora never asks for your password or reads the CLI credential files, and the CLI runs with its tools disabled | Settings, Plan providers; select the plan as the planner |
 | custom | Your own endpoint: a name, a base URL, a protocol (OpenAI-compatible / Anthropic / Gemini-style) and a model ID | Settings → AI Providers → Custom provider, or the setup wizard |
 
 Cloud and custom planners are off by default and entirely optional, they exist for machines without a local model. Keys live only in the local config file, are masked everywhere in the UI and API, and the active planner, local, cloud or custom, is badged in the UI and recorded in the run log. No silent substitution: free-form goals the built-in planner can't parse are refused honestly rather than improvised.
@@ -125,6 +130,8 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 
 ### The app and the run
 
+- **Three modes**: Guide draws and explains on screen and never acts. Drive acts with the pointer and keyboard. Background acts inside one bound app through its accessibility actions, so the pointer stays put and your focus is untouched; where a platform cannot act in the background, the step is refused with the reason instead of being done in the foreground
+- **Guide drawings**: points, boxes, highlights, arrows, labels and answer cards drawn over the app you are looking at, with copy and dismiss on each card. Drawings never cover a password field, and Esc once clears them
 - **Desktop app**: a native GTK/WebKit window, not a browser tab: give the agent a task and follow every step in the activity feed while it works
 - **Offline or online, per task**: plan on this computer (Ollama or the built-in planner) or online through a cloud provider with your own API key; the planner that ran is badged in the UI and written into every run log
 - **First-run setup wizard** (v3.6.0): your name, light or dark theme, your AI (the offline/online choice explained *before* you pick), and how confirmation works. Every step can be skipped; re-run it any time from Settings
@@ -132,9 +139,12 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 - **Whole-desktop control**: file manager, settings, browser, office apps, terminal: anything that exposes an accessibility tree
 - **Grounding: accessibility tree first**: the planner picks numbered elements from the tree. When the tree is empty, local OCR marks from a screenshot are offered instead, and clicking one always confirms first
 - **Drivers**: Linux X11 (AT-SPI + xdotool), Linux Wayland (AT-SPI + xdg-desktop-portal; its real level depends on the compositor and is probed at runtime), Windows (UI Automation) and macOS (Accessibility). Each driver reports what it implements and its platform status in Diagnostics
+- **Instant commands**: short commands such as scroll down, next tab, zoom in, open calculator and again run at once, with no model call, through the same mode, risk and confirmation checks as a planned step
+- **Streaming steps**: with a streaming planner, each validated step runs as it arrives instead of waiting for the whole plan
 - **Chat history** (v3.2): every past task as a conversation thread: your goal, the plan, each step, the result. Searchable, reopenable, with *Run again* and delete
 - **Task queue** (v3.2): line up several tasks and they run in order, each with its own planner, status and history thread. One desktop has one pointer and one keyboard, so queued tasks take turns, the queue never pretends to run things in parallel. Pause, reorder, remove; the stop control pauses the whole queue
 - **Freeze, resume, reset** (v3.2): pause a run at a step boundary (never mid-action) from the app, the companion or the floating window. After a kill, *Resume* continues the queue, a killed run is never fake-resumed; it restarts cleanly or not at all
+- **Compact surface**: a tray or menu-bar surface where the desktop has one, and a compact window where it does not, with ask, talk, mode, status, recent tasks, stop, and the sending indicator
 - **Floating control window** (v3.2): a small always-on-top window while the agent works: task, progress %, step x/y, Stop / Freeze / Resume / Reset. It hides when idle and never takes keyboard focus
 - **Completion response** (v3.7.2): a finished run answers: a WORK DONE card in the Run view (goal, step count, time taken) and a DONE state in the floating window, until you dismiss it or start the next task. Success only, a failed or stopped run never shows it
 - **Edge light** (v3.2): a neon border around the screen edges while the agent works: lime while running, amber when it needs you or is frozen, off when idle. Pure paint, its input shape is empty, so it can never steal a click. Single, double or flowing styles, or off, in Settings
@@ -150,23 +160,29 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 
 ### Confirmation and control
 
+- **Confirmation pill**: the confirmation shows a plain summary, the risk verdict for the step, and a countdown. Hovering pauses the countdown, Enter confirms, Esc cancels, and no answer before the countdown ends means no. Confirmation cannot be switched off
+- **Risk verdicts**: every step is scored before it runs. A risky target such as Delete, Send, Submit or Pay always asks, even in a free-run autonomy category, and hard-denied steps never run
+- **Takeover and Esc**: moving the pointer further than the tolerance you set pauses a run until you resume it. Esc once dismisses drawings and answer cards; Esc twice stops the run and releases held keys and buttons
 - **Per-category autonomy** (v3.0): files / apps / web / messages / money, each set to run, ask first, or not run, applied to every action. Money actions always ask first
 - **Features panel** (v3.2): Settings → Features has a master switch for every major feature: floating window, edge light, companion, screen share, voice, proposals, MCP, API access, UI animations. Off stops the machinery, not just the UI. Confirmation before deleting, sending, submitting or installing, and before money actions, always stays on
 - **Per-app permissions** (v3.3): a list in Settings → App permissions of apps the agent should not use. Steps targeting a listed app are skipped, with the reason in the log. Password managers are offered as suggestions, never imposed
 - **Dry-run plan approval** (v3.3): tick *Review plan first* (or set it as the default) and the plan appears as readable steps before anything runs. Untick steps and the engine skips them; the log records them as skipped by you
 - **Undo for file actions** (v3.3): file moves are journaled with hashes; History → *Undo file changes* puts everything back. Files that changed since the run are reported as conflicts, never overwritten
 - **Focus guard** (v1.1): the agent refuses to type into the wrong window instead of following focus blindly
-- **Audit log**: every run as structured JSONL with a screenshot per step and step-by-step replay in the UI
+- **Audit log**: every run as structured JSONL with a screenshot per step and step-by-step replay in the UI. History shows a timing table for each run, and Copy log puts a plain-text, secret-scrubbed summary on the clipboard for a bug report
+- **Password and clipboard care**: password field values are never read, listed, logged or sent, on any platform or in the controlled browser. Password managers are refused as targets. Clipboard reads are scrubbed of secret-shaped text and trimmed to a size limit before they are stored. Screenshot metadata is stripped on every capture path
 
 ### The brain
 
+- **What is sent, and to whom**: a persistent indicator names the recipient, for example on this device with nothing sent, or the provider and host your screen and task go to. Choosing a remote planner shows a disclosure listing exactly what a request can carry, and a run that would send data does not start until you agree. Switching to a different provider or host asks again, and consent can be withdrawn in Settings
+- **Model catalog**: provider model lists are fetched, cached for a day, and filterable by vision, tool calling, tested models and name, with the source of the list shown
 - **Connection pop-ups** (v3.3): if an Ollama or cloud planner can't be reached, the run stops before it starts and the app says why: invalid key, rate limited, model not found, Ollama isn't running. Retry, *Use the built-in planner instead*, or *Open provider settings*, the planner is never switched silently, and the companion shows the same state
 - **Planner error page** (v3.7.0): a setup problem no retry will fix (unsupported provider or model, a model that isn't downloaded, a missing or rejected API key) opens a full page before the run starts, with the fix on it. Your settings are never changed behind the error
 - **Model downloads, with real progress** (v3.7.2): pulling a model shows the downloaded size, the total and the percentage. Models already in Ollama appear under *Already downloaded* and can be picked with no download. A .gguf file obtained elsewhere can be added from disk, DeskDora reads only its header and shows what it found before Ollama loads it
 - **Ask about my screen** (v3.3): a read-only question box on the Run view. Answers come from the accessibility tree, labelled with the provider and model that produced them; the built-in planner answers with simple on-screen text lookups and says so
 - **Failure self-recovery** (v3.3): when a step fails, the agent re-observes and tries one alternative (a fresh element match, a focus retry, a scroll into view), logging the failure, the alternative and the outcome. One attempt only, a second failure ends the step as failed
 - **Resident memory** (v2.0): places, apps and habits learned from successful runs, consulted by the planner ("Organise folder my messy by type"), inspectable and deletable in the Memory view
-- **Voice** (v2.0): spoken progress updates via offline TTS (espeak), and voice input through a pluggable offline STT pipeline (Vosk / PocketSphinx)
+- **Voice**: spoken progress updates via offline TTS, and transcription through local engines by default or a cloud provider you choose, with language, microphone, push-to-talk shortcut, spoken-reply voice and rate in Settings. Cloud transcription names its recipient and needs the same disclosure agreement before audio is sent
 - **Proactive proposals** (v3.0): when a watched folder fills with loose files, DeskDora proposes an organise, and only executes it unasked if the files category is set to free-run
 - **Teach a routine** (v3.3): save a finished run as a routine and its folder paths become parameters with the original values as defaults, so the routine works for the next folder, not just the recorded one
 - **Routines** (v3.3): describe one ("every morning organise my Downloads") and DeskDora drafts the goal and the schedule for your confirmation. Descriptions it can't read are refused honestly, not guessed at
@@ -211,7 +227,7 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 }
 ```
 
-Tools: `run_task`, `get_status`, `list_runs`, `get_run_log`, `approve_confirmation`, `deny_confirmation`, `stop`.
+Tools: `run_task`, `get_status`, `list_runs`, `get_run_log`, `approve_confirmation`, `deny_confirmation`, `stop`, `observe`, `act`, `point`, `decide`, `set_mode`. An MCP client cannot approve its own confirmation; approvals happen in the app or on the companion.
 
 ## FAQ
 
@@ -234,7 +250,7 @@ Yes. The phone companion controls the desktop from your phone. It is a web page 
 DeskDora asks for confirmation before it deletes, sends, submits or installs anything. Autonomy rules per category (files, apps, web, messages, money) apply to every action, and money actions always ask. A stop control and a complete audit log let you stop a run and review every action, and file moves can be undone.
 
 **Which AI models can DeskDora use?**
-Any Ollama model locally (the default is `qwen2.5:1.5b`), LM Studio, 19 cloud providers with your own API key, or a custom endpoint speaking an OpenAI-compatible, Anthropic or Gemini-style protocol. Or no model at all: the built-in planner handles a defined set of everyday tasks deterministically.
+Any Ollama model locally (the default is `qwen2.5:1.5b`), LM Studio, 19 cloud providers with your own API key, a ChatGPT or Claude plan through its signed-in CLI, or a custom endpoint speaking an OpenAI-compatible, Anthropic or Gemini-style protocol. Or no model at all: the built-in planner handles a defined set of everyday tasks deterministically.
 
 ## Development
 

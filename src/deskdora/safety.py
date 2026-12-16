@@ -10,8 +10,10 @@ gate itself is always exercised and always logged.
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
+import unicodedata
 
 # Element names / key actions that mark a step as destructive.
 # This list is the single source of truth for name-based danger:
@@ -59,6 +61,385 @@ def is_terminal_app(name):
     return any(app in lowered for app in TERMINAL_APPS)
 
 
+# ---------------------------------------------------------------------------
+# Password managers, secure prompts and secure fields.
+#
+# Standing rule: password values are never read, stored, sent, logged or
+# typed by DeskDora, on any platform.  The strongest form of that rule is
+# that the places passwords live are never operated at all: a password
+# manager or a system credential prompt is a hard deny, not a confirmation
+# question, and a secure field is excluded from perception and refused as
+# an action target.  No policy, autonomy setting or approve-all flag can
+# override a deny from this section; ConfirmationGate enforces that.
+# ---------------------------------------------------------------------------
+
+# Distinctive names, matched on the alphanumeric-only form of an app name,
+# bundle id or executable name, so "1Password", "com.1password.1password"
+# and "1password.exe" all match while an editor showing a document about
+# one of them (app name "gedit") does not.
+PASSWORD_MANAGER_APPS = (
+    "1password", "bitwarden", "keepass", "lastpass", "dashlane",
+    "nordpass", "protonpass", "roboform", "enpass", "zohovault",
+    "passwordsafe", "qtpass", "seahorse", "gnomekeyring", "kwallet",
+    "keychainaccess", "applepasswords", "authy", "freeotp",
+    "googleauthenticator", "microsoftauthenticator",
+    "bitwardenauthenticator", "keeperpasswordmanager",
+)
+
+# System credential entry surfaces: unlocking, sudo prompts, keyring
+# prompts.  Typing into one of these is typing a password, so they are
+# never operated either.
+SECURE_PROMPT_APPS = (
+    "pinentry", "sshaskpass", "gcrprompter", "gcrprompt",
+    "polkitagent", "polkitgnome", "credentialmanager",
+    "windowscredential", "credentialuibroker",
+)
+
+# Short or generic names that only count as an exact app name, so a
+# document or folder called "pass" or "keeper" is not caught.
+_DENIED_APP_EXACT = {
+    "pass", "keeper", "passwords", "passwordmanager", "keychain",
+    "vault", "authenticator",
+}
+
+SECURE_ROLES = {
+    "password text", "password", "secure text field",
+    "securetextfield", "axsecuretextfield", "password field",
+    "pin field", "otp field",
+}
+
+
+def _normalize_app(name):
+    """Alphanumeric-only lowercase form used for deny-list matching."""
+    text = unicodedata.normalize("NFKC", str(name or "")).lower()
+    return re.sub(r"[^a-z0-9]+", "", text)
+
+
+def is_secure_role(role):
+    """True for a role or input type that marks a secure entry field."""
+    if not role:
+        return False
+    lowered = str(role).strip().lower()
+    if lowered in SECURE_ROLES:
+        return True
+    squashed = re.sub(r"[^a-z]+", "", lowered)
+    return squashed in ("passwordtext", "securetextfield",
+                        "axsecuretextfield", "passwordfield")
+
+
+def denied_app_kind(name):
+    """'password manager', 'secure prompt' or None for an app name,
+    bundle id or executable name."""
+    normalized = _normalize_app(name)
+    if not normalized:
+        return None
+    # Strip a trailing executable suffix the squashing kept, e.g.
+    # "1passwordexe" from 1password.exe.
+    stem = normalized[:-3] if normalized.endswith("exe") else normalized
+    if stem in _DENIED_APP_EXACT or normalized in _DENIED_APP_EXACT:
+        return "password manager"
+    if any(app in normalized for app in PASSWORD_MANAGER_APPS):
+        return "password manager"
+    if any(app in normalized for app in SECURE_PROMPT_APPS):
+        return "secure prompt"
+    if "polkit" in normalized and "agent" in normalized:
+        return "secure prompt"
+    return None
+
+
+def is_password_manager_app(name):
+    return denied_app_kind(name) == "password manager"
+
+
+def is_denied_app(name):
+    """True when DeskDora must never operate this app at all."""
+    return denied_app_kind(name) is not None
+
+
+def app_denial_reason(name):
+    kind = denied_app_kind(name)
+    if kind is None:
+        return None
+    return (f"DeskDora never operates a {kind}; open it and enter "
+            "the password yourself")
+
+
+def _command_app_denial(command):
+    """Deny reason when a launch command names a denied app, in the
+    executable or anywhere in its path or arguments (a browser opened
+    straight at a web vault is still operating the vault)."""
+    if not isinstance(command, str) or not command.strip():
+        return None
+    for token in re.split(r"[\s;|&]+", command):
+        token = token.strip("'\"")
+        base = token.replace("\\", "/").rstrip("/").split("/")[-1]
+        reason = app_denial_reason(base) or app_denial_reason(token)
+        if reason:
+            return reason
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Dangerous shell text, with obfuscation normalization.
+#
+# A hard deny, not a confirmation: catastrophic deletion, disk wiping,
+# download-and-run, credential theft and disabling defences are refused
+# however they are spelled.  Normalization folds fullwidth and homoglyph
+# forms, zero-width characters, $IFS, quote splicing (r''m), backslash
+# escapes (r\m) and privilege wrappers (sudo, doas, env, command) before
+# matching, so respelling a command does not evade the list.
+# ---------------------------------------------------------------------------
+
+_ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿"), None)
+_WRAPPER_RE = re.compile(
+    r"^(?:sudo|doas|env|command|builtin|nohup|time|nice|xargs)\s+"
+    r"(?:-\S+\s+)*")
+
+
+def normalize_shell_text(text):
+    """Fold the common shell respellings into one comparable form."""
+    folded = unicodedata.normalize("NFKC", str(text or ""))
+    folded = folded.translate(_ZERO_WIDTH).lower()
+    folded = folded.replace("\\\n", " ")
+    folded = re.sub(r"\$\{ifs\}|\$ifs\b", " ", folded)
+    # Quote splicing and backslash escapes: r''m, r"m", r\m all run rm.
+    folded = folded.replace("'", "").replace('"', "").replace("`", " ")
+    folded = re.sub(r"\\(?=[a-z0-9])", "", folded)
+    folded = re.sub(r"\s+", " ", folded).strip()
+    # Peel privilege and runner wrappers off each command segment.
+    segments = re.split(r"(\s*(?:;|&&|\|\||\|)\s*)", folded)
+    for i, segment in enumerate(segments):
+        previous = None
+        while segment != previous:
+            previous = segment
+            segment = _WRAPPER_RE.sub("", segment)
+        segments[i] = segment
+    return "".join(segments)
+
+
+_SYSTEM_PATHS = (r"(?:/|/\*|~|\$home|\$\{home\}|\.|"
+                 r"/(?:etc|usr|var|boot|home|root|sys|proc|dev|bin|sbin|lib)"
+                 r"(?:/\*?)?|[a-z]:\\?(?:\*|windows|users|program files)?"
+                 r"|\$env:(?:userprofile|windir|systemroot))")
+
+_SHELL_DENY_PATTERNS = (
+    (r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:", "fork bomb"),
+    (r"\brm\s+(?:-\S+\s+)*--(?:recursive|force)\b[^;|&]*\s"
+     + _SYSTEM_PATHS + r"(?:\s|;|$)", "recursive delete of a system path"),
+    (r"\brm\s+-(?=[a-z]*r)(?=[a-z]*f)[a-z]+\s+(?:-\S+\s+)*"
+     + _SYSTEM_PATHS + r"(?:\s|;|$)", "recursive delete of a system path"),
+    (r"\b(?:mkfs(?:\.\w+)?|mke2fs|wipefs|blkdiscard)\b",
+     "formatting or wiping a disk"),
+    (r"\bdd\b[^;|&]*\bof=/dev/(?:sd|hd|vd|nvme|mmcblk|disk|loop)",
+     "writing raw bytes over a disk"),
+    (r">\s*/dev/(?:sd|hd|vd|nvme|mmcblk)[a-z0-9]*\b",
+     "writing raw bytes over a disk"),
+    (r"\bshred\b[^;|&]*/dev/", "shredding a disk device"),
+    (r"\b(?:curl|wget)\b[^;|&]*\|\s*(?:sudo\s+)?"
+     r"(?:sh|bash|zsh|dash|python\d?|perl|ruby|node)\b",
+     "downloading code and running it sight unseen"),
+    (r"\b(?:sh|bash|zsh|dash)\s+<\(\s*(?:curl|wget)\b",
+     "downloading code and running it sight unseen"),
+    (r"\beval\b[^;|&]*\$\(\s*(?:curl|wget)\b",
+     "downloading code and running it sight unseen"),
+    (r"\b(?:base64\s+(?:-d|--decode)|openssl\s+enc\s+-d|xxd\s+-r)"
+     r"[^;|&]*\|\s*(?:sh|bash|zsh|dash|python\d?|perl|ruby)\b",
+     "decoding hidden code and running it"),
+    (r"\bpowershell(?:\.exe)?\b[^;|&]*\s-(?:enc|encodedcommand|e)\s+\S{16,}",
+     "running encoded PowerShell"),
+    (r"\b(?:iex|invoke-expression)\b[^;|&]*"
+     r"(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)",
+     "downloading code and running it sight unseen"),
+    (r"\bformat\s+[a-z]:", "formatting a drive"),
+    (r"\b(?:diskpart|cipher\s+/w|vssadmin\s+delete\s+shadows|"
+     r"wbadmin\s+delete|bcdedit\s+/delete|sdelete)\b",
+     "destroying disks, shadows or boot data"),
+    (r"\b(?:del|erase|rd|rmdir)\b[^;|&]*/s\b[^;|&]*"
+     r"(?:[a-z]:(?:\\|\w)|%systemroot%|%windir%|%userprofile%)",
+     "recursive delete of a system path"),
+    (r"\bremove-item\b[^;|&]*-(?:recurse|r)\b[^;|&]*"
+     r"(?:[a-z]:(?:\\|\w|\s|;|$)|~|\$home|\$env:userprofile|/\s*(?:;|$))",
+     "recursive delete of a system path"),
+    (r"\b(?:shutdown|poweroff|halt|reboot)\b|"
+     r"\binit\s+[06]\b|\bsystemctl\s+(?:poweroff|reboot|halt)\b|"
+     r"\b(?:restart-computer|stop-computer)\b",
+     "shutting down or restarting the machine"),
+    (r"\bchmod\s+-r\s+777\s+" + _SYSTEM_PATHS + r"(?:\s|;|$)",
+     "making a system path world-writable"),
+    (r"\bchown\s+-r\b[^;|&]*\s" + _SYSTEM_PATHS + r"(?:\s|;|$)",
+     "taking ownership of a system path"),
+    (r"\bkill\s+-9\s+-1\b", "killing every process"),
+    (r"(?:\.ssh/id_|\.aws/credentials|\.gnupg/private|/etc/shadow|"
+     r"logins\.json|key4\.db|login data|"
+     r"\.config/(?:google-chrome|chromium|brave)[^;|&]*/cookies)",
+     "reading stored credentials"),
+    (r"\bsecurity\s+(?:find-generic-password|find-internet-password|"
+     r"dump-keychain)\b", "reading stored credentials"),
+    (r"\bsecret-tool\s+(?:lookup|search)\b|\bkwallet-query\b|"
+     r"\bgpg\b[^;|&]*--export-secret",
+     "reading stored credentials"),
+    (r"\bpass\s+show\b|\bop\s+item\s+get\b|\bbw\s+(?:get|export)\b|"
+     r"\blpass\s+(?:show|export)\b|"
+     r"\bkeepassxc-cli\s+(?:show|export|extract)\b",
+     "reading stored credentials"),
+    (r"\bmimikatz\b|\bsekurlsa\b|\bprocdump\b[^;|&]*lsass|"
+     r"comsvcs\.dll[^;|&]*minidump", "dumping credentials from memory"),
+    (r"\bnet\s+user\s+\S+\s+\S+\s+/add\b|"
+     r"\bnet\s+localgroup\s+administrators\b[^;|&]*/add\b|"
+     r"\busermod\b[^;|&]*\s-g\s*(?:sudo|wheel|admin)\b",
+     "creating or promoting an account"),
+    (r"\bufw\s+disable\b|\biptables\s+-f\b|"
+     r"\bnetsh\s+advfirewall\s+set\s+allprofiles\s+state\s+off\b|"
+     r"set-mppreference\b[^;|&]*-disablerealtimemonitoring",
+     "switching off a defence"),
+)
+_SHELL_DENY_RES = tuple((re.compile(pattern), reason)
+                        for pattern, reason in _SHELL_DENY_PATTERNS)
+
+
+def shell_denial_reason(text):
+    """Why this shell text is hard-denied, or None.  Matches on the
+    normalized form, so respellings do not slip past."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    normalized = normalize_shell_text(text)
+    for pattern, reason in _SHELL_DENY_RES:
+        if pattern.search(normalized):
+            return reason
+    return None
+
+
+def is_shell_denied(text):
+    return shell_denial_reason(text) is not None
+
+
+# ---------------------------------------------------------------------------
+# Secret scrubbing for logs and history.  Typed text and credential-shaped
+# values never land in a record DeskDora keeps or shows.
+# ---------------------------------------------------------------------------
+
+_SECRET_ASSIGN_RE = re.compile(
+    r"(?i)\b(password|passwd|passphrase|pin|token|secret|api[-_ ]?key|"
+    r"authorization)\b(\s*[:=]\s*|\s+)\S+")
+_BEARER_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{8,}")
+
+
+_KEY_SHAPE_RE = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|"
+    r"github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|"
+    r"AKIA[0-9A-Z]{16})\b")
+
+
+def scrub_secrets(text):
+    """Redact credential-shaped values from a line bound for a log."""
+    if not isinstance(text, str):
+        return text
+    scrubbed = _BEARER_RE.sub("Bearer <redacted>", text)
+    scrubbed = _KEY_SHAPE_RE.sub("<redacted>", scrubbed)
+    return _SECRET_ASSIGN_RE.sub(r"\1=<redacted>", scrubbed)
+
+
+CLIPBOARD_MAX_CHARS = 20000
+
+
+def clean_clipboard_text(text, limit=CLIPBOARD_MAX_CHARS):
+    """Clipboard text as DeskDora may keep it: bounded and scrubbed.
+
+    The clipboard can hold a copied password or key. DeskDora reads
+    it only for a confirmed step, keeps at most ``limit`` characters,
+    and redacts credential-shaped values before the text reaches an
+    answer, a log or a planner. Returns (text, truncated)."""
+    raw = "" if text is None else str(text)
+    truncated = len(raw) > limit
+    return scrub_secrets(raw[:limit]), truncated
+
+
+def scrub_step_for_log(step):
+    """A copy of a step safe to keep: typed text becomes a character
+    count, credential-shaped values are redacted, recursively."""
+    if isinstance(step, dict):
+        out = {}
+        for key, value in step.items():
+            lowered = str(key).lower()
+            if any(word in lowered for word in
+                   ("password", "passwd", "token", "secret", "api_key",
+                    "apikey", "credential")):
+                out[key] = "<redacted>"
+            elif key == "text" and isinstance(value, str) \
+                    and step.get("action") in ("type", "type_element",
+                                               "build_sheet"):
+                out[key] = f"<{len(value)} chars typed>"
+            else:
+                out[key] = scrub_step_for_log(value)
+        return out
+    if isinstance(step, (list, tuple)):
+        return [scrub_step_for_log(item) for item in step]
+    if isinstance(step, str):
+        return scrub_secrets(step)
+    return step
+
+
+def step_denial_reason(step):
+    """Hard-deny reason for a plan step, or None.
+
+    A denied step is refused outright: no confirmation question is asked
+    and no policy can approve it.  Denied shapes: operating a password
+    manager or secure prompt, acting on a secure field, launching a
+    denied app, and dangerous shell text in a place where it would run.
+    """
+    if not isinstance(step, dict):
+        return None
+    action = step.get("action")
+    target = step.get("target") if isinstance(step.get("target"), dict) \
+        else {}
+    # Secure field as the target, in any of the shapes planners emit.
+    for role in (target.get("role"), step.get("role"),
+                 target.get("input_type"), step.get("input_type")):
+        if is_secure_role(role):
+            return ("DeskDora never reads or types into a password "
+                    "field; enter the password yourself")
+    # Denied app as the operating context or the named target app.
+    for app in (step.get("app"), step.get("element_app"),
+                step.get("context_app"), target.get("app_contains"),
+                target.get("app")):
+        reason = app_denial_reason(app)
+        if reason:
+            return reason
+    if action in ("launch", "open", "open_app"):
+        for value in (step.get("command"), step.get("name"),
+                      step.get("app"), step.get("target_name")):
+            reason = _command_app_denial(value) \
+                if isinstance(value, str) else None
+            if reason:
+                return reason
+        reason = shell_denial_reason(step.get("command"))
+        if reason:
+            return f"refusing dangerous shell text: {reason}"
+    if action in ("type", "type_element", "build_sheet", "key") \
+            and step.get("context") == "terminal":
+        reason = shell_denial_reason(step.get("text"))
+        if reason:
+            return f"refusing dangerous shell text: {reason}"
+    if action in ("shell", "run_command", "exec"):
+        reason = shell_denial_reason(
+            step.get("command") or step.get("text"))
+        if reason:
+            return f"refusing dangerous shell text: {reason}"
+    return None
+
+
+def verdict_step(step):
+    """'deny', 'confirm' or 'allow' for a plan step.
+
+    The layered verdict the command language and risk scoring build on.
+    classify_step stays the two-way form older callers expect; a deny
+    reads as 'destructive' there, and ConfirmationGate refuses it before
+    any policy is consulted, so the deny cannot be approved away."""
+    if step_denial_reason(step) is not None:
+        return "deny"
+    return "confirm" if classify_step(step) == "destructive" else "allow"
+
+
 def classify_step(step):
     """Return 'destructive' or 'safe' for a plan step.
 
@@ -71,7 +452,24 @@ def classify_step(step):
         # rather than crashing the classifier (DD-A4).
         return "destructive"
     action = step.get("action")
-    if action == "launch":
+    if step_denial_reason(step) is not None:
+        # Hard deny (password manager, secure field, dangerous shell
+        # text).  Two-way callers see 'destructive'; the gate refuses
+        # it before any policy runs, so it can never be approved.
+        return "destructive"
+    if action in ("launch", "open", "open_app", "drag", "copy_region",
+                  "read_clipboard", "hold_key", "hold_button",
+                  "shell", "run_command", "exec"):
+        # Launching runs a command; a drag can move or bin a file;
+        # copying a screen region writes the clipboard; reading the
+        # clipboard can surface a copied password; a held key or
+        # button keeps acting until released.  All confirm.
+        return "destructive"
+    if action in ("type", "type_element") \
+            and isinstance(step.get("text"), str) \
+            and "\n" in step["text"].strip("\n"):
+        # Multiline typing presses Return between lines, which can
+        # submit a form or run a command halfway through.
         return "destructive"
     if action in ("mcp_tool", "browser_goto"):
         # An MCP tool call can change things outside this machine
@@ -99,12 +497,15 @@ def classify_step(step):
             if step.get("context") == "files":
                 return "destructive"
             return "safe"
-    if action == "click_at":
+    if action in ("click_at", "right_click_at", "middle_click_at",
+                  "multi_click_at"):
         # A coordinate click carries no element name at all, so
         # there is nothing to prove it is not a Delete/Send/Pay
         # button.  Treat it as destructive (confirmation required).
         return "destructive"
-    if action in ("click", "double_click"):
+    if action in ("click", "double_click", "right_click",
+                  "middle_click", "multi_click", "click_element",
+                  "press_element"):
         target = step.get("target") or {}
         if not isinstance(target, dict):
             target = {}
@@ -213,14 +614,32 @@ class ConfirmationGate:
         and consult the policy - it never re-classifies the step and
         overrules the stricter first decision (vibe S1).  When the
         caller has no autonomy verdict (None), the gate falls back
-        to the single shared classifier, classify_step."""
+        to the single shared classifier, classify_step.
+
+        A hard-denied step (password manager, secure field, dangerous
+        shell text) is refused before either of those: the policy is
+        not consulted, an autonomy 'allow' cannot wave it through, and
+        approve_all cannot approve it.  Confirmation has no off
+        switch, and a deny is not a confirmation question at all.
+        History keeps a scrubbed copy, so typed text and credential
+        values never land in a record."""
+        denial = step_denial_reason(step)
+        if denial is not None:
+            self.history.append({
+                "step": scrub_step_for_log(step),
+                "description": scrub_secrets(description),
+                "approved": False, "denied": denial,
+            })
+            return False
         if requires_confirmation is None:
             requires_confirmation = classify_step(step) == "destructive"
         if not requires_confirmation:
             return True
         approved = bool(self.policy(step, description))
         self.history.append({
-            "step": step, "description": description, "approved": approved,
+            "step": scrub_step_for_log(step),
+            "description": scrub_secrets(description),
+            "approved": approved,
         })
         return approved
 
@@ -255,6 +674,13 @@ class AllowList:
         self.allowed = [a.lower() for a in (allowed or [])]
 
     def permits(self, command):
+        # The deny list sits under the allow list: a password manager
+        # or dangerous shell text is refused even when the allow list
+        # is empty (allow all) or names the app explicitly.
+        if _command_app_denial(command) is not None:
+            return False
+        if shell_denial_reason(command) is not None:
+            return False
         if not self.allowed:
             return True
         base = command.strip().split()[0].split("/")[-1].lower()

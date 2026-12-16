@@ -20,6 +20,7 @@ import sys
 import time
 
 from ..perception import Element, Observation
+from ..safety import app_denial_reason, is_denied_app, shell_denial_reason
 from .base import ALL_METHODS, CapabilityError, DesktopDriver, DriverError
 
 # UIA control type ids mapped to the role names the planner already
@@ -167,6 +168,13 @@ class WindowsDriver(DesktopDriver):
             if node is None or depth > 14 or len(elements) >= 400:
                 return
             try:
+                # Secure field: skip before reading its name, and
+                # never walk anything under it.
+                if node.CurrentIsPassword:
+                    return
+            except Exception:
+                pass
+            try:
                 role = role_for_control_type(node.CurrentControlType)
                 name = node.CurrentName or ""
                 rect = node.CurrentBoundingRectangle
@@ -183,15 +191,10 @@ class WindowsDriver(DesktopDriver):
             h = int(rect.bottom - rect.top)
             if role in ACTIONABLE_ROLES and not offscreen \
                     and w > 0 and h > 0:
-                password = False
-                try:
-                    password = bool(node.CurrentIsPassword)
-                except Exception:
-                    pass
                 elements.append(Element(
                     idx=len(elements), app=app or window,
                     window=window,
-                    role="password text" if password else role,
+                    role=role,
                     name=name, x=x, y=y, w=w, h=h,
                     editable=role == "text", sensitive=enabled,
                     path=tuple(path)))
@@ -209,7 +212,9 @@ class WindowsDriver(DesktopDriver):
                 app = child.CurrentName or f"app{index}"
             except Exception:
                 app = f"app{index}"
-            walk(child, app, "", [index], 0)
+            if not is_denied_app(app):
+                # Password managers are not observed at all.
+                walk(child, app, "", [index], 0)
             child = walker.GetNextSiblingElement(child)
             index += 1
         return Observation(elements=elements, windows=windows,
@@ -224,28 +229,216 @@ class WindowsDriver(DesktopDriver):
         matches = obs.find(role=element.role, exact_name=element.name)
         return matches[0] if matches else None
 
+    # -- background element actions (UIA patterns, pointer put) --------
+    def _node_at_path(self, element):
+        if is_denied_app(getattr(element, "app", "")):
+            return None, None
+        automation, uia = self._automation()
+        walker = automation.ControlViewWalker
+        node = automation.GetRootElement()
+        for index in list(getattr(element, "path", ()) or ()):
+            child = walker.GetFirstChildElement(node)
+            step = 0
+            while child is not None and step < index:
+                child = walker.GetNextSiblingElement(child)
+                step += 1
+            if child is None:
+                return None, uia
+            node = child
+        try:
+            if node.CurrentIsPassword:
+                return None, uia
+            if element.name and (node.CurrentName or "") != element.name:
+                return None, uia
+        except Exception:
+            pass
+        return node, uia
+
+    def _pattern(self, node, uia, pattern_id, interface_name):
+        interface = getattr(uia, interface_name, None)
+        if interface is None:
+            raise CapabilityError(
+                "UI Automation pattern interface "
+                f"{interface_name} is unavailable here")
+        pattern = node.GetCurrentPatternAs(pattern_id, interface)
+        if pattern is None:
+            raise DriverError(
+                "that element does not offer the background "
+                "action pattern")
+        return pattern
+
+    def press_element(self, element):
+        node, uia = self._node_at_path(element)
+        if node is None:
+            raise DriverError(
+                "background press: element no longer present")
+        # Invoke, then Toggle, then SelectionItem: whichever the
+        # element actually offers. No pointer fallback.
+        for pattern_id, iface, method in (
+                (10000, "IUIAutomationInvokePattern", "Invoke"),
+                (10015, "IUIAutomationTogglePattern", "Toggle"),
+                (10010, "IUIAutomationSelectionItemPattern",
+                 "Select")):
+            try:
+                pattern = self._pattern(node, uia, pattern_id, iface)
+            except (CapabilityError, DriverError):
+                continue
+            getattr(pattern, method)()
+            return True
+        raise DriverError(
+            "background press: element offers no invoke, toggle "
+            "or selection pattern")
+
+    def set_value(self, element, text):
+        node, uia = self._node_at_path(element)
+        if node is None:
+            raise DriverError(
+                "background set-value: element no longer present")
+        pattern = self._pattern(
+            node, uia, 10002, "IUIAutomationValuePattern")
+        if pattern.CurrentIsReadOnly:
+            raise DriverError(
+                "background set-value: element is read-only")
+        pattern.SetValue(str(text))
+        return True
+
+    def focus_element(self, element):
+        node, _uia = self._node_at_path(element)
+        if node is None:
+            raise DriverError(
+                "background focus: element no longer present")
+        node.SetFocus()
+        return True
+
     # -- input -----------------------------------------------------------
+    _BUTTON_FLAGS = {"left": (0x0002, 0x0004),
+                     "right": (0x0008, 0x0010),
+                     "middle": (0x0020, 0x0040)}
+
+    def _modifier_guard(self):
+        """Refuse synthetic input while the user physically holds
+        a modifier DeskDora did not press: the click would land
+        modified (ctrl+click) and do something else entirely."""
+        user32 = self._user32()
+        own = getattr(self, "_held_keys", set())
+        for name, vk in (("shift", 0x10), ("ctrl", 0x11),
+                         ("alt", 0x12), ("win", 0x5B)):
+            if name in own:
+                continue
+            if user32.GetAsyncKeyState(vk) & 0x8000:
+                raise DriverError(
+                    f"windows driver: {name} is held down, so "
+                    "synthetic input would land modified; "
+                    "release it and retry")
+
     def click(self, x, y):
         self._mouse(x, y, clicks=1)
 
     def double_click(self, x, y):
         self._mouse(x, y, clicks=2)
 
-    def _mouse(self, x, y, clicks):
+    def right_click(self, x, y):
+        self._mouse(x, y, clicks=1, button="right")
+
+    def middle_click(self, x, y):
+        self._mouse(x, y, clicks=1, button="middle")
+
+    def move(self, x, y):
         user32 = self._user32()
         if not user32.SetCursorPos(int(x), int(y)):
             raise DriverError(f"windows driver: cannot move to {x},{y}")
+
+    def _mouse(self, x, y, clicks, button="left"):
+        self._modifier_guard()
+        user32 = self._user32()
+        down, up = self._BUTTON_FLAGS.get(
+            str(button).lower(), self._BUTTON_FLAGS["left"])
+        if not user32.SetCursorPos(int(x), int(y)):
+            raise DriverError(f"windows driver: cannot move to {x},{y}")
         for _ in range(clicks):
-            user32.mouse_event(0x0002, 0, 0, 0, 0)   # left down
-            user32.mouse_event(0x0004, 0, 0, 0, 0)   # left up
+            user32.mouse_event(down, 0, 0, 0, 0)
+            user32.mouse_event(up, 0, 0, 0, 0)
             time.sleep(0.05)
 
+    def hold_button(self, button="left", x=None, y=None):
+        user32 = self._user32()
+        if x is not None and y is not None:
+            self.move(x, y)
+        down, _up = self._BUTTON_FLAGS.get(
+            str(button).lower(), self._BUTTON_FLAGS["left"])
+        user32.mouse_event(down, 0, 0, 0, 0)
+        self._held_buttons = getattr(self, "_held_buttons", set())
+        self._held_buttons.add(str(button).lower())
+
+    def release_button(self, button="left"):
+        user32 = self._user32()
+        _down, up = self._BUTTON_FLAGS.get(
+            str(button).lower(), self._BUTTON_FLAGS["left"])
+        user32.mouse_event(up, 0, 0, 0, 0)
+        getattr(self, "_held_buttons", set()).discard(
+            str(button).lower())
+
+    def hold_key(self, combo):
+        user32 = self._user32()
+        for code in parse_combo(combo):
+            user32.keybd_event(code, 0, 0, 0)
+        self._held_keys = getattr(self, "_held_keys", set())
+        for part in str(combo).lower().split("+"):
+            self._held_keys.add(part.strip())
+
+    def release_key(self, combo):
+        user32 = self._user32()
+        for code in reversed(parse_combo(combo)):
+            user32.keybd_event(code, 0, 0x0002, 0)
+        for part in str(combo).lower().split("+"):
+            getattr(self, "_held_keys", set()).discard(part.strip())
+
+    def release_all(self):
+        held = {"keys": sorted(getattr(self, "_held_keys", set())),
+                "buttons": sorted(
+                    getattr(self, "_held_buttons", set()))}
+        for name in list(held["keys"]):
+            try:
+                self.release_key(name)
+            except Exception:
+                pass
+        for button in list(held["buttons"]):
+            try:
+                self.release_button(button)
+            except Exception:
+                pass
+        return held
+
+    def pointer_position(self):
+        if self._platform != "win32":
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+            point = wintypes.POINT()
+            if self._user32().GetCursorPos(ctypes.byref(point)):
+                return int(point.x), int(point.y)
+        except Exception:
+            pass
+        return None
+
     def scroll(self, x, y, direction="down"):
+        dy = {"down": 360, "up": -360}.get(direction, 0)
+        dx = {"right": 360, "left": -360}.get(direction, 0)
+        self.scroll_axes(x, y, dx=dx, dy=dy)
+
+    def scroll_axes(self, x, y, dx=0, dy=0):
         user32 = self._user32()
         user32.SetCursorPos(int(x), int(y))
-        delta = -360 if direction == "down" else 360
-        # MOUSEEVENTF_WHEEL with a signed wheel delta.
-        user32.mouse_event(0x0800, 0, 0, delta & 0xFFFFFFFF, 0)
+        if dy:
+            # MOUSEEVENTF_WHEEL, signed delta, positive is up.
+            delta = -int(dy)
+            user32.mouse_event(0x0800, 0, 0,
+                               delta & 0xFFFFFFFF, 0)
+        if dx:
+            # MOUSEEVENTF_HWHEEL, positive is right.
+            user32.mouse_event(0x1000, 0, 0,
+                               int(dx) & 0xFFFFFFFF, 0)
 
     def type_text(self, text):
         self._require_windows()
@@ -295,6 +488,10 @@ class WindowsDriver(DesktopDriver):
         self._require_windows()
         if not str(command).strip():
             raise ValueError("launch needs a non-empty command")
+        reason = app_denial_reason(str(command).strip()) \
+            or shell_denial_reason(str(command))
+        if reason:
+            raise DriverError(reason)
         # A single string is the native Windows form; CreateProcess
         # parses it, no shell is started.
         subprocess.Popen(str(command), shell=False,
@@ -314,6 +511,8 @@ class WindowsDriver(DesktopDriver):
         directory = os.path.dirname(os.path.abspath(path))
         os.makedirs(directory, exist_ok=True)
         ImageGrab.grab(all_screens=True).save(path)
+        from ..actions import strip_image_metadata
+        strip_image_metadata(path)
         return path
 
     def read_clipboard(self):

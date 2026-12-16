@@ -48,6 +48,14 @@ ALLOWED_ACTIONS = {
     "launch", "click", "double_click", "click_at", "type", "key", "scroll",
     "wait", "extract", "read_clipboard", "build_sheet", "done", "fail",
     "mcp_tool", "browser_goto",
+    # Command-language and mode verbs (guide / drive / background).
+    "open", "move", "right_click", "middle_click", "right_click_at",
+    "middle_click_at", "multi_click_at", "drag", "hold_key",
+    "release_key", "hold_button", "release_button", "release_all",
+    "click_element", "press_element", "type_element", "focus_element",
+    "scroll_element", "set_value", "toggle", "inspect", "say",
+    "point", "draw", "erase", "clear", "answer", "ask", "note",
+    "task_add", "task_activate", "task_done", "copy_region",
 }
 TARGET_KEYS = {"role", "name_contains", "exact_name", "label_contains",
                "app_contains", "nth"}
@@ -281,8 +289,11 @@ def validate_plan(plan, element_count=None):
             if not isinstance(step.get("key"), str) or not step["key"]:
                 raise PlanError(f"{where}: key needs a key combo string")
         elif action == "scroll":
-            if step.get("direction", "down") not in ("up", "down"):
-                raise PlanError(f"{where}: scroll direction must be up|down")
+            if step.get("direction", "down") not in (
+                    "up", "down", "left", "right"):
+                raise PlanError(
+                    f"{where}: scroll direction must be "
+                    "up|down|left|right")
             if "target" in step:
                 _check_target(step["target"], where)
         elif action == "wait":
@@ -328,6 +339,72 @@ def validate_plan(plan, element_count=None):
                     "http", "https", "file", "data", "about"):
                 raise PlanError(
                     f"{where}: browser_goto url scheme is not allowed")
+        elif action in ("right_click_at", "middle_click_at",
+                        "multi_click_at", "move", "point"):
+            for axis in ("x", "y"):
+                if axis in step:
+                    v = step[axis]
+                    if not isinstance(v, int) or isinstance(v, bool) \
+                            or not (0 <= v <= 10000):
+                        raise PlanError(
+                            f"{where}: {action} needs int {axis} "
+                            "in 0..10000")
+            if action != "point" and not step.get("at_pointer") \
+                    and ("x" not in step or "y" not in step):
+                raise PlanError(f"{where}: {action} needs x and y")
+        elif action == "drag":
+            for axis in ("x1", "y1", "x2", "y2"):
+                v = step.get(axis)
+                if not isinstance(v, int) or isinstance(v, bool) \
+                        or not (0 <= v <= 10000):
+                    raise PlanError(
+                        f"{where}: drag needs int {axis} in 0..10000")
+        elif action in ("click_element", "press_element",
+                        "focus_element", "scroll_element", "toggle"):
+            if "element" in step:
+                idx = step["element"]
+                if not isinstance(idx, int) or isinstance(idx, bool) \
+                        or idx < 0:
+                    raise PlanError(
+                        f"{where}: element must be a non-negative int")
+                if element_count is not None and idx >= element_count:
+                    raise PlanError(
+                        f"{where}: element {idx} out of range")
+            elif "target" in step:
+                _check_target(step["target"], where)
+            else:
+                raise PlanError(
+                    f"{where}: {action} needs element or target")
+        elif action in ("type_element", "set_value"):
+            if not isinstance(step.get("text"), str):
+                raise PlanError(f"{where}: {action} needs text")
+            if len(step["text"]) > MAX_TYPE_TEXT:
+                raise PlanError(f"{where}: text too long")
+            if "target" in step:
+                _check_target(step["target"], where)
+        elif action in ("hold_key", "release_key"):
+            if not isinstance(step.get("key"), str) or not step["key"]:
+                raise PlanError(f"{where}: {action} needs a key")
+        elif action in ("open",):
+            name = step.get("name") or step.get("command")
+            if not isinstance(name, str) or not name.strip():
+                raise PlanError(f"{where}: open needs a name")
+            if any(ch in name for ch in ";&|`$()<>\n\r"):
+                raise PlanError(
+                    f"{where}: open name contains shell "
+                    "metacharacters, which are not allowed")
+        elif action in ("say", "answer", "note", "task_add", "ask"):
+            text = step.get("text") or step.get("answer") or ""
+            if not isinstance(text, str) or len(text) > 4000:
+                raise PlanError(
+                    f"{where}: {action} text must be at most "
+                    "4000 chars")
+        elif action == "draw":
+            if not isinstance(step.get("shape"), str) \
+                    or not step["shape"]:
+                raise PlanError(f"{where}: draw needs a shape")
+        elif action == "scroll":
+            pass
         elif action == "fail":
             if not isinstance(step.get("reason"), str):
                 raise PlanError(f"{where}: fail needs a reason")
@@ -426,6 +503,57 @@ class OllamaPlanner:
         content = data.get("message", {}).get("content", "")
         plan = _extract_json_plan(content)
         return validate_plan(plan, element_count=len(observation.elements))
+
+    def plan_stream(self, goal, observation, history=None):
+        """Yield validated steps as the model streams them, so the
+        first action can run while later steps are still being
+        written. Each step passes the same validator before it is
+        yielded; nothing unvalidated reaches the executor."""
+        from .realtime import IncrementalPlanParser
+        user = _user_prompt(goal, observation, self.memory, history,
+                            getattr(self, "extra_context", ""))
+        body = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user},
+            ],
+            "stream": True,
+            "format": "json",
+            "options": {"temperature": 0.1, "num_predict": 1024},
+        }
+        req = urllib.request.Request(
+            self.host + "/api/chat",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"})
+        parser = IncrementalPlanParser(
+            element_count=len(observation.elements))
+        emitted = 0
+        try:
+            resp = urllib.request.urlopen(req, timeout=self.timeout)
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise PlanError(f"Ollama unreachable or timed out: {exc}")
+        with resp:
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line:
+                    continue
+                try:
+                    chunk = json.loads(line)
+                except ValueError:
+                    continue
+                content = (chunk.get("message") or {}).get(
+                    "content", "")
+                for step in parser.feed(content):
+                    emitted += 1
+                    yield step
+        if parser.rejected:
+            raise PlanError(
+                "streamed plan had invalid steps: "
+                + "; ".join(r["reason"]
+                            for r in parser.rejected[:3]))
+        if not emitted:
+            raise PlanError("Ollama streamed no plan steps")
 
     def pull(self, model=None):
         """Stream a model download (Ollama POST /api/pull).
@@ -733,6 +861,46 @@ for _pid, _spec in PROVIDER_REGISTRY.items():
     _spec["env_base"] = f"DESKDORA_{_pid.upper()}_BASE_URL"
 
 
+# Subscription plan providers: the user's own signed-in Codex or
+# Claude Code CLI plans instead of an API key. DeskDora never reads
+# the CLI credential files and never asks for a password; the CLI
+# runs with tools disabled and its reply is verified text-only
+# (subscription.py). These sit beside PROVIDER_REGISTRY rather than
+# inside it because they have no base URL and no API key.
+SUBSCRIPTION_REGISTRY = {
+    "codex-plan": {
+        "label": "ChatGPT plan (Codex CLI)",
+        "protocol": "subscription",
+        "binary": "codex",
+        "default_model": "",
+        "models": [],
+        "key_optional": True,
+        "local": False,
+        "subscription": True,
+        "sign_in_hint": "run `codex login` in a terminal",
+        "recipient": "Sending to OpenAI through your signed-in "
+                     "Codex CLI. No API key is used.",
+    },
+    "claude-plan": {
+        "label": "Claude plan (Claude Code CLI)",
+        "protocol": "subscription",
+        "binary": "claude",
+        "default_model": "",
+        "models": [],
+        "key_optional": True,
+        "local": False,
+        "subscription": True,
+        "sign_in_hint": "run `claude auth login` in a terminal",
+        "recipient": "Sending to Anthropic through your signed-in "
+                     "Claude Code CLI. No API key is used.",
+    },
+}
+
+
+def is_subscription_provider(provider_id):
+    return provider_id in SUBSCRIPTION_REGISTRY
+
+
 
 def _http_json(url, body, headers, timeout, provider_label):
     """POST JSON and parse the JSON reply, raising PlanError with the
@@ -828,6 +996,13 @@ class _CloudPlannerBase:
         plan = _extract_json_plan(content)
         return validate_plan(plan, element_count=len(observation.elements))
 
+    def plan_stream(self, goal, observation, history=None):
+        """Step stream for the executor. Providers without a token
+        stream here yield their validated steps one by one after
+        planning; OpenAI-compatible providers stream for real."""
+        for step in self.plan(goal, observation, history):
+            yield step
+
     def test_connection(self):
         """One minimal completion to prove key + endpoint + model.
         Returns (ok, detail).  Costs a handful of tokens."""
@@ -877,6 +1052,59 @@ class OpenAICompatiblePlanner(_CloudPlannerBase):
                               self._auth_headers(), 30, self.label)
         ids = [m.get("id") for m in data.get("data", []) if m.get("id")]
         return sorted(ids) or None
+
+    def plan_stream(self, goal, observation, history=None):
+        """True token streaming over the OpenAI SSE wire: validated
+        steps are yielded as soon as each step object completes."""
+        self._require_key()
+        from .realtime import IncrementalPlanParser
+        user = _user_prompt(goal, observation, self.memory, history,
+                            getattr(self, "extra_context", ""))
+        body = {"model": self.model,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": user}],
+                "temperature": 0.1, "max_tokens": 1024,
+                "stream": True}
+        headers = {"Content-Type": "application/json",
+                   **self._auth_headers()}
+        req = urllib.request.Request(
+            self.base_url + "/chat/completions",
+            data=json.dumps(body).encode(), headers=headers)
+        parser = IncrementalPlanParser(
+            element_count=len(observation.elements))
+        emitted = 0
+        try:
+            resp = urllib.request.urlopen(req, timeout=self.timeout)
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise PlanError(f"{self.label} stream failed: {exc}")
+        with resp:
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if payload == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(payload)
+                except ValueError:
+                    continue
+                choices = chunk.get("choices") or []
+                content = ""
+                if choices:
+                    content = (choices[0].get("delta") or {}).get(
+                        "content") or ""
+                for step in parser.feed(content):
+                    emitted += 1
+                    yield step
+        if parser.rejected:
+            raise PlanError(
+                "streamed plan had invalid steps: "
+                + "; ".join(r["reason"]
+                            for r in parser.rejected[:3]))
+        if not emitted:
+            raise PlanError(f"{self.label} streamed no plan steps")
 
 
 class GeminiPlanner(_CloudPlannerBase):
@@ -980,6 +1208,10 @@ def make_provider_planner(provider_id, settings=None, memory=None,
     DESKDORA_<ID>_BASE_URL env var (used by the test-suite's local
     mock servers)."""
     settings = settings or {}
+    if provider_id in SUBSCRIPTION_REGISTRY:
+        from .subscription import make_subscription_planner
+        return make_subscription_planner(
+            provider_id, settings, memory=memory)
     if provider_id in PROVIDER_REGISTRY:
         spec = PROVIDER_REGISTRY[provider_id]
         if spec["protocol"] == "ollama":
@@ -1432,6 +1664,11 @@ def get_planner(mode="auto", model="qwen2.5:1.5b", known_apps=None,
         omodel = (providers or {}).get("ollama", {}).get("model") or model
         return (OllamaPlanner(model=omodel, memory=memory),
                 f"ollama:{omodel}")
+    if mode in SUBSCRIPTION_REGISTRY:
+        planner = make_provider_planner(
+            mode, (providers or {}).get(mode, {}), memory=memory)
+        label = f"{mode}:{planner.model}" if planner.model else mode
+        return planner, label
     if mode in PROVIDER_REGISTRY or any(
             c.get("id") == mode for c in customs or []):
         planner = make_provider_planner(

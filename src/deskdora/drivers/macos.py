@@ -19,6 +19,7 @@ import sys
 import time
 
 from ..perception import Element, Observation
+from ..safety import app_denial_reason, is_denied_app, shell_denial_reason
 from .base import ALL_METHODS, CapabilityError, DesktopDriver, DriverError
 
 # AX roles mapped to the role names the planner already knows.
@@ -54,7 +55,7 @@ AX_ROLES = {
 }
 
 ACTIONABLE_ROLES = {
-    "button", "check box", "radio button", "text", "password text",
+    "button", "check box", "radio button", "text",
     "combo box", "link", "menu", "menu item", "page tab", "slider",
     "spin button", "list item", "table cell", "label",
 }
@@ -181,7 +182,12 @@ class MacOSDriver(DesktopDriver):
         def walk(node, app, window, path, depth):
             if node is None or depth > 14 or len(elements) >= 400:
                 return
-            role = role_for_ax(attr(node, "AXRole") or "")
+            raw_role = attr(node, "AXRole") or ""
+            if raw_role == "AXSecureTextField":
+                # Secure field: never read its name or value, and
+                # nothing under it is walked.
+                return
+            role = role_for_ax(raw_role)
             name = attr(node, "AXTitle") or attr(node, "AXDescription") or ""
             if role in ("window", "dialog") and name:
                 window = name
@@ -198,13 +204,17 @@ class MacOSDriver(DesktopDriver):
                     elements.append(Element(
                         idx=len(elements), app=app, window=window,
                         role=role, name=str(name), x=x, y=y, w=w, h=h,
-                        editable=role in ("text", "password text"),
+                        editable=role == "text",
                         sensitive=enabled is not False,
                         path=tuple(path)))
             for i, child in enumerate(attr(node, "AXChildren") or []):
                 walk(child, app, window, path + [i], depth + 1)
 
         for i, (app_name, app_node) in enumerate(self._applications(ax)):
+            if is_denied_app(app_name):
+                # Password manager or secure prompt: not observed
+                # at all, no elements, no window title, no text.
+                continue
             walk(app_node, app_name, "", [i], 0)
         return Observation(elements=elements, windows=windows,
                            texts=texts, taken_at=time.time())
@@ -218,6 +228,74 @@ class MacOSDriver(DesktopDriver):
         matches = obs.find(role=element.role, exact_name=element.name)
         return matches[0] if matches else None
 
+    # -- background element actions (AX, pointer stays put) -------------
+    def _node_at_path(self, ax, element):
+        if is_denied_app(getattr(element, "app", "")):
+            return None
+        path = list(getattr(element, "path", ()) or ())
+        if not path:
+            return None
+        apps = self._applications(ax)
+        if path[0] >= len(apps):
+            return None
+        _name, node = apps[path[0]]
+        for index in path[1:]:
+            err, children = ax.AXUIElementCopyAttributeValue(
+                node, "AXChildren", None)
+            if err != 0 or not children or index >= len(children):
+                return None
+            node = children[index]
+        err, raw_role = ax.AXUIElementCopyAttributeValue(
+            node, "AXRole", None)
+        if raw_role == "AXSecureTextField":
+            return None
+        err, title = ax.AXUIElementCopyAttributeValue(
+            node, "AXTitle", None)
+        if err == 0 and (title or "") != (element.name or ""):
+            # The tree moved under the stored path; refuse rather
+            # than press whatever now sits there.
+            if element.name:
+                return None
+        return node
+
+    def press_element(self, element):
+        ax = self._ax()
+        node = self._node_at_path(ax, element)
+        if node is None:
+            raise DriverError(
+                "background press: element no longer present")
+        err = ax.AXUIElementPerformAction(node, "AXPress")
+        if err != 0:
+            raise DriverError(
+                f"background press failed (AX error {err})")
+        return True
+
+    def set_value(self, element, text):
+        ax = self._ax()
+        node = self._node_at_path(ax, element)
+        if node is None:
+            raise DriverError(
+                "background set-value: element no longer present")
+        err = ax.AXUIElementSetAttributeValue(
+            node, "AXValue", str(text))
+        if err != 0:
+            raise DriverError(
+                f"background set-value failed (AX error {err})")
+        return True
+
+    def focus_element(self, element):
+        ax = self._ax()
+        node = self._node_at_path(ax, element)
+        if node is None:
+            raise DriverError(
+                "background focus: element no longer present")
+        err = ax.AXUIElementSetAttributeValue(
+            node, "AXFocused", True)
+        if err != 0:
+            raise DriverError(
+                f"background focus failed (AX error {err})")
+        return True
+
     # -- input -----------------------------------------------------------
     def click(self, x, y):
         self._mouse(x, y, clicks=1)
@@ -225,25 +303,136 @@ class MacOSDriver(DesktopDriver):
     def double_click(self, x, y):
         self._mouse(x, y, clicks=2)
 
-    def _mouse(self, x, y, clicks):
+    def right_click(self, x, y):
+        self._mouse(x, y, clicks=1, button="right")
+
+    def middle_click(self, x, y):
+        self._mouse(x, y, clicks=1, button="middle")
+
+    def move(self, x, y):
+        self._mouse_move(x, y)
+
+    def _mouse(self, x, y, clicks, button="left"):
         quartz = self._quartz()
+        kinds = {
+            "left": (quartz.kCGEventLeftMouseDown,
+                     quartz.kCGEventLeftMouseUp,
+                     quartz.kCGMouseButtonLeft),
+            "right": (quartz.kCGEventRightMouseDown,
+                      quartz.kCGEventRightMouseUp,
+                      quartz.kCGMouseButtonRight),
+            "middle": (quartz.kCGEventOtherMouseDown,
+                       quartz.kCGEventOtherMouseUp,
+                       quartz.kCGMouseButtonCenter),
+        }
+        down, up, btn = kinds.get(str(button).lower(),
+                                  kinds["left"])
         point = quartz.CGPointMake(float(x), float(y))
         for count in range(1, clicks + 1):
-            for kind in (quartz.kCGEventLeftMouseDown,
-                         quartz.kCGEventLeftMouseUp):
+            for kind in (down, up):
                 event = quartz.CGEventCreateMouseEvent(
-                    None, kind, point, quartz.kCGMouseButtonLeft)
+                    None, kind, point, btn)
                 quartz.CGEventSetIntegerValueField(
                     event, quartz.kCGMouseEventClickState, count)
                 quartz.CGEventPost(quartz.kCGHIDEventTap, event)
             time.sleep(0.05)
 
+    def hold_button(self, button="left", x=None, y=None):
+        quartz = self._quartz()
+        if x is not None and y is not None:
+            self._mouse_move(x, y)
+            px, py = x, y
+        else:
+            px, py = self.pointer_position() or (0, 0)
+        kinds = {"left": (quartz.kCGEventLeftMouseDown,
+                          quartz.kCGMouseButtonLeft),
+                 "right": (quartz.kCGEventRightMouseDown,
+                           quartz.kCGMouseButtonRight),
+                 "middle": (quartz.kCGEventOtherMouseDown,
+                            quartz.kCGMouseButtonCenter)}
+        kind, btn = kinds.get(str(button).lower(), kinds["left"])
+        event = quartz.CGEventCreateMouseEvent(
+            None, kind, quartz.CGPointMake(float(px), float(py)), btn)
+        quartz.CGEventPost(quartz.kCGHIDEventTap, event)
+        self._held_buttons = getattr(self, "_held_buttons", set())
+        self._held_buttons.add(str(button).lower())
+
+    def release_button(self, button="left"):
+        quartz = self._quartz()
+        px, py = self.pointer_position() or (0, 0)
+        kinds = {"left": (quartz.kCGEventLeftMouseUp,
+                          quartz.kCGMouseButtonLeft),
+                 "right": (quartz.kCGEventRightMouseUp,
+                           quartz.kCGMouseButtonRight),
+                 "middle": (quartz.kCGEventOtherMouseUp,
+                            quartz.kCGMouseButtonCenter)}
+        kind, btn = kinds.get(str(button).lower(), kinds["left"])
+        event = quartz.CGEventCreateMouseEvent(
+            None, kind, quartz.CGPointMake(float(px), float(py)), btn)
+        quartz.CGEventPost(quartz.kCGHIDEventTap, event)
+        getattr(self, "_held_buttons", set()).discard(
+            str(button).lower())
+
+    def hold_key(self, combo):
+        quartz = self._quartz()
+        flags, code = parse_combo(combo)
+        event = quartz.CGEventCreateKeyboardEvent(None, code, True)
+        if flags:
+            quartz.CGEventSetFlags(event, flags)
+        quartz.CGEventPost(quartz.kCGHIDEventTap, event)
+        self._held_keys = getattr(self, "_held_keys", set())
+        self._held_keys.add(str(combo).lower())
+
+    def release_key(self, combo):
+        quartz = self._quartz()
+        flags, code = parse_combo(combo)
+        event = quartz.CGEventCreateKeyboardEvent(None, code, False)
+        if flags:
+            quartz.CGEventSetFlags(event, flags)
+        quartz.CGEventPost(quartz.kCGHIDEventTap, event)
+        getattr(self, "_held_keys", set()).discard(
+            str(combo).lower())
+
+    def release_all(self):
+        held = {"keys": sorted(getattr(self, "_held_keys", set())),
+                "buttons": sorted(
+                    getattr(self, "_held_buttons", set()))}
+        for combo in list(held["keys"]):
+            try:
+                self.release_key(combo)
+            except Exception:
+                pass
+        for button in list(held["buttons"]):
+            try:
+                self.release_button(button)
+            except Exception:
+                pass
+        return held
+
+    def pointer_position(self):
+        if self._platform != "darwin":
+            return None
+        try:
+            quartz = self._quartz()
+            event = quartz.CGEventCreate(None)
+            point = quartz.CGEventGetLocation(event)
+            return int(point.x), int(point.y)
+        except Exception:
+            return None
+
     def scroll(self, x, y, direction="down"):
+        dy = {"down": -5, "up": 5}.get(direction, 0)
+        dx = {"right": -5, "left": 5}.get(direction, 0)
+        self.scroll_axes(x, y, dx=dx * 8, dy=-dy * 8)
+
+    def scroll_axes(self, x, y, dx=0, dy=0):
         quartz = self._quartz()
         self._mouse_move(x, y)
-        delta = -5 if direction == "down" else 5
+        # Quartz wheel deltas: positive scrolls up / left.
         event = quartz.CGEventCreateScrollWheelEvent(
-            None, quartz.kCGScrollEventUnitLine, 1, delta)
+            None, quartz.kCGScrollEventUnitLine, 2,
+            int(round(-dy / 8.0)) or (1 if dy < 0 else -1 if dy else 0),
+            int(round(-dx / 8.0)) or (1 if dx < 0 else -1 if dx else 0))
         quartz.CGEventPost(quartz.kCGHIDEventTap, event)
 
     def _mouse_move(self, x, y):
@@ -277,6 +466,9 @@ class MacOSDriver(DesktopDriver):
         name = str(command).strip()
         if not name or name.startswith("-"):
             raise ValueError("launch needs an application name")
+        reason = app_denial_reason(name) or shell_denial_reason(name)
+        if reason:
+            raise DriverError(reason)
         # `open -a` takes the app name as one argument; nothing is
         # parsed by a shell.
         res = subprocess.run(["open", "-a", name],
@@ -296,6 +488,8 @@ class MacOSDriver(DesktopDriver):
             raise DriverError(
                 f"macos driver: screencapture failed: "
                 f"{res.stderr.strip()}")
+        from ..actions import strip_image_metadata
+        strip_image_metadata(path)
         return path
 
     def read_clipboard(self):

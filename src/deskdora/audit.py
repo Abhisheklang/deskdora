@@ -42,6 +42,10 @@ class RunLog:
         try:
             from .drivers import get_driver
             get_driver().screenshot(path)
+            # Choke point: whatever driver captured it, a kept
+            # screenshot carries pixels only, no metadata.
+            from .actions import strip_image_metadata
+            strip_image_metadata(path)
             return name
         except Exception as exc:  # screenshot failure must not kill the run
             self.event("screenshot_failed", error=str(exc))

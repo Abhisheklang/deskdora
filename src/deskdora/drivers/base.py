@@ -55,6 +55,11 @@ ALL_METHODS = frozenset({
     "observe", "refind", "click", "double_click", "type_text", "key",
     "scroll", "launch", "screenshot", "read_clipboard",
     "active_window_title", "activate_window",
+    # Action parity: every driver offers the same verbs, or says
+    # plainly through CapabilityError that it cannot.
+    "move", "right_click", "middle_click", "multi_click", "drag",
+    "scroll_axes", "hold_key", "release_key", "hold_button",
+    "release_button", "release_all", "pointer_position",
 })
 
 
@@ -102,6 +107,98 @@ class DesktopDriver(abc.ABC):
 
     def scroll(self, x, y, direction="down"):
         raise CapabilityError(f"{self.id}: scroll not implemented")
+
+    # -- action parity -------------------------------------------------
+    # Defaults compose the primitive verbs where that is honest
+    # (multi-click is repeated clicks; a drag is hold, move,
+    # release). Verbs with no honest composition raise
+    # CapabilityError until a platform driver implements them.
+    def move(self, x, y):
+        raise CapabilityError(f"{self.id}: move not implemented")
+
+    def right_click(self, x, y):
+        raise CapabilityError(
+            f"{self.id}: right_click not implemented")
+
+    def middle_click(self, x, y):
+        raise CapabilityError(
+            f"{self.id}: middle_click not implemented")
+
+    def multi_click(self, x, y, count=2, button="left"):
+        count = max(1, min(int(count), 5))
+        verb = {"left": self.click, "right": self.right_click,
+                "middle": self.middle_click}.get(
+                    str(button).lower())
+        if verb is None:
+            raise CapabilityError(f"unknown mouse button: {button!r}")
+        for _ in range(count):
+            verb(x, y)
+
+    def drag(self, x1, y1, x2, y2, button="left", duration=0.45):
+        import time as _time
+        steps = 18
+        pause = max(0.0, min(float(duration), 5.0)) / steps
+        self.move(x1, y1)
+        self.hold_button(button, x1, y1)
+        try:
+            for i in range(1, steps + 1):
+                self.move(int(round(x1 + (x2 - x1) * i / steps)),
+                          int(round(y1 + (y2 - y1) * i / steps)))
+                if pause:
+                    _time.sleep(pause)
+        finally:
+            self.release_button(button)
+
+    def scroll_axes(self, x, y, dx=0, dy=0):
+        if dy:
+            self.scroll(x, y, "down" if dy > 0 else "up")
+        if dx:
+            self.scroll(x, y, "right" if dx > 0 else "left")
+
+    def hold_key(self, combo):
+        raise CapabilityError(f"{self.id}: hold_key not implemented")
+
+    def release_key(self, combo):
+        raise CapabilityError(
+            f"{self.id}: release_key not implemented")
+
+    def hold_button(self, button="left", x=None, y=None):
+        raise CapabilityError(
+            f"{self.id}: hold_button not implemented")
+
+    def release_button(self, button="left"):
+        raise CapabilityError(
+            f"{self.id}: release_button not implemented")
+
+    def release_all(self):
+        """Best effort: release anything this driver is holding.
+        Never raises; it runs on stop paths."""
+        for verb, arg in ((self.release_key, None),):
+            pass
+        return {"keys": [], "buttons": []}
+
+    def pointer_position(self):
+        """(x, y) of the pointer, or None when the platform cannot
+        say. Takeover detection treats None as unknown, never as
+        the user grabbing the mouse."""
+        return None
+
+    # -- background element actions ------------------------------------
+    # Act inside one app through its accessibility actions, without
+    # moving the pointer or stealing focus. A driver that cannot do
+    # this raises CapabilityError; background mode then refuses
+    # rather than falling back to foreground input.
+    def press_element(self, element):
+        raise CapabilityError(
+            f"{self.id}: background press not implemented")
+
+    def set_value(self, element, text):
+        raise CapabilityError(
+            f"{self.id}: background set-value not implemented")
+
+    def focus_element(self, element):
+        raise CapabilityError(
+            f"{self.id}: background focus not implemented")
 
     # -- system ----------------------------------------------------------
     def launch(self, command):

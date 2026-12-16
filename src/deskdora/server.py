@@ -43,10 +43,15 @@ from .gguf import (GgufError, check_model_file,
                    model_name_from_filename, validate_model_name)
 from .hotkey import parse_combo
 from .planners import (FastPlanner, PROVIDER_REGISTRY,
+                       SUBSCRIPTION_REGISTRY,
                        OllamaPlanner, PlanError,
                        PullAggregator, get_planner,
                        make_provider_planner,
                        validate_custom_provider)
+from . import disclosure as disclosure_mod
+from .guide import GuideBoard, GuideError
+from .overlay import ConfirmationPill, compact_surface
+from .risk import score_step
 from .proactive import ProposalStore, ProactiveWatcher
 from .queue import BusyError, TaskQueue
 from .report import render_report
@@ -148,6 +153,40 @@ DEFAULT_CONFIG = {
     "feature_webhooks": True,
     "feature_plugins": True,
     "feature_vision": True,
+    # Modes: guide draws and explains, drive acts with pointer
+    # and keyboard, background acts in one bound app through its
+    # accessibility actions. Confirmation stays mandatory in
+    # every mode that acts; there is no off switch here.
+    "mode": "drive",
+    "bound_app": "",
+    # Disclosure consent record (disclosure.py). Only the
+    # disclosure endpoints write this; config saves cannot.
+    "disclosure_consent": None,
+    # Confirmation pill countdown in seconds. Hovering the pill
+    # pauses it; running out means no.
+    "confirmation_countdown": 60,
+    # Pointer movement in pixels before a run pauses as a
+    # takeover by the user.
+    "takeover_tolerance": 8,
+    "streaming": True,       # execute steps as the planner streams
+    "instant_commands": True,  # short commands without a model call
+    # Voice: transcription provider, language, microphone and
+    # spoken-reply voice/rate. Provider keys mask like planner keys.
+    "voice": {
+        "stt_provider": "local",
+        "language": "en",
+        "microphone": "",
+        "tts_voice": "",
+        "tts_rate": 1.0,
+        "push_to_talk": "Ctrl+Alt+Space",
+        "providers": {},
+    },
+    # Model catalog filters for the provider model picker.
+    "catalog": {"vision": None, "tools": None,
+                "tested_only": False, "query": ""},
+    # Compact surface: tray or menu bar where the desktop has
+    # one, a compact window where it does not.
+    "compact_surface": True,
 }
 
 THEMES = ("light", "dark")
@@ -179,6 +218,9 @@ def planner_display(mode_label):
     if mode_label == "builtin":
         return "Built-in"
     head, sep, model = mode_label.partition(":")
+    if head in SUBSCRIPTION_REGISTRY:
+        name = SUBSCRIPTION_REGISTRY[head]["label"]
+        return f"{name} · {model}" if model else name
     preset = PROVIDER_REGISTRY.get(head)
     if preset:
         name = preset["label"].replace(" (local)", "")
@@ -272,6 +314,13 @@ def public_config(cfg):
         key = custom.pop("api_key", "") or ""
         custom["has_key"] = bool(key)
         custom["key_last4"] = key[-4:] if key else ""
+    voice_cfg = out.get("voice") or {}
+    if isinstance(voice_cfg, dict):
+        for stored in (voice_cfg.get("providers") or {}).values():
+            if isinstance(stored, dict):
+                key = stored.pop("api_key", "") or ""
+                stored["has_key"] = bool(key)
+                stored["key_last4"] = key[-4:] if key else ""
     web = ((out.get("knowledge") or {}).get("web_search") or {})
     if isinstance(web, dict):
         key = web.pop("api_key", "") or ""
@@ -294,7 +343,68 @@ def provider_state(cfg):
             "has_key": bool(key),
             "key_last4": key[-4:] if key else "",
         }
+    for pid, spec in SUBSCRIPTION_REGISTRY.items():
+        s = stored.get(pid) or {}
+        out[pid] = {
+            "model": s.get("model") or "",
+            "base_url": "",
+            "binary_path": s.get("binary_path") or "",
+            "has_key": False,
+            "key_last4": "",
+            "subscription": True,
+            "label": spec["label"],
+            "sign_in_hint": spec["sign_in_hint"],
+        }
     return out
+
+
+def recipient_for_config(cfg, planner_mode=None):
+    """Who planner data goes to for the configured planner, in
+    disclosure.py wording. The indicator and the consent gate
+    both read this, so they can never disagree."""
+    mode = str(planner_mode or cfg.get("planner") or "auto")
+    pid, _, tail_model = mode.partition(":")
+    stored = (cfg.get("providers") or {}).get(pid) or {}
+    label = ""
+    base_url = stored.get("base_url") or ""
+    model = tail_model or stored.get("model") or ""
+    if pid == "ollama":
+        model = model or cfg.get("model") or ""
+    for custom in cfg.get("custom_providers") or []:
+        if custom.get("id") == pid:
+            label = custom.get("name") or pid
+            base_url = base_url or custom.get("base_url") or ""
+            model = model or custom.get("model") or ""
+    return disclosure_mod.recipient_for(
+        pid, base_url=base_url, label=label, model=model)
+
+
+def disclosure_gate(cfg, planner_mode=None):
+    """Consent verdict for a run. A remote recipient without
+    consent blocks; an explicit withdrawal blocks everything
+    until the user agrees again. On-device planning with no
+    record yet sends nothing, so it is not blocked here; the
+    setup wizard still shows the disclosure before finishing."""
+    recipient = recipient_for_config(cfg, planner_mode)
+    record = cfg.get("disclosure_consent")
+    withdrawn = isinstance(record, dict) and \
+        record.get("withdrawn") is True
+    satisfied = disclosure_mod.consent_satisfied(cfg, recipient)
+    allowed = satisfied or (not withdrawn
+                            and not recipient["sends_off_device"])
+    return {
+        "allowed": bool(allowed),
+        "withdrawn": withdrawn,
+        "recipient": recipient,
+        "indicator": disclosure_mod.indicator_state(recipient),
+        "disclosure_text": disclosure_mod.disclosure_text(recipient),
+        "disclosure_version": disclosure_mod.DISCLOSURE_VERSION,
+        "reason": "" if allowed else (
+            "Consent was withdrawn. Agree to the disclosure "
+            "again before DeskDora runs." if withdrawn else
+            "Consent to the disclosure is required before "
+            "sending data to this provider."),
+    }
 
 
 class _ManagerRunner:
@@ -358,11 +468,12 @@ def grab_screen_frame(max_width=960):
                     GdkPixbuf.InterpType.BILINEAR)
             ok, buf = pix.save_to_bufferv("jpeg", ["quality"], ["62"])
             if ok:
-                return bytes(buf), "image/jpeg"
+                return actions.strip_image_bytes(bytes(buf)), \
+                    "image/jpeg"
         except Exception:
             pass
         with open(path, "rb") as fh:
-            return fh.read(), "image/png"
+            return actions.strip_image_bytes(fh.read()), "image/png"
     finally:
         try:
             os.unlink(path)
@@ -447,6 +558,11 @@ class RunManager:
         self.templates = TemplateStore(
             os.path.join(DATA_DIR, "templates.json"))
         self.pending = None          # dict with an Event + verdict
+        # Guide drawings live on the manager so the board survives
+        # between runs and the UI overlay renders the same spec
+        # the agent draws on.
+        self.guide_board = GuideBoard()
+        self.tasks = []              # task list from note/task steps
         # Dry-run plan approval (v3.3): the pending plan + decision.
         self._plan_event = threading.Event()
         self._plan_decision = None   # {"approved": bool, "skip": set}
@@ -546,10 +662,21 @@ class RunManager:
     def ui_policy(self, step, description=""):
         cid = uuid.uuid4().hex[:8]
         event = threading.Event()
+        cfg = load_config()
+        countdown = cfg.get("confirmation_countdown", 60)
+        try:
+            countdown = max(3, min(120, float(countdown)))
+        except (TypeError, ValueError):
+            countdown = 60
+        risk = score_step(step).to_dict()
+        pill = ConfirmationPill(
+            confirmation_summary(step), detail=description or "",
+            countdown_seconds=countdown)
         record = {"id": cid, "step": step, "description": description,
                   "summary": confirmation_summary(step),
                   "created_at": time.time(), "event": event,
-                  "approved": None}
+                  "approved": None, "pill": pill, "risk": risk,
+                  "countdown_seconds": countdown}
         with self.lock:
             self.pending = record
         self._fire_event("confirmation_needed", {
@@ -562,8 +689,17 @@ class RunManager:
                             "confirmation to continue.")[:140])
         if load_config().get("voice_updates"):
             voice.speak("DeskDora needs your confirmation to continue.")
-        # 300s timeout -> deny (fail closed).
-        event.wait(timeout=300)
+        # The pill countdown is the timeout: hovering pauses it,
+        # running out denies. Timeout means no, always.
+        while not event.wait(timeout=0.25):
+            render = pill.tick()
+            if render["state"] == "denied":
+                record["approved"] = False
+                record["decided_by"] = "timeout"
+                break
+            if self.kill.is_tripped():
+                record["approved"] = False
+                break
         with self.lock:
             if self.pending is record:
                 self.pending = None
@@ -574,15 +710,70 @@ class RunManager:
             record = self.pending
         if not record or record["id"] != cid:
             raise HTTPException(404, "no such pending confirmation")
+        pill = record.get("pill")
+        if pill is not None:
+            render = pill.approve() if approved else pill.deny()
+            if render["state"] == "denied" and approved:
+                approved = False  # timed out first; timeout is no
         record["approved"] = approved
         record["event"].set()
-        return {"ok": True}
+        return {"ok": True, "approved": bool(approved)}
+
+    def confirmation_hover(self, cid, hovering):
+        with self.lock:
+            record = self.pending
+        if not record or record["id"] != cid:
+            raise HTTPException(404, "no such pending confirmation")
+        pill = record.get("pill")
+        if pill is None:
+            return {"ok": True}
+        render = pill.hover_start() if hovering else pill.hover_end()
+        return {"ok": True, "pill": render}
 
     def start_run(self, goal, planner_mode=None, routine_name=None,
                   source="ui", dry_run=None,
-                  allow_vision_fallback=False):
+                  allow_vision_fallback=False, run_mode=None,
+                  bound_app=None):
         cfg = load_config()
         mode = planner_mode or cfg["planner"]
+        run_mode = str(run_mode or cfg.get("mode") or "drive").lower()
+        if run_mode not in ("guide", "drive", "background"):
+            raise HTTPException(
+                400, "mode must be guide, drive or background")
+        bound_app = bound_app if bound_app is not None else \
+            (cfg.get("bound_app") or None)
+        if run_mode == "background" and not str(
+                bound_app or "").strip():
+            raise HTTPException(
+                400, "background mode acts in one chosen app; "
+                     "pick the app first")
+        gate = disclosure_gate(cfg, mode)
+        if not gate["allowed"]:
+            # An unknown provider is a definitive local setup
+            # problem, decided without any network contact, so it
+            # keeps its error page instead of the disclosure gate.
+            pid = str(mode or "").partition(":")[0]
+            known = pid in ("", "auto", "builtin") or \
+                pid in PROVIDER_REGISTRY or \
+                pid in SUBSCRIPTION_REGISTRY or any(
+                    c.get("id") == pid
+                    for c in cfg.get("custom_providers") or [])
+            if not known:
+                problem = validation.validate_planner(mode, cfg)
+                if problem is not None:
+                    with self.lock:
+                        self.state.update({
+                            "goal": goal, "source": source,
+                            "connection_error": None,
+                            "planner_error": {**problem,
+                                              "goal": goal,
+                                              "planner": mode}})
+                    return {"ok": False, "planner_error": problem}
+            with self.lock:
+                self.state.update({
+                    "goal": goal, "source": source,
+                    "disclosure_error": gate})
+            return {"ok": False, "disclosure_error": gate}
         with self.lock:
             if self.state["running"]:
                 raise HTTPException(409, "a run is already in progress")
@@ -637,6 +828,9 @@ class RunManager:
                                "result": None, "source": source,
                                "connection_error": None,
                                "planner_error": None,
+                               "disclosure_error": None,
+                               "mode": run_mode,
+                               "bound_app": bound_app or "",
                                "completion": None,
                                "pending_plan": None})
             self.progress = {"step_index": 0, "step_total": 0,
@@ -740,20 +934,28 @@ class RunManager:
                     from .plugins import PluginRegistry
                     plugin_registry = PluginRegistry(
                         os.path.join(DATA_DIR, "plugins"))
-                agent = Agent(planner, mode_label, gate, self.kill,
-                              AllowList(cfg["allow_apps"]), log,
-                              on_event=_on_event, driver=driver,
-                              autonomy=policy, pause_gate=self.pause_gate,
-                              denied_apps=denied,
-                              recovery_enabled=bool(
-                                  cfg.get("self_recovery", True))
-                              and not fast,
-                              reflect_enabled=False,
-                              cancel_event=cancel_event,
-                              mcp_manager=mcp_manager,
-                              plugin_registry=plugin_registry,
-                              vision_enabled=bool(
-                                  cfg.get("feature_vision", True)))
+                agent = Agent(
+                    planner, mode_label, gate, self.kill,
+                    AllowList(cfg["allow_apps"]), log,
+                    on_event=_on_event, driver=driver,
+                    autonomy=policy, pause_gate=self.pause_gate,
+                    denied_apps=denied,
+                    recovery_enabled=bool(
+                        cfg.get("self_recovery", True)) and not fast,
+                    reflect_enabled=False,
+                    cancel_event=cancel_event,
+                    mcp_manager=mcp_manager,
+                    plugin_registry=plugin_registry,
+                    vision_enabled=bool(
+                        cfg.get("feature_vision", True)),
+                    mode=run_mode, bound_app=bound_app,
+                    guide_board=self.guide_board,
+                    takeover_tolerance=int(
+                        cfg.get("takeover_tolerance", 8) or 8),
+                    streaming=bool(cfg.get("streaming", True)),
+                    instant=bool(cfg.get("instant_commands", True)),
+                    tasks_store=self._task_step,
+                    dry_run=bool(dry_run))
                 with self.lock:
                     if generation == self._run_generation:
                         self.agent = agent
@@ -876,6 +1078,27 @@ class RunManager:
                                          "source": source,
                                          "planner": mode})
         return {"ok": True, "goal": goal}
+
+    def _task_step(self, action, text, step):
+        with self.lock:
+            if action == "task_add":
+                self.tasks.append({"title": text, "status": "open",
+                                   "at": time.time()})
+            elif action in ("task_activate", "task_done"):
+                status = "active" if action == "task_activate" \
+                    else "done"
+                for task in self.tasks:
+                    if task["title"] == text:
+                        task["status"] = status
+                        break
+                else:
+                    self.tasks.append({"title": text,
+                                       "status": status,
+                                       "at": time.time()})
+            elif action == "note":
+                self.tasks.append({"title": text, "status": "note",
+                                   "at": time.time()})
+            self.tasks = self.tasks[-100:]
 
     def _dry_run(self, agent, goal, log):
         """Dry-run plan approval (v3.3): build the plan, park it in
@@ -1359,6 +1582,8 @@ class RunRequest(BaseModel):
     planner: str | None = None
     dry_run: bool | None = None
     allow_vision_fallback: bool = False
+    mode: str | None = None
+    bound_app: str | None = None
 
 
 class SoundRequest(BaseModel):
@@ -1457,6 +1682,12 @@ def _ollama_available(model):
     return available
 
 
+def _platform_name():
+    import sys
+    return {"darwin": "macos", "win32": "windows"}.get(
+        sys.platform, "linux")
+
+
 @app.get("/api/status")
 def status(request: Request):
     cfg = load_config()
@@ -1496,11 +1727,25 @@ def status(request: Request):
     pending = None
     if MANAGER.pending:
         p = MANAGER.pending
+        pill = p.get("pill")
         pending = {"id": p["id"], "step": p["step"],
                    "description": p["description"],
                    "summary": p.get("summary")
-                   or confirmation_summary(p["step"])}
-    return {
+                   or confirmation_summary(p["step"]),
+                   "risk": p.get("risk"),
+                   "countdown_seconds": p.get("countdown_seconds"),
+                   "pill": pill.tick() if pill is not None else None}
+    gate = disclosure_gate(cfg)
+    agent = MANAGER.agent
+    takeover = agent.takeover.snapshot() if agent is not None \
+        else {"paused": False, "reason": None}
+    recent = [{"title": t["title"], "status": t["status"]}
+              for t in MANAGER.tasks[-5:]][::-1]
+    if MANAGER.state.get("goal"):
+        recent.insert(0, {"title": MANAGER.state["goal"],
+                          "status": "running" if MANAGER.state[
+                              "running"] else "recent"})
+    payload = {
         "state": {k: v for k, v in MANAGER.state.items()
                   if k != "last_event"},
         "last_event": MANAGER.state["last_event"],
@@ -1511,7 +1756,27 @@ def status(request: Request):
         "kill_tripped": MANAGER.kill.is_tripped(),
         "progress": MANAGER.progress_payload(),
         "screen_share": MANAGER.screen_info(),
+        "mode": cfg.get("mode", "drive"),
+        "bound_app": cfg.get("bound_app", ""),
+        "recipient": gate["recipient"],
+        "recipient_indicator": disclosure_mod.indicator_state(
+            gate["recipient"],
+            active=bool(MANAGER.state["running"])),
+        "disclosure": {k: gate[k] for k in (
+            "allowed", "withdrawn", "disclosure_version",
+            "reason")},
+        "guide": MANAGER.guide_board.render_spec(),
+        "takeover": takeover,
+        "tasks": list(MANAGER.tasks[-20:]),
     }
+    payload["compact"] = compact_surface(
+        status=payload, recent_tasks=recent,
+        mode=payload["mode"], recipient=gate["recipient"],
+        platform=_platform_name(),
+        background_available=bool(
+            agent.background_capability.get("available"))
+        if agent is not None else True)
+    return payload
 
 
 @app.post("/api/run")
@@ -1530,7 +1795,8 @@ def run(req: RunRequest, request: Request):
     return MANAGER.start_run(
         req.goal.strip(), req.planner, source=source,
         dry_run=req.dry_run,
-        allow_vision_fallback=req.allow_vision_fallback)
+        allow_vision_fallback=req.allow_vision_fallback,
+        run_mode=req.mode, bound_app=req.bound_app)
 
 
 @app.post("/api/kill")
@@ -1682,10 +1948,18 @@ def run_detail(run_id: str):
     shots = sorted(f for f in os.listdir(run_dir)
                    if f.endswith(".png"))
     start_ev = next((e for e in events if e["kind"] == "run_start"), {})
+    from .protocol import TimingBreakdown
+    timing = TimingBreakdown()
+    for event in events:
+        if event.get("kind") == "timing":
+            timing.record(f"step{event.get('index')}",
+                          act=event.get("act_ms") or 0)
     return {"id": run_id, "events": events, "screenshots": shots,
             "planner_display": planner_display(
                 start_ev.get("planner_mode")),
-            "source": start_ev.get("source", "ui")}
+            "source": start_ev.get("source", "ui"),
+            "timing": timing.summary(),
+            "timing_table": timing.format_table()}
 
 
 @app.get("/api/runs/{run_id}/screenshots/{name}")
@@ -1774,6 +2048,10 @@ def ask(req: AskRequest):
     except Exception as exc:
         raise HTTPException(503, str(exc))
     mode = cfg["planner"]
+    gate = disclosure_gate(cfg, mode)
+    if not gate["allowed"]:
+        raise HTTPException(403, {
+            "error": "disclosure_required", **gate})
     planner, mode_label = get_planner(
         mode, model=cfg["model"], known_apps=base_known_apps(),
         memory=MANAGER.memory, providers=cfg.get("providers"),
@@ -2176,7 +2454,11 @@ def memory_clear(confirm: bool = False):
 
 @app.get("/api/voice")
 def voice_info():
-    return voice.voice_status()
+    cfg = load_config()
+    voice_cfg = cfg.get("voice") or {}
+    return {**voice.voice_providers_status(
+                voice_cfg.get("providers") or {}),
+            "settings": public_config(cfg).get("voice") or {}}
 
 
 @app.post("/api/voice/say")
@@ -2200,7 +2482,9 @@ def voice_render(req: SayRequest):
 
 
 @app.post("/api/voice/transcribe")
-async def voice_transcribe(file: UploadFile = File(...)):
+async def voice_transcribe(file: UploadFile = File(...),
+                           provider: str | None = None,
+                           language: str | None = None):
     import tempfile
     suffix = os.path.splitext(file.filename or "clip.wav")[1] or ".wav"
     # Stream with a hard cap (vibe CR4): the whole upload used to
@@ -2221,14 +2505,49 @@ async def voice_transcribe(file: UploadFile = File(...)):
                     413, "audio upload too large (25 MB limit)")
             tmp.write(chunk)
         tmp_path = tmp.name
+    cfg = load_config()
+    voice_cfg = cfg.get("voice") or {}
+    chosen = (provider or voice_cfg.get("stt_provider")
+              or "local").strip().lower()
+    lang = language or voice_cfg.get("language") or "auto"
     try:
-        text = voice.transcribe(tmp_path)
+        if chosen in ("local", ""):
+            text = voice.transcribe(tmp_path)
+            engine = voice.get_transcriber()
+            engine_name = engine.name if engine else None
+        else:
+            spec = voice.STT_PROVIDERS.get(chosen)
+            if spec is None:
+                raise HTTPException(
+                    400, f"unknown speech-to-text provider: {chosen}")
+            if spec["kind"] == "cloud":
+                recipient = disclosure_mod.recipient_for(
+                    chosen if chosen in ("openai", "groq", "gemini")
+                    else "custom",
+                    base_url=(voice_cfg.get("providers") or {})
+                    .get(chosen, {}).get("base_url", ""),
+                    label=spec["label"])
+                if not disclosure_mod.consent_satisfied(
+                        cfg, recipient):
+                    raise HTTPException(403, {
+                        "error": "disclosure_required",
+                        "recipient": recipient,
+                        "detail": "Cloud transcription sends audio "
+                                  "to " + spec["recipient"]
+                                  + ". Agree to the disclosure "
+                                    "first, or pick a local "
+                                    "provider."})
+            settings = (voice_cfg.get("providers") or {}).get(
+                chosen) or {}
+            text = voice.transcribe_with(
+                chosen, tmp_path, settings=settings, language=lang)
+            engine_name = chosen
     except voice.TranscriptionError as exc:
         raise HTTPException(400, str(exc))
     finally:
         os.unlink(tmp_path)
-    engine = voice.get_transcriber()
-    return {"text": text, "engine": engine.name if engine else None}
+    return {"text": text, "engine": engine_name,
+            "provider": chosen, "language": lang}
 
 
 @app.delete("/api/routines/{name}")
@@ -2276,6 +2595,33 @@ def config_post(cfg: dict):
     if "setup_complete" in cfg \
             and not isinstance(cfg["setup_complete"], bool):
         raise HTTPException(400, "setup_complete must be true or false")
+    if "disclosure_consent" in cfg:
+        raise HTTPException(
+            400, "disclosure consent is set through "
+                 "/api/disclosure, not config saves")
+    if "mode" in cfg and cfg["mode"] not in (
+            "guide", "drive", "background"):
+        raise HTTPException(
+            400, "mode must be guide, drive or background")
+    if cfg.get("mode") == "background" and not str(
+            cfg.get("bound_app")
+            or load_config().get("bound_app") or "").strip():
+        raise HTTPException(
+            400, "background mode acts in one chosen app; "
+                 "pick the app first")
+    if "confirmation_countdown" in cfg:
+        value = cfg["confirmation_countdown"]
+        if not isinstance(value, (int, float)) \
+                or isinstance(value, bool) \
+                or not 3 <= value <= 120:
+            raise HTTPException(
+                400, "confirmation_countdown must be 3 to 120")
+    if "takeover_tolerance" in cfg:
+        value = cfg["takeover_tolerance"]
+        if not isinstance(value, int) or isinstance(value, bool) \
+                or not 0 <= value <= 100:
+            raise HTTPException(
+                400, "takeover_tolerance must be 0 to 100")
     if "hotkey" in cfg:
         hk = cfg["hotkey"]
         if not isinstance(hk, dict):
@@ -2412,6 +2758,36 @@ def config_post(cfg: dict):
                 current[field] = cfg["sandbox"][field]
         current["vnc"] = bool(current.get("vnc", True))
         merged["sandbox"] = current
+    if isinstance(cfg.get("voice"), dict):
+        # Field-wise, and stored provider keys survive a save
+        # that does not mention them (they are write-only).
+        current = json.loads(json.dumps(
+            load_config().get("voice") or {}))
+        update = cfg["voice"]
+        for field in ("stt_provider", "language", "microphone",
+                      "tts_voice", "tts_rate", "push_to_talk"):
+            if field in update:
+                current[field] = update[field]
+        if isinstance(update.get("providers"), dict):
+            providers = dict(current.get("providers") or {})
+            for pid, stored in update["providers"].items():
+                if isinstance(stored, dict):
+                    merged_stored = dict(providers.get(pid) or {})
+                    for field in ("model", "base_url"):
+                        if field in stored:
+                            merged_stored[field] = stored[field]
+                    if str(stored.get("api_key") or "").strip():
+                        merged_stored["api_key"] = str(
+                            stored["api_key"]).strip()
+                    providers[pid] = merged_stored
+            current["providers"] = providers
+        merged["voice"] = current
+    if isinstance(cfg.get("catalog"), dict):
+        current = dict(load_config().get("catalog") or {})
+        for field in ("vision", "tools", "tested_only", "query"):
+            if field in cfg["catalog"]:
+                current[field] = cfg["catalog"][field]
+        merged["catalog"] = current
     if isinstance(cfg.get("cost_caps"), dict):
         current = dict(_prev_caps)
         for field in ("per_run_usd", "per_day_usd",
@@ -2674,6 +3050,7 @@ class ProviderSaveRequest(BaseModel):
     api_key: str | None = None
     model: str | None = None
     base_url: str | None = None
+    binary_path: str | None = None
 
 
 class CustomProviderRequest(BaseModel):
@@ -2693,6 +3070,9 @@ def _custom_public(custom):
 
 
 def _resolve_planner_for(pid, cfg):
+    if pid in SUBSCRIPTION_REGISTRY:
+        return make_provider_planner(
+            pid, (cfg.get("providers") or {}).get(pid, {}))
     if pid in PROVIDER_REGISTRY:
         return make_provider_planner(
             pid, (cfg.get("providers") or {}).get(pid, {}),
@@ -2709,6 +3089,8 @@ def providers_get():
     registry = [{"id": pid,
                  **{k: v for k, v in spec.items() if k != "env_base"}}
                 for pid, spec in PROVIDER_REGISTRY.items()]
+    registry += [{"id": pid, **spec}
+                 for pid, spec in SUBSCRIPTION_REGISTRY.items()]
     return {"registry": registry, "state": provider_state(cfg),
             "customs": [_custom_public(c)
                         for c in cfg.get("custom_providers") or []],
@@ -2717,6 +3099,29 @@ def providers_get():
 
 @app.post("/api/providers/{pid}")
 def providers_save(pid: str, req: ProviderSaveRequest):
+    if pid in SUBSCRIPTION_REGISTRY:
+        # Plan providers have no API key and no base URL; only an
+        # optional model override and CLI path are stored.
+        cfg = load_config()
+        providers = dict(cfg.get("providers") or {})
+        stored = dict(providers.get(pid) or {})
+        stored.pop("api_key", None)
+        stored.pop("base_url", None)
+        if req.model is not None:
+            if req.model.strip():
+                stored["model"] = req.model.strip()
+            else:
+                stored.pop("model", None)
+        if req.binary_path is not None:
+            if req.binary_path.strip():
+                stored["binary_path"] = req.binary_path.strip()
+            else:
+                stored.pop("binary_path", None)
+        providers[pid] = stored
+        cfg["providers"] = providers
+        save_config(cfg)
+        _subscription_cache.update(ts=0.0, value=None)
+        return {"provider": pid, **provider_state(cfg)[pid]}
     if pid not in PROVIDER_REGISTRY:
         raise HTTPException(404, "unknown provider")
     cfg = load_config()
@@ -2776,6 +3181,365 @@ def providers_models(pid: str):
     except PlanError as exc:
         raise HTTPException(400, str(exc))
     return {"provider": pid, "models": models}
+
+
+
+# ---------------------------------------------------------------------------
+# Modes, guide drawings, disclosure, compact surface, subscriptions,
+# catalog, voice settings and history copy-log.
+# ---------------------------------------------------------------------------
+
+class ModeRequest(BaseModel):
+    mode: str
+    bound_app: str | None = None
+
+
+class GuideCommandRequest(BaseModel):
+    command: dict
+
+
+class HoverRequest(BaseModel):
+    hovering: bool
+
+
+@app.get("/api/disclosure")
+def disclosure_get(planner: str | None = None):
+    cfg = load_config()
+    gate = disclosure_gate(cfg, planner)
+    return {**gate, "consent": cfg.get("disclosure_consent")}
+
+
+@app.post("/api/disclosure/accept")
+def disclosure_accept():
+    cfg = load_config()
+    recipient = recipient_for_config(cfg)
+    cfg["disclosure_consent"] = disclosure_mod.consent_record(
+        recipient)
+    save_config(cfg)
+    return {"ok": True, **disclosure_gate(cfg),
+            "consent": cfg["disclosure_consent"]}
+
+
+@app.post("/api/disclosure/withdraw")
+def disclosure_withdraw():
+    cfg = load_config()
+    cfg["disclosure_consent"] = {
+        "disclosure_version": disclosure_mod.DISCLOSURE_VERSION,
+        "accepted": False, "withdrawn": True,
+        "accepted_at": time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    save_config(cfg)
+    return {"ok": True, **disclosure_gate(cfg)}
+
+
+@app.post("/api/mode")
+def mode_set(req: ModeRequest):
+    mode = str(req.mode or "").lower()
+    if mode not in ("guide", "drive", "background"):
+        raise HTTPException(
+            400, "mode must be guide, drive or background")
+    cfg = load_config()
+    bound = req.bound_app if req.bound_app is not None else \
+        cfg.get("bound_app", "")
+    if mode == "background" and not str(bound or "").strip():
+        raise HTTPException(
+            400, "background mode acts in one chosen app; "
+                 "pick the app first")
+    cfg["mode"] = mode
+    cfg["bound_app"] = str(bound or "").strip()[:120]
+    save_config(cfg)
+    return {"ok": True, "mode": mode, "bound_app": cfg["bound_app"]}
+
+
+@app.get("/api/guide")
+def guide_get():
+    return {"board": MANAGER.guide_board.render_spec()}
+
+
+@app.post("/api/guide/draw")
+def guide_draw(req: GuideCommandRequest):
+    try:
+        result = MANAGER.guide_board.apply(req.command)
+    except GuideError as exc:
+        raise HTTPException(400, str(exc))
+    return {"ok": True, "result": result,
+            "board": MANAGER.guide_board.render_spec()}
+
+
+@app.post("/api/guide/clear")
+def guide_clear():
+    removed = MANAGER.guide_board.clear()
+    return {"ok": True, "removed": removed,
+            "board": MANAGER.guide_board.render_spec()}
+
+
+@app.post("/api/guide/pause")
+def guide_pause(req: HoverRequest):
+    MANAGER.guide_board.set_paused(req.hovering)
+    return {"ok": True, "paused": MANAGER.guide_board.paused,
+            "board": MANAGER.guide_board.render_spec()}
+
+
+@app.post("/api/guide/answer/{card_id}/dismiss")
+def guide_answer_dismiss(card_id: str):
+    removed = MANAGER.guide_board.erase(drawing_id=card_id)
+    return {"ok": bool(removed),
+            "board": MANAGER.guide_board.render_spec()}
+
+
+@app.post("/api/escape")
+def escape_press():
+    """Esc in the app window: first press dismisses transient
+    drawings and answer cards, second press inside the window
+    stops the run and releases held input."""
+    agent = MANAGER.agent
+    if agent is not None and MANAGER.state.get("running"):
+        return {"ok": True, **agent.press_escape()}
+    from .modes import StopController
+    controller = getattr(MANAGER, "_stop_controller", None)
+    if controller is None:
+        controller = MANAGER._stop_controller = StopController()
+    outcome = controller.press_escape()
+    if outcome["action"] == "stop_all":
+        MANAGER.guide_board.clear()
+        MANAGER.trip_kill()
+    else:
+        MANAGER.guide_board.clear(only_transient=True)
+    return {"ok": True, **outcome,
+            "board": MANAGER.guide_board.render_spec()}
+
+
+@app.post("/api/takeover/resume")
+def takeover_resume():
+    agent = MANAGER.agent
+    if agent is None:
+        return {"ok": True, "paused": False}
+    return {"ok": True, **agent.resume_takeover()}
+
+
+@app.post("/api/confirmations/{cid}/hover")
+def confirmation_hover(cid: str, req: HoverRequest):
+    return MANAGER.confirmation_hover(cid, req.hovering)
+
+
+@app.get("/api/compact")
+def compact_get():
+    cfg = load_config()
+    gate = disclosure_gate(cfg)
+    recent = [{"title": t["title"], "status": t["status"]}
+              for t in MANAGER.tasks[-5:]][::-1]
+    status_payload = {
+        "state": MANAGER.state,
+        "progress": MANAGER.progress_payload(),
+        "pending_confirmation": bool(MANAGER.pending)}
+    return compact_surface(
+        status=status_payload, recent_tasks=recent,
+        mode=cfg.get("mode", "drive"),
+        recipient=gate["recipient"], platform=_platform_name())
+
+
+_subscription_cache = {"ts": 0.0, "value": None}
+
+
+@app.get("/api/subscriptions")
+def subscriptions_get(refresh: bool = False):
+    """Sign-in cards for the plan providers. Cached briefly: the
+    check asks each CLI, and Settings polls."""
+    now = time.time()
+    if not refresh and _subscription_cache["value"] is not None \
+            and now - _subscription_cache["ts"] < 30:
+        return {"providers": _subscription_cache["value"]}
+    from .subscription import subscription_status
+    cfg = load_config()
+    stored = cfg.get("providers") or {}
+    out = []
+    for entry in subscription_status():
+        pid = entry["provider"]
+        entry = {**entry,
+                 "model": (stored.get(pid) or {}).get("model", ""),
+                 "binary_path": (stored.get(pid) or {}).get(
+                     "binary_path", ""),
+                 "sign_in_hint": SUBSCRIPTION_REGISTRY[pid][
+                     "sign_in_hint"],
+                 "recipient": SUBSCRIPTION_REGISTRY[pid][
+                     "recipient"]}
+        out.append(entry)
+    _subscription_cache.update(ts=now, value=out)
+    return {"providers": out}
+
+
+@app.get("/api/catalog/{pid}")
+def catalog_get(pid: str, refresh: bool = False,
+                vision: bool | None = None,
+                tools: bool | None = None,
+                tested_only: bool = False, q: str = ""):
+    cfg = load_config()
+    if pid in SUBSCRIPTION_REGISTRY:
+        return {"provider": pid, "models": [], "source": "plan",
+                "fetched_at": None, "error": None,
+                "note": "The signed-in CLI picks its model; "
+                        "type a model name in Settings to "
+                        "override it."}
+    if pid not in PROVIDER_REGISTRY:
+        raise HTTPException(404, "unknown provider")
+    from .catalog import ModelCatalog, filter_models
+    stored = (cfg.get("providers") or {}).get(pid) or {}
+    catalog = ModelCatalog(DATA_DIR)
+    result = catalog.models(
+        pid, api_key=stored.get("api_key", ""),
+        base_url=stored.get("base_url", ""), refresh=refresh)
+    result["models"] = filter_models(
+        result["models"], vision=vision, tools=tools,
+        tested_only=tested_only, query=q)
+    result["provider"] = pid
+    return result
+
+
+class VoiceSettingsRequest(BaseModel):
+    stt_provider: str | None = None
+    language: str | None = None
+    microphone: str | None = None
+    tts_voice: str | None = None
+    tts_rate: float | None = None
+    push_to_talk: str | None = None
+    provider: str | None = None
+    api_key: str | None = None
+    model: str | None = None
+    base_url: str | None = None
+
+
+@app.get("/api/voice/settings")
+def voice_settings_get():
+    cfg = load_config()
+    voice_cfg = cfg.get("voice") or {}
+    status = voice.voice_providers_status(
+        voice_cfg.get("providers") or {})
+    spoken = voice.spoken_reply_settings(
+        voice=voice_cfg.get("tts_voice", ""),
+        rate=voice_cfg.get("tts_rate", 1.0))
+    return {"settings": public_config(cfg).get("voice") or {},
+            "status": status, "spoken_reply": spoken}
+
+
+@app.post("/api/voice/settings")
+def voice_settings_save(req: VoiceSettingsRequest):
+    cfg = load_config()
+    voice_cfg = dict(cfg.get("voice") or {})
+    providers = dict(voice_cfg.get("providers") or {})
+    if req.stt_provider is not None:
+        provider = req.stt_provider.strip().lower()
+        if provider not in ("local", "") and provider not in \
+                voice.STT_PROVIDERS:
+            raise HTTPException(
+                400, f"unknown speech-to-text provider: {provider}")
+        voice_cfg["stt_provider"] = provider or "local"
+    if req.language is not None:
+        try:
+            voice_cfg["language"] = voice.validate_language(
+                req.language)
+        except voice.VoiceError as exc:
+            raise HTTPException(400, str(exc))
+    if req.microphone is not None:
+        voice_cfg["microphone"] = req.microphone.strip()[:120]
+    if req.tts_voice is not None:
+        voice_cfg["tts_voice"] = req.tts_voice.strip()[:120]
+    if req.tts_rate is not None:
+        if not 0.5 <= req.tts_rate <= 2.0:
+            raise HTTPException(
+                400, "tts_rate must be 0.5 to 2.0")
+        voice_cfg["tts_rate"] = req.tts_rate
+    if req.push_to_talk is not None:
+        combo = req.push_to_talk.strip()
+        if combo:
+            try:
+                parse_combo(combo)
+            except ValueError as exc:
+                raise HTTPException(400, f"push_to_talk: {exc}")
+        voice_cfg["push_to_talk"] = combo
+    if req.provider:
+        pid = req.provider.strip().lower()
+        if pid not in voice.STT_PROVIDERS:
+            raise HTTPException(
+                400, f"unknown speech-to-text provider: {pid}")
+        stored = dict(providers.get(pid) or {})
+        if req.api_key is not None and req.api_key.strip():
+            stored["api_key"] = req.api_key.strip()
+        if req.model is not None:
+            stored["model"] = req.model.strip()
+        if req.base_url is not None:
+            base = req.base_url.strip().rstrip("/")
+            if base and not base.startswith(
+                    ("http://", "https://")):
+                raise HTTPException(
+                    400, "base_url must start with http:// "
+                         "or https://")
+            stored["base_url"] = base
+        providers[pid] = stored
+    voice_cfg["providers"] = providers
+    cfg["voice"] = voice_cfg
+    save_config(cfg)
+    return {"ok": True,
+            "settings": public_config(cfg).get("voice") or {}}
+
+
+@app.get("/api/runs/{run_id}/copy-log")
+def run_copy_log(run_id: str):
+    """Plain-text log for copying into a bug report: goal, mode,
+    steps, risk verdicts and the timing table. Secrets are
+    scrubbed and the text is bounded."""
+    from .protocol import TimingBreakdown
+    from .safety import scrub_secrets
+    run_dir = _safe_run_dir(run_id)
+    path = os.path.join(run_dir, "log.jsonl")
+    if not os.path.isfile(path):
+        raise HTTPException(404, "run not found")
+    events = read_log(path)
+    start_ev = next((e for e in events
+                     if e["kind"] == "run_start"), {})
+    lines = [
+        f"DeskDora run {run_id}",
+        f"Goal: {start_ev.get('goal', '')}",
+        f"Planner: {planner_display(start_ev.get('planner_mode'))}",
+        f"Source: {start_ev.get('source', 'ui')}",
+        "",
+    ]
+    timing = TimingBreakdown()
+    for event in events:
+        kind = event.get("kind")
+        if kind == "plan":
+            lines.append(
+                f"Plan: {len(event.get('steps') or [])} steps")
+        elif kind == "instant_command":
+            lines.append("Instant command, no model call")
+        elif kind == "step_result":
+            mark = "ok" if event.get("ok") else "failed"
+            detail = event.get("detail") or event.get("error") or ""
+            lines.append(
+                f"Step {event.get('index')}: {mark} - {detail}")
+        elif kind == "risk":
+            risk = event.get("risk") or {}
+            lines.append(
+                f"Risk step {event.get('index')}: "
+                f"{risk.get('level')} ({risk.get('score')}) "
+                + "; ".join(risk.get("reasons") or []))
+        elif kind == "confirmation":
+            lines.append(
+                "Confirmation: "
+                + ("approved" if event.get("approved")
+                   else "denied"))
+        elif kind == "timing":
+            timing.record(f"step{event.get('index')}",
+                          act=event.get("act_ms") or 0)
+        elif kind == "run_end":
+            lines.append(
+                f"Result: {event.get('status')} "
+                f"{event.get('answer') or event.get('reason') or ''}")
+    lines += ["", "Timing:", timing.format_table()]
+    text = scrub_secrets("\n".join(lines))
+    if len(text) > 20000:
+        text = text[:20000] + "\n[trimmed]"
+    return {"id": run_id, "text": text,
+            "timing": timing.summary()}
 
 
 class PullRequest(BaseModel):

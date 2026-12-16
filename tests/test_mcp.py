@@ -74,7 +74,9 @@ def test_tools_list():
     names = {t["name"] for t in tools}
     assert names == {"run_task", "get_status", "list_runs",
                      "get_run_log", "approve_confirmation",
-                     "deny_confirmation", "stop"}
+                     "deny_confirmation", "stop", "observe", "act",
+                     "point", "decide", "set_mode"}
+    assert len(tools) == 12
     for tool in tools:
         assert tool["inputSchema"]["type"] == "object"
         assert tool["description"]
@@ -92,10 +94,13 @@ def test_tool_calls_go_through_the_service_api():
     payload = json.loads(res["result"]["content"][0]["text"])
     assert payload["pending_confirmation"]["id"] == "abc123"
 
-    # Approving with no id resolves the pending one from the service.
+    # Approving through MCP refuses, always: a client cannot
+    # approve its own pending step. Nothing is posted.
     res = rpc(server, "tools/call", {"name": "approve_confirmation"})
-    assert ("POST", "/api/confirmations/abc123",
-            {"approved": True}) in client.calls
+    assert res["result"]["isError"] is True
+    assert "cannot approve" in res["result"]["content"][0]["text"]
+    assert not [c for c in client.calls
+                if c[2] == {"approved": True}]
     res = rpc(server, "tools/call",
               {"name": "deny_confirmation",
                "arguments": {"confirmation_id": "zzz"}})
@@ -152,7 +157,7 @@ def test_stdio_server_against_real_service(tmp_path):
     port = _free_port()
     root = os.path.join(os.path.dirname(__file__), "..")
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.path.join(root, "src")
+    env["PYTHONPATH"] = os.path.join(root, "src") + os.pathsep + env.get("PYTHONPATH", "")
     env["DESKDORA_DATA_DIR"] = str(tmp_path)
     service = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "deskdora.server:app",
@@ -191,7 +196,7 @@ def test_stdio_server_against_real_service(tmp_path):
         ) + "\n")
         proc.stdin.flush()
         res = ask({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        assert len(res["result"]["tools"]) == 7
+        assert len(res["result"]["tools"]) == 12
         res = ask({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                    "params": {"name": "get_status", "arguments": {}}})
         status = json.loads(res["result"]["content"][0]["text"])

@@ -290,6 +290,9 @@ class LinuxWaylandDriver(DesktopDriver):
     implemented = frozenset({
         "observe", "refind", "click", "double_click", "type_text",
         "key", "scroll", "launch", "screenshot", "read_clipboard",
+        "move", "right_click", "middle_click", "multi_click",
+        "drag", "scroll_axes", "hold_key", "release_key",
+        "hold_button", "release_button", "release_all",
     })
     verified_on_hardware = False
     hardware_note = ("Implemented against xdg-desktop-portal; the level "
@@ -322,6 +325,24 @@ class LinuxWaylandDriver(DesktopDriver):
 
     def refind(self, element):
         return perception.refind(element)
+
+    def press_element(self, element):
+        if not perception.press_element(element):
+            raise DriverError(
+                "background press did not run on that element")
+        return True
+
+    def set_value(self, element, text):
+        if not perception.set_element_value(element, text):
+            raise DriverError(
+                "background set-value did not run on that element")
+        return True
+
+    def focus_element(self, element):
+        if not perception.focus_element(element):
+            raise DriverError(
+                "background focus did not run on that element")
+        return True
 
     # -- launch / clipboard -------------------------------------------------
     def launch(self, command):
@@ -367,6 +388,7 @@ class LinuxWaylandDriver(DesktopDriver):
         src = urllib.request.url2pathname(urllib.parse.urlparse(uri).path)
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         shutil.copyfile(src, path)
+        actions.strip_image_metadata(path)
         self.last_screenshot_via = "Screenshot portal"
         return path
 
@@ -424,6 +446,7 @@ class LinuxWaylandDriver(DesktopDriver):
             raise DriverError(f"ScreenCast frame capture failed: {err}")
         if not os.path.exists(path) or os.path.getsize(path) == 0:
             raise DriverError("ScreenCast capture produced no frame")
+        actions.strip_image_metadata(path)
         self.last_screenshot_via = "ScreenCast portal + PipeWire"
         return path
 
@@ -476,8 +499,84 @@ class LinuxWaylandDriver(DesktopDriver):
 
     def scroll(self, x, y, direction="down"):
         self._move(x, y)
-        dy = 3.0 if direction == "down" else -3.0
-        self._notify("NotifyPointerAxis", "(oa{sv}dd)", 0.0, dy)
+        dy = {"down": 3.0, "up": -3.0}.get(direction, 0.0)
+        dx = {"right": 3.0, "left": -3.0}.get(direction, 0.0)
+        self._notify("NotifyPointerAxis", "(oa{sv}dd)", dx, dy)
+
+    def move(self, x, y):
+        self._move(x, y)
+
+    def right_click(self, x, y):
+        self.click(x, y, button=BTN_RIGHT)
+
+    def middle_click(self, x, y):
+        self.click(x, y, button=BTN_MIDDLE)
+
+    def scroll_axes(self, x, y, dx=0, dy=0):
+        self._move(x, y)
+        self._notify("NotifyPointerAxis", "(oa{sv}dd)",
+                     float(dx) / 40.0, float(dy) / 40.0)
+
+    _BUTTONS = {"left": BTN_LEFT, "right": BTN_RIGHT,
+                "middle": BTN_MIDDLE, 1: BTN_LEFT, 2: BTN_MIDDLE,
+                3: BTN_RIGHT}
+
+    def hold_button(self, button="left", x=None, y=None):
+        code = self._BUTTONS.get(button)
+        if code is None:
+            raise CapabilityError(f"unknown mouse button: {button!r}")
+        if x is not None and y is not None:
+            self._move(x, y)
+        self._notify("NotifyPointerButton", "(oa{sv}iu)", code, 1)
+        self._held_buttons = getattr(self, "_held_buttons", set())
+        self._held_buttons.add(code)
+
+    def release_button(self, button="left"):
+        code = self._BUTTONS.get(button)
+        if code is None:
+            raise CapabilityError(f"unknown mouse button: {button!r}")
+        self._notify("NotifyPointerButton", "(oa{sv}iu)", code, 0)
+        getattr(self, "_held_buttons", set()).discard(code)
+
+    def hold_key(self, combo):
+        for part in [p.strip().lower() for p in combo.split("+")
+                     if p.strip()]:
+            code = KEYCODES.get(part)
+            if code is None:
+                raise CapabilityError(
+                    f"no evdev keycode mapping for key {part!r}")
+            self._key_event(code, True)
+            self._held_keys = getattr(self, "_held_keys", set())
+            self._held_keys.add(code)
+
+    def release_key(self, combo):
+        for part in reversed([p.strip().lower()
+                              for p in combo.split("+")
+                              if p.strip()]):
+            code = KEYCODES.get(part)
+            if code is None:
+                raise CapabilityError(
+                    f"no evdev keycode mapping for key {part!r}")
+            self._key_event(code, False)
+            getattr(self, "_held_keys", set()).discard(code)
+
+    def release_all(self):
+        held = {"keys": sorted(getattr(self, "_held_keys", set())),
+                "buttons": sorted(
+                    getattr(self, "_held_buttons", set()))}
+        for code in list(held["keys"]):
+            try:
+                self._key_event(code, False)
+            except Exception:
+                pass
+        for code in list(held["buttons"]):
+            try:
+                self._notify("NotifyPointerButton",
+                             "(oa{sv}iu)", code, 0)
+            except Exception:
+                pass
+        self._held_keys, self._held_buttons = set(), set()
+        return held
 
     def _key_event(self, keycode, pressed):
         self._notify("NotifyKeyboardKeycode", "(oa{sv}uu)",

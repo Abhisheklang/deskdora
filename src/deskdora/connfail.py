@@ -23,7 +23,8 @@ import re
 import threading
 import urllib.request
 
-from .planners import PROVIDER_REGISTRY, make_provider_planner
+from .planners import (PROVIDER_REGISTRY, SUBSCRIPTION_REGISTRY,
+                       make_provider_planner)
 
 CAUSES = {
     "invalid_key": (
@@ -50,6 +51,10 @@ CAUSES = {
     "no_key": (
         "No API key is configured for this provider.",
         "Add the key in Settings → Providers."),
+    "not_signed_in": (
+        "The plan CLI is not installed or not signed in.",
+        "Sign in with the CLI in a terminal, then retry. "
+        "DeskDora never asks for your password."),
     "unknown": (
         "The connection failed.",
         "Check Settings → Providers, then retry."),
@@ -77,6 +82,10 @@ def provider_display(mode, config):
         model = tail_model or providers.get("ollama", {}).get("model") \
             or (config or {}).get("model") or "qwen2.5:1.5b"
         return f"Ollama · {model}"
+    if pid in SUBSCRIPTION_REGISTRY:
+        label = SUBSCRIPTION_REGISTRY[pid]["label"]
+        model = tail_model or providers.get(pid, {}).get("model") or ""
+        return f"{label} · {model}" if model else label
     if pid in PROVIDER_REGISTRY:
         label = PROVIDER_REGISTRY[pid]["label"]
         model = tail_model or providers.get(pid, {}).get("model") \
@@ -97,6 +106,8 @@ def planner_kind(mode, config):
                            PROVIDER_REGISTRY[pid]["protocol"]
                            == "ollama"):
         return "ollama"
+    if pid in SUBSCRIPTION_REGISTRY:
+        return "subscription"
     return "cloud"
 
 
@@ -118,7 +129,10 @@ def classify(message, mode, config):
     """Map a planner error message to a failure payload."""
     text = str(message or "")
     kind = planner_kind(mode, config)
-    if "no API key" in text:
+    if "not signed in" in text or "not installed" in text \
+            or "sign in" in text.lower() and kind == "subscription":
+        cause = "not_signed_in"
+    elif "no API key" in text:
         cause = "no_key"
     elif re.search(r"HTTP 401\b", text):
         cause = "invalid_key"
@@ -211,4 +225,19 @@ def preflight(mode, config, timeout=6.0):
         return None
     if kind == "ollama":
         return _probe_ollama(mode, config, min(timeout, 4.0))
+    if kind == "subscription":
+        # Sign-in status only; a preflight must not spend a plan
+        # request before the run the user asked for.
+        pid, _model = _split_mode(mode)
+        providers = (config or {}).get("providers") or {}
+        try:
+            planner = make_provider_planner(
+                pid, dict(providers.get(pid, {})))
+            status = planner.sign_in_status()
+        except Exception as exc:
+            return classify(str(exc), mode, config)
+        if status.get("installed") and status.get("signed_in"):
+            return None
+        return payload(mode, config, "not_signed_in",
+                       raw=status.get("detail", ""))
     return _probe_cloud(mode, config, timeout)

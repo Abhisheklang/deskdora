@@ -40,7 +40,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
   color-scheme:dark;
   --void:#040404; --rail:#060807; --panel:#0A0B0A; --panel2:#101110; --panel3:#171816;
   --line:rgba(92,92,91,.28); --line-soft:rgba(92,92,91,.14);
-  --text:#F4F4F4; --text2:#9E9F9F; --text3:#5C5C5B;
+  --text:#F4F4F4; --text2:#9E9F9F; --text3:#8E8F8B;
   --lime:#CEDE62; --lime-live:#DAF64C; --lime-dim:#A4AF45;
   /* "-ink" tokens: the accent used AS text/icon/border on a
      surface (fills keep the bright values above).  Identical to
@@ -763,6 +763,27 @@ input[type=text],textarea{font-family:var(--ui)}
   color:var(--text);font-size:14px;cursor:pointer}
 @media (max-width:640px){.perm-banner{padding:14px}
   .perm-banner h2{font-size:19px}}
+
+.recipient-line{font-size:13px;color:var(--text2);margin-top:10px}
+.recipient-line.remote{color:var(--bad)}
+.guide-panel,.compact-panel{border:1px solid var(--line);border-radius:6px;
+  padding:14px 16px;background:var(--panel);margin-top:12px}
+.guide-draw{font-size:13.5px;color:var(--text2);padding:6px 0;
+  border-bottom:1px solid var(--line)}
+.guide-answer{border:1px solid var(--lime);border-radius:6px;
+  padding:12px 14px;margin:10px 0;color:var(--text);white-space:pre-wrap}
+.compact-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;
+  justify-content:space-between}
+.mode-note{font-size:13px;color:var(--text2)}
+#boundAppInput{background:var(--panel);color:var(--text);
+  border:1px solid var(--line);border-radius:4px;padding:9px 12px;
+  min-width:150px}
+.disclosure-text{white-space:pre-wrap;max-height:46vh;overflow:auto;
+  font-size:13.5px;line-height:1.55;color:var(--text2);
+  border:1px solid var(--line);border-radius:6px;padding:14px}
+.timing-table{white-space:pre-wrap;font-size:12.5px;color:var(--text2)}
+@media (max-width:640px){.guide-panel,.compact-panel{padding:12px}
+  #boundAppInput{min-width:120px;flex:1}}
 </style>
 </head>
 <body>
@@ -821,6 +842,7 @@ input[type=text],textarea{font-family:var(--ui)}
     <div class="ts-name" id="tsName">Command</div>
     <div class="ts-right">
       <span class="ts-planner" id="plannerPill">PLANNER -</span>
+      <span class="ts-planner" id="recipientPill" role="status">ON THIS DEVICE</span>
       <span class="state-pill" id="shareChip" hidden style="color:var(--bad);border-color:var(--bad)"><i style="background:var(--bad)"></i><span>SCREEN SHARED</span></span>
       <span class="ts-clock" id="clock">--:--:--</span>
       <span class="state-pill" id="statePill"><i></i><span id="statePillTxt">IDLE</span></span>
@@ -861,6 +883,9 @@ input[type=text],textarea{font-family:var(--ui)}
           <div class="cmdmeta">
             <span class="mono-lab">Planner</span>
             <div class="dd" id="plannerSelect" data-dd aria-label="Planner"><span data-dd-option data-value="">Auto</span><span data-dd-option data-value="builtin">Built-in</span><span data-dd-option data-value="ollama">Ollama (local LLM)</span></div>
+            <span class="mono-lab" style="margin-left:10px">Mode</span>
+            <div class="dd" id="modeSelect" data-dd aria-label="Mode"><span data-dd-option data-value="guide">Guide - draw and explain</span><span data-dd-option data-value="drive">Drive - act for me</span><span data-dd-option data-value="background">Background - one app, pointer stays put</span></div>
+            <input type="text" id="boundAppInput" placeholder="App for background mode" aria-label="Bound app" hidden>
             <label class="mono-lab" style="margin-left:10px;cursor:pointer"><input type="checkbox" id="dryRunChk" style="accent-color:var(--lime)"> Review plan first</label>
             <label class="mono-lab" style="margin-left:10px;cursor:pointer"><input type="checkbox" id="fastModeChk" style="accent-color:var(--lime)"> Fast mode</label>
             <span class="mono-lab" style="margin-left:10px">Try</span>
@@ -868,6 +893,8 @@ input[type=text],textarea{font-family:var(--ui)}
             <button class="chip" data-goal="Fill the form: name=Ada Lovelace, email=ada@example.org, city=Pune and submit">Fill a form</button>
             <button class="chip" data-goal="Enable event sounds in Appearance settings">Change a setting</button>
           </div>
+          <p class="recipient-line" id="recipientLine" role="status"></p>
+          <p class="mode-note" id="modeNote"></p>
           <p class="voice" id="voiceIdle">&ldquo;Ready when you are.&rdquo;</p>
         </div>
 
@@ -920,6 +947,36 @@ input[type=text],textarea{font-family:var(--ui)}
       <div class="col12">
         <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">LIVE LOG</span><span class="rule"></span><span class="sec-note">EVERY STEP, AS IT HAPPENS</span></div>
         <div class="timeline" id="feed"><div class="tl-empty">No run yet - give DeskDora a task above.</div></div>
+      </div>
+
+      <div class="col12" id="guideSection">
+        <div class="sec-head"><span class="sec-no">04</span><span class="sec-name">GUIDE DRAWINGS</span><span class="rule"></span><span class="sec-note">ESC ONCE CLEARS, ESC TWICE STOPS</span></div>
+        <div class="guide-panel">
+          <div id="guideBoard"><p class="hint">No drawings yet. Guide mode draws here and on the desktop overlay, and never acts.</p></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+            <button class="mini-btn" id="guideClearBtn">CLEAR DRAWINGS</button>
+            <button class="mini-btn" id="guidePauseBtn">PAUSE DRAWINGS</button>
+            <button class="mini-btn" id="takeoverResumeBtn" hidden>RESUME AFTER TAKEOVER</button>
+            <span class="shot-lab" id="takeoverMsg"></span>
+          </div>
+        </div>
+        <div class="compact-panel" id="compactPanel" aria-label="Compact surface">
+          <div class="compact-row">
+            <span class="mono-lab" id="compactSurface">COMPACT</span>
+            <span id="compactStatus" class="mode-note">Idle</span>
+            <span id="compactRecipient" class="mode-note"></span>
+          </div>
+          <div class="compact-row" style="margin-top:10px">
+            <span id="compactModes" class="mode-note"></span>
+            <span>
+              <button class="mini-btn" id="compactAskBtn">ASK</button>
+              <button class="mini-btn" id="compactTalkBtn">TALK</button>
+              <button class="mini-btn" id="compactStopBtn">STOP</button>
+              <button class="mini-btn" id="compactOpenBtn">OPEN FULL WINDOW</button>
+            </span>
+          </div>
+          <div id="compactRecent" class="mode-note" style="margin-top:8px"></div>
+        </div>
       </div>
 
       <div class="col12" id="askSection">
@@ -993,6 +1050,8 @@ input[type=text],textarea{font-family:var(--ui)}
           </div>
           <div class="fromrun">
             <button class="mini-btn" id="runUndoBtn">UNDO FILE CHANGES</button>
+            <button class="mini-btn" id="runCopyLogBtn">COPY LOG</button>
+            <span class="shot-lab" id="copyLogMsg"></span>
             <a class="mini-btn" id="runReportLink" href="#" target="_blank" style="text-decoration:none;display:inline-block">EXPORT REPORT</a>
             <span class="shot-lab" id="undoMsg"></span>
           </div>
@@ -1023,7 +1082,13 @@ input[type=text],textarea{font-family:var(--ui)}
             <span class="shot-lab" id="fromTplMsg"></span>
           </div>
         </div>
-        <div class="thread" id="threadFeed"></div>
+        <div>
+          <div class="gap-card" style="margin-bottom:16px">
+            <h3>Timing</h3>
+            <div class="timing-table" id="runTiming">Open a run to see where its time went.</div>
+          </div>
+          <div class="thread" id="threadFeed"></div>
+        </div>
       </div>
     </div>
   </section>
@@ -1493,6 +1558,103 @@ input[type=text],textarea{font-family:var(--ui)}
     </div>
 
     <div style="margin-top:38px">
+    <div style="margin-top:38px" id="settingsModes">
+      <div class="sec-head"><span class="sec-no">12</span><span class="sec-name">MODES AND SAFETY</span><span class="rule"></span><span class="sec-note">CONFIRMATION CANNOT BE SWITCHED OFF</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Mode</span>
+          <span><div class="dd" id="cfgMode" data-dd aria-label="Mode"><span data-dd-option data-value="guide">Guide - draw and explain, never act</span><span data-dd-option data-value="drive">Drive - act with pointer and keyboard</span><span data-dd-option data-value="background">Background - one app, pointer stays put</span></div></span>
+          <span class="hint">Guide refuses acting steps. Background only uses element actions in the bound app, with no foreground fallback.</span></div>
+        <div class="frow2"><span class="mono-lab">Bound app</span>
+          <input type="text" id="cfgBoundApp" placeholder="App name for background mode">
+          <span class="hint">Required for background mode.</span></div>
+        <div class="frow2"><span class="mono-lab">Confirmation countdown</span>
+          <span><div class="dd" id="cfgCountdown" data-dd aria-label="Confirmation countdown"><span data-dd-option data-value="15">15 seconds</span><span data-dd-option data-value="30">30 seconds</span><span data-dd-option data-value="60">60 seconds</span><span data-dd-option data-value="120">120 seconds</span></div></span>
+          <span class="hint">Hovering the confirmation pauses the countdown. Running out means no.</span></div>
+        <div class="frow2"><span class="mono-lab">Takeover tolerance</span>
+          <span><div class="dd" id="cfgTakeover" data-dd aria-label="Takeover tolerance"><span data-dd-option data-value="0">Any movement pauses</span><span data-dd-option data-value="8">8 pixels</span><span data-dd-option data-value="24">24 pixels</span><span data-dd-option data-value="60">60 pixels</span></div></span>
+          <span class="hint">Moving the pointer further than this during a run pauses it until you resume.</span></div>
+        <div class="frow2"><span class="mono-lab">Streaming steps</span>
+          <label class="switch"><input type="checkbox" id="cfgStreaming"><i></i></label>
+          <span class="hint">Run each validated step as the planner streams it, through the same checks.</span></div>
+        <div class="frow2"><span class="mono-lab">Instant commands</span>
+          <label class="switch"><input type="checkbox" id="cfgInstant"><i></i></label>
+          <span class="hint">Short commands such as scroll down, next tab and open calculator run without a model call.</span></div>
+        <div class="frow2"><span class="mono-lab">Compact surface</span>
+          <label class="switch"><input type="checkbox" id="cfgCompact"><i></i></label>
+          <span class="hint">Tray or menu bar where the desktop has one, compact window where it does not.</span></div>
+        <div class="frow2"><span class="mono-lab"></span>
+          <span><button class="pill-btn lime" id="modeSave">SAVE MODE SETTINGS</button>
+          <span class="shot-lab" id="modeMsg" style="margin-left:12px"></span></span></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px" id="settingsDisclosure">
+      <div class="sec-head"><span class="sec-no">13</span><span class="sec-name">WHAT IS SENT, AND TO WHOM</span><span class="rule"></span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Recipient</span>
+          <span class="set-note" id="disclosureRecipient">Loading.</span></div>
+        <div class="frow2"><span class="mono-lab">Consent</span>
+          <span class="set-note" id="disclosureState">Loading.</span></div>
+        <div class="frow2"><span class="mono-lab"></span>
+          <span><button class="pill-btn ghosty" id="disclosureShow">READ THE DISCLOSURE</button>
+          <button class="pill-btn ghosty" id="disclosureWithdraw">WITHDRAW CONSENT</button>
+          <span class="shot-lab" id="disclosureMsg" style="margin-left:12px"></span></span></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px" id="settingsSubscriptions">
+      <div class="sec-head"><span class="sec-no">14</span><span class="sec-name">PLAN PROVIDERS</span><span class="rule"></span><span class="sec-note">YOUR SIGNED-IN CLI, NO API KEY</span></div>
+      <div class="form-rows" id="subscriptionCards">
+        <p class="hint">Checking sign-in state.</p>
+      </div>
+    </div>
+
+    <div style="margin-top:38px" id="settingsCatalog">
+      <div class="sec-head"><span class="sec-no">15</span><span class="sec-name">MODEL CATALOG</span><span class="rule"></span><span class="sec-note">CACHED FOR A DAY</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Vision</span>
+          <span><div class="dd" id="catVision" data-dd aria-label="Vision filter"><span data-dd-option data-value="">Any</span><span data-dd-option data-value="true">Can see images</span><span data-dd-option data-value="false">Text only</span></div></span></div>
+        <div class="frow2"><span class="mono-lab">Tools</span>
+          <span><div class="dd" id="catTools" data-dd aria-label="Tools filter"><span data-dd-option data-value="">Any</span><span data-dd-option data-value="true">Tool calling</span><span data-dd-option data-value="false">No tool calling</span></div></span></div>
+        <div class="frow2"><span class="mono-lab">Tested only</span>
+          <label class="switch"><input type="checkbox" id="catTested"><i></i></label></div>
+        <div class="frow2"><span class="mono-lab">Search</span>
+          <input type="text" id="catQuery" placeholder="Filter model names"></div>
+        <div class="frow2"><span class="mono-lab"></span>
+          <span><button class="pill-btn ghosty" id="catLoad">LOAD CATALOG FOR SELECTED PROVIDER</button>
+          <span class="shot-lab" id="catMsg" style="margin-left:12px"></span></span></div>
+        <div id="catList"></div>
+      </div>
+    </div>
+
+    <div style="margin-top:38px" id="settingsVoice">
+      <div class="sec-head"><span class="sec-no">16</span><span class="sec-name">VOICE</span><span class="rule"></span><span class="sec-note">LOCAL BY DEFAULT</span></div>
+      <div class="form-rows">
+        <div class="frow2"><span class="mono-lab">Transcription</span>
+          <span><div class="dd" id="voiceStt" data-dd aria-label="Transcription provider"></div></span>
+          <span class="hint" id="voiceRecipient"></span></div>
+        <div class="frow2"><span class="mono-lab">Language</span>
+          <span><div class="dd" id="voiceLanguage" data-dd aria-label="Speech language"></div></span></div>
+        <div class="frow2"><span class="mono-lab">Microphone</span>
+          <span><div class="dd" id="voiceMic" data-dd aria-label="Microphone"></div></span>
+          <span class="hint" id="voiceMicNote"></span></div>
+        <div class="frow2"><span class="mono-lab">Push to talk</span>
+          <input type="text" id="voicePtt" placeholder="Ctrl+Alt+Space">
+          <span class="hint">Hold to talk where the desktop allows a global shortcut. Esc twice stops a run.</span></div>
+        <div class="frow2"><span class="mono-lab">Spoken reply voice</span>
+          <input type="text" id="voiceTtsVoice" placeholder="Default voice"></div>
+        <div class="frow2"><span class="mono-lab">Spoken reply rate</span>
+          <span><div class="dd" id="voiceTtsRate" data-dd aria-label="Spoken reply rate"><span data-dd-option data-value="0.75">Slower</span><span data-dd-option data-value="1">Normal</span><span data-dd-option data-value="1.25">Faster</span><span data-dd-option data-value="1.5">Fastest</span></div></span></div>
+        <div class="frow2"><span class="mono-lab">Provider key</span>
+          <input type="password" id="voiceKey" placeholder="Only for a cloud transcription provider" autocomplete="off">
+          <span class="hint" id="voiceKeyState"></span></div>
+        <div class="frow2"><span class="mono-lab"></span>
+          <span><button class="pill-btn lime" id="voiceSave">SAVE VOICE SETTINGS</button>
+          <button class="pill-btn ghosty" id="voiceTestSay">TEST SPOKEN REPLY</button>
+          <span class="shot-lab" id="voiceMsg" style="margin-left:12px"></span></span></div>
+      </div>
+    </div>
+
       <div class="sec-head"><span class="sec-no">11</span><span class="sec-name">BACKUP</span><span class="rule"></span><span class="sec-note">YOUR SETUP, IN ONE FILE</span></div>
       <div class="form-rows">
         <div class="frow2"><span class="mono-lab">Export</span>
@@ -1583,7 +1745,22 @@ input[type=text],textarea{font-family:var(--ui)}
       <button class="m-confirm" id="confirmYes">Confirm: do it</button>
       <button class="m-cancel" id="confirmNo">CANCEL: STOP THE RUN</button>
     </div>
-    <p class="m-note">NO ANSWER IN 5 MINUTES = NO</p>
+    <p class="m-step" id="confirmRisk"></p>
+    <p class="m-note" id="confirmCountdown">NO ANSWER BEFORE THE COUNTDOWN ENDS = NO. HOVER TO PAUSE IT. ENTER CONFIRMS, ESC CANCELS.</p>
+  </div>
+</div>
+
+<!-- ======================= DISCLOSURE CONSENT ======================= -->
+<div class="modal" id="disclosureModal" role="dialog" aria-modal="true" aria-labelledby="disclosureQ">
+  <div class="modal-panel" style="max-width:680px">
+    <div class="m-eyebrow">BEFORE ANYTHING IS SENT</div>
+    <p class="m-question" id="disclosureQ">What leaves this computer</p>
+    <div class="disclosure-text" id="disclosureText"></div>
+    <div class="m-actions" style="flex-wrap:wrap">
+      <button class="m-confirm" id="disclosureAccept">I agree</button>
+      <button class="m-cancel" id="disclosureDecline">NOT NOW</button>
+    </div>
+    <p class="m-note">THERE IS NO SKIP PAST THIS FOR A REMOTE PLANNER</p>
   </div>
 </div>
 
@@ -1674,6 +1851,9 @@ input[type=text],textarea{font-family:var(--ui)}
           exactly what happened - and the stop control is always on
           screen when you want to stop a run.</p>
         <p class="hint">You can adjust how often it asks per kind of task later, in Settings. Money actions always ask.</p>
+        <p><strong>What is sent, and to whom.</strong> <span id="wizRecipient">On this device: nothing is sent.</span></p>
+        <div class="disclosure-text" id="wizDisclosure" style="max-height:30vh">Loading the disclosure.</div>
+        <p class="hint">Finishing setup with a remote planner needs your agreement on the disclosure screen. Skipping setup does not skip that.</p>
       </div>
     </section>
 
@@ -2344,6 +2524,7 @@ async function pollStatus() {
   try {
     const st = await (await fetch("/api/status")).json();
     renderPermission(st.permission);
+    renderRecipient(st);
     const fm = $("#fastModeChk");
     if (fm && document.activeElement !== fm)
       fm.checked = !!(st.config || {}).fast_mode;
@@ -2550,6 +2731,17 @@ async function pollStatus() {
       // of the pending step; the raw step data is never shown.
       $("#confirmStep").textContent =
         p.summary || describeStep(p.step) + ".";
+      const risk = p.risk || {};
+      $("#confirmRisk").textContent = risk.level
+        ? "Risk: " + risk.level + " (" + risk.score + ")" +
+          ((risk.reasons || []).length
+            ? " - " + risk.reasons.join("; ") : "")
+        : "";
+      const pill = p.pill || {};
+      $("#confirmCountdown").textContent =
+        "NO ANSWER IN " + Math.ceil(pill.remaining_seconds ??
+          p.countdown_seconds ?? 60) +
+        " SECONDS = NO. HOVER TO PAUSE. ENTER CONFIRMS, ESC CANCELS.";
       setVoice("&ldquo;I've paused - the next step needs your word first.&rdquo;");
     } else modal.classList.remove("open");
   } catch (e) { /* server busy; next poll retries */ }
@@ -2576,6 +2768,9 @@ async function startGoal(goal, planner) {
   if (chk) body.dry_run = chk.checked;
   const vchk = $("#visionFallbackChk");
   if (vchk && vchk.checked) body.allow_vision_fallback = true;
+  if ($("#modeSelect")) body.mode = $("#modeSelect").value;
+  if ($("#boundAppInput") && $("#boundAppInput").value.trim())
+    body.bound_app = $("#boundAppInput").value.trim();
   const res = await fetch("/api/run", { method: "POST",
     headers: {"Content-Type": "application/json",
               "X-DeskDora-Client": "ui"}, body: JSON.stringify(body) });
@@ -2764,6 +2959,7 @@ async function openReplay(id) {
   $("#replayTitle").textContent = id.toUpperCase();
   $("#threadMsg").textContent = "";
   renderThread(data);
+  renderRunTiming(data);
   showShot();
   $("#replayWrap").scrollIntoView({ behavior: REDUCED ? "auto" : "smooth" });
 }
@@ -3887,6 +4083,10 @@ async function loadConfig() {
   $("#featKnowledge").checked = cfg.feature_knowledge !== false;
   $("#featSandbox").checked = cfg.feature_sandbox !== false;
   loadProviders();
+  loadModeSettings(cfg);
+  loadDisclosureSettings();
+  loadSubscriptions();
+  loadVoiceSettings();
   loadAccess();
   loadSandbox();
   loadMcpClient(false);
@@ -4178,8 +4378,11 @@ function fillProviderForm(pid) {
     hasKey = !!st.has_key; last4 = st.key_last4 || "";
     keyOptional = !!spec.key_optional;
     models = provFetched[pid] || spec.models;
-    $("#provState").textContent = (spec.local ? "Local · " : "") +
-      (PROTOCOL_LABEL[spec.protocol] || spec.protocol);
+    $("#provState").textContent = spec.subscription
+      ? "Plan provider - signed-in CLI, no API key. " +
+        (spec.recipient || "")
+      : (spec.local ? "Local · " : "") +
+        (PROTOCOL_LABEL[spec.protocol] || spec.protocol);
   } else if (custom) {
     model = custom.model; base = custom.base_url;
     hasKey = !!custom.has_key; last4 = custom.key_last4 || "";
@@ -4196,7 +4399,9 @@ function fillProviderForm(pid) {
     $("#provModelCustom").value = model;
   }
   $("#provKey").value = "";
-  $("#provKeyState").textContent = hasKey ? "Saved ····" + last4 :
+  $("#provKeyState").textContent = spec && spec.subscription
+    ? "No API key. Sign in with the CLI in a terminal."
+    : hasKey ? "Saved ····" + last4 :
     (keyOptional ? "No key needed" : "No key saved");
   $("#provMsg").textContent = "";
   if (spec && spec.protocol === "ollama")
@@ -4511,6 +4716,7 @@ function wizShow(n) {
   $("#wizSkip").hidden = n === 4;
   $("#wizNext").textContent = n === 3 ? "FINISH"
     : (n === 4 ? "START USING DESKDORA" : "CONTINUE");
+  if (n === 3) loadWizardDisclosure();
   if (n === 4) wizFinishSummary();
   $("#wizard").scrollTop = 0;
 }
@@ -4563,8 +4769,17 @@ async function wizFlush(done) {
   }
   const patch = { user_name: $("#wizName").value.trim() };
   if (WIZ.plannerChosen) patch.planner = WIZ.plannerChosen;
-  if (done) patch.setup_complete = true;
   await postConfig(patch);
+  if (done) {
+    // Disclosure gate: a remote planner cannot be finished or
+    // skipped past without explicit agreement.
+    try {
+      const gate = await (await fetch("/api/disclosure")).json();
+      if (!gate.allowed) { showDisclosure(gate); return false; }
+    } catch (e) { /* server gate still blocks the run itself */ }
+    await postConfig({setup_complete: true});
+  }
+  return true;
 }
 
 async function wizNext() {
@@ -4572,13 +4787,13 @@ async function wizNext() {
   const n = WIZ.step;
   if (n === 4) { closeWizard(); pollStatus(); return; }
   if (n === 0 || n === 2) await wizFlush(false);
-  if (n === 3) await wizFlush(true);
+  if (n === 3 && !(await wizFlush(true))) return;
   wizShow(n + 1);
 }
 
 async function wizSkip() {
   if (WIZ.pulling || WIZ.importing) return;
-  await wizFlush(true);
+  if (!(await wizFlush(true))) return;
   closeWizard();
   pollStatus();
 }
@@ -5075,6 +5290,350 @@ async function checkFirstRun() {
   } catch (e) { /* no config reachable - no gate */ }
 }
 checkFirstRun();
+
+async function loadWizardDisclosure() {
+  try {
+    const gate = await (await fetch("/api/disclosure")).json();
+    $("#wizRecipient").textContent = gate.recipient
+      ? gate.recipient.indicator : "";
+    $("#wizDisclosure").textContent = gate.disclosure_text || "";
+  } catch (e) { /* run gate still applies */ }
+}
+
+/* ================= modes, guide, disclosure, compact ================= */
+const MODE_NOTES = {
+  guide: "Guide mode draws and explains. It never clicks, types or launches.",
+  drive: "Drive mode acts with the pointer and keyboard, asking before risky steps.",
+  background: "Background mode acts inside the bound app only. The pointer stays put and there is no foreground fallback."
+};
+function renderModeNote() {
+  const mode = $("#modeSelect") ? $("#modeSelect").value : "drive";
+  $("#modeNote").textContent = MODE_NOTES[mode] || "";
+  $("#boundAppInput").hidden = mode !== "background";
+}
+function renderGuide(board) {
+  const el = $("#guideBoard");
+  if (!el || !board) return;
+  const drawings = board.drawings || [];
+  const answers = (board.answers || []).filter(a => !a.dismissed);
+  if (!drawings.length && !answers.length) {
+    el.innerHTML = '<p class="hint">No drawings yet. Guide mode draws here and on the desktop overlay, and never acts.</p>';
+    return;
+  }
+  el.innerHTML =
+    drawings.map(d => `<div class="guide-draw">${esc(d.shape || "drawing")}${d.text ? " - " + esc(d.text) : ""} <span class="hint">${esc(d.aria_label || "")}</span></div>`).join("") +
+    answers.map(a => `<div class="guide-answer">${esc(a.plain_text || a.markdown || a.text || "")}<div style="margin-top:8px"><button class="mini-btn" data-guide-copy="${esc(a.id)}">COPY</button> <button class="mini-btn" data-guide-dismiss="${esc(a.id)}">DISMISS</button></div></div>`).join("");
+  el.querySelectorAll("[data-guide-dismiss]").forEach(btn =>
+    btn.addEventListener("click", async () => {
+      await fetch("/api/guide/answer/" + btn.dataset.guideDismiss + "/dismiss", {method: "POST"});
+      pollStatus();
+    }));
+  el.querySelectorAll("[data-guide-copy]").forEach(btn =>
+    btn.addEventListener("click", () => {
+      const card = answers.find(a => a.id === btn.dataset.guideCopy);
+      if (card && navigator.clipboard)
+        navigator.clipboard.writeText(card.plain_text || card.markdown || card.text || "");
+    }));
+  $("#guidePauseBtn").textContent = board.paused ? "RESUME DRAWINGS" : "PAUSE DRAWINGS";
+}
+function renderCompact(compact, recipient) {
+  if (!compact) return;
+  $("#compactSurface").textContent =
+    (compact.surface || "compact").replace("_", " ").toUpperCase();
+  $("#compactStatus").textContent =
+    (compact.status_line || compact.state || "Idle") +
+    (compact.fallback_reason ? " " + compact.fallback_reason : "");
+  $("#compactRecipient").textContent =
+    recipient ? recipient.indicator : "";
+  $("#compactModes").textContent = (compact.modes || []).map(m =>
+    m.label + (m.selected ? " (current)" : "") +
+    (m.enabled ? "" : " - unavailable")).join(" · ");
+  $("#compactRecent").textContent = (compact.recent_tasks || []).length
+    ? "Recent: " + compact.recent_tasks.map(t => t.title).join(" · ")
+    : "";
+}
+function renderRecipient(st) {
+  const ind = st.recipient_indicator;
+  if (!ind) return;
+  const pill = $("#recipientPill");
+  pill.textContent = ind.scope === "device"
+    ? "ON THIS DEVICE"
+    : "SENDING TO " + String(
+        (st.recipient || {}).label || "PROVIDER").toUpperCase();
+  pill.setAttribute("aria-label", ind.aria_label || ind.text);
+  const line = $("#recipientLine");
+  line.textContent = ind.text;
+  line.classList.toggle("remote", ind.scope !== "device");
+  if (st.mode && $("#modeSelect") &&
+      document.activeElement !== $("#modeSelect"))
+    $("#modeSelect").value = st.mode;
+  if (st.bound_app && document.activeElement !== $("#boundAppInput"))
+    $("#boundAppInput").value = st.bound_app;
+  renderModeNote();
+  renderGuide(st.guide);
+  renderCompact(st.compact, st.recipient);
+  const tk = st.takeover || {};
+  $("#takeoverResumeBtn").hidden = !tk.paused;
+  $("#takeoverMsg").textContent = tk.paused
+    ? "Paused: you took over (" + (tk.reason || "input") + "). Resume when ready."
+    : "";
+  const de = st.state && st.state.disclosure_error;
+  if (de && !de.allowed) showDisclosure(de);
+}
+async function showDisclosure(gate) {
+  let data = gate;
+  if (!data || !data.disclosure_text) {
+    try { data = await (await fetch("/api/disclosure")).json(); }
+    catch (e) { return; }
+  }
+  $("#disclosureText").textContent = data.disclosure_text || "";
+  $("#disclosureModal").classList.add("open");
+}
+$("#disclosureAccept").addEventListener("click", async () => {
+  await fetch("/api/disclosure/accept", {method: "POST"});
+  $("#disclosureModal").classList.remove("open");
+  loadDisclosureSettings(); pollStatus();
+});
+$("#disclosureDecline").addEventListener("click", () =>
+  $("#disclosureModal").classList.remove("open"));
+$("#modeSelect").addEventListener("change", async () => {
+  renderModeNote();
+  await fetch("/api/mode", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({mode: $("#modeSelect").value,
+      bound_app: $("#boundAppInput").value.trim()})});
+  pollStatus();
+});
+$("#boundAppInput").addEventListener("change", async () => {
+  await fetch("/api/mode", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({mode: $("#modeSelect").value,
+      bound_app: $("#boundAppInput").value.trim()})});
+});
+$("#guideClearBtn").addEventListener("click", async () => {
+  await fetch("/api/guide/clear", {method: "POST"}); pollStatus();
+});
+let guidePaused = false;
+$("#guidePauseBtn").addEventListener("click", async () => {
+  guidePaused = !guidePaused;
+  await fetch("/api/guide/pause", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({hovering: guidePaused})});
+  pollStatus();
+});
+$("#takeoverResumeBtn").addEventListener("click", async () => {
+  await fetch("/api/takeover/resume", {method: "POST"}); pollStatus();
+});
+$("#compactStopBtn").addEventListener("click", async () => {
+  await fetch("/api/kill", {method: "POST"}); pollStatus();
+});
+$("#compactAskBtn").addEventListener("click", () => {
+  switchView("run"); $("#askInput").focus();
+});
+$("#compactTalkBtn").addEventListener("click", () => {
+  switchView("settings"); loadVoiceSettings();
+});
+$("#compactOpenBtn").addEventListener("click", () => switchView("run"));
+document.addEventListener("keydown", async (e) => {
+  if (e.key === "Escape") {
+    const modal = $("#confirmModal");
+    if (modal.classList.contains("open")) { answerConfirm(false); return; }
+    await fetch("/api/escape", {method: "POST"}); pollStatus();
+  } else if (e.key === "Enter" &&
+             $("#confirmModal").classList.contains("open") &&
+             document.activeElement.tagName !== "INPUT") {
+    answerConfirm(true);
+  }
+});
+const confirmPanel = document.querySelector("#confirmModal .modal-panel");
+if (confirmPanel) {
+  const hover = async (hovering) => {
+    const cid = $("#confirmModal").dataset.cid;
+    if (!cid) return;
+    await fetch("/api/confirmations/" + cid + "/hover", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({hovering})}).catch(() => {});
+  };
+  confirmPanel.addEventListener("mouseenter", () => hover(true));
+  confirmPanel.addEventListener("mouseleave", () => hover(false));
+}
+
+/* ================= settings: modes, disclosure, plans, catalog, voice ================= */
+async function loadModeSettings(cfg) {
+  cfg = cfg || await (await fetch("/api/config")).json();
+  $("#cfgMode").value = cfg.mode || "drive";
+  $("#cfgBoundApp").value = cfg.bound_app || "";
+  $("#cfgCountdown").value = String(cfg.confirmation_countdown || 60);
+  $("#cfgTakeover").value = String(cfg.takeover_tolerance ?? 8);
+  $("#cfgStreaming").checked = cfg.streaming !== false;
+  $("#cfgInstant").checked = cfg.instant_commands !== false;
+  $("#cfgCompact").checked = cfg.compact_surface !== false;
+  const cat = cfg.catalog || {};
+  $("#catVision").value = cat.vision === null || cat.vision === undefined
+    ? "" : String(cat.vision);
+  $("#catTools").value = cat.tools === null || cat.tools === undefined
+    ? "" : String(cat.tools);
+  $("#catTested").checked = !!cat.tested_only;
+  $("#catQuery").value = cat.query || "";
+}
+$("#modeSave").addEventListener("click", async () => {
+  const body = {mode: $("#cfgMode").value,
+    bound_app: $("#cfgBoundApp").value.trim(),
+    confirmation_countdown: Number($("#cfgCountdown").value),
+    takeover_tolerance: Number($("#cfgTakeover").value),
+    streaming: $("#cfgStreaming").checked,
+    instant_commands: $("#cfgInstant").checked,
+    compact_surface: $("#cfgCompact").checked,
+    catalog: {vision: $("#catVision").value === "" ? null
+                : $("#catVision").value === "true",
+              tools: $("#catTools").value === "" ? null
+                : $("#catTools").value === "true",
+              tested_only: $("#catTested").checked,
+              query: $("#catQuery").value.trim()}};
+  const res = await fetch("/api/config", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body)});
+  $("#modeMsg").textContent = res.ok ? "SAVED" :
+    "REFUSED - " + (await res.text()).slice(0, 90);
+  pollStatus();
+});
+async function loadDisclosureSettings() {
+  try {
+    const data = await (await fetch("/api/disclosure")).json();
+    $("#disclosureRecipient").textContent =
+      data.recipient ? data.recipient.indicator : "";
+    $("#disclosureState").textContent = data.withdrawn
+      ? "Withdrawn. DeskDora will not run until you agree again."
+      : data.allowed
+        ? "Agreed for this recipient."
+        : "Not agreed yet for this recipient. Runs that would send data are blocked.";
+  } catch (e) { /* older server */ }
+}
+$("#disclosureShow").addEventListener("click", () => showDisclosure());
+$("#disclosureWithdraw").addEventListener("click", async () => {
+  await fetch("/api/disclosure/withdraw", {method: "POST"});
+  $("#disclosureMsg").textContent = "WITHDRAWN";
+  loadDisclosureSettings(); pollStatus();
+});
+async function loadSubscriptions() {
+  const el = $("#subscriptionCards");
+  try {
+    const data = await (await fetch("/api/subscriptions")).json();
+    el.innerHTML = (data.providers || []).map(p => `
+      <div class="frow2"><span class="mono-lab">${esc(p.label)}</span>
+        <span class="set-note">${p.installed
+          ? (p.signed_in ? "Signed in. " : "Installed, not signed in. ")
+          : "CLI not found. "}${esc(p.detail || "")}
+          ${p.signed_in ? "" : esc(p.sign_in_hint || "") + "."}
+          <br>${esc(p.recipient || "")}</span></div>`).join("") ||
+      '<p class="hint">No plan providers.</p>';
+  } catch (e) {
+    el.innerHTML = '<p class="hint">Sign-in state could not be read.</p>';
+  }
+}
+$("#catLoad").addEventListener("click", async () => {
+  const pid = $("#provSelect").value;
+  if (!pid) { $("#catMsg").textContent = "PICK A PROVIDER FIRST"; return; }
+  const params = new URLSearchParams();
+  if ($("#catVision").value) params.set("vision", $("#catVision").value);
+  if ($("#catTools").value) params.set("tools", $("#catTools").value);
+  if ($("#catTested").checked) params.set("tested_only", "true");
+  if ($("#catQuery").value.trim()) params.set("q", $("#catQuery").value.trim());
+  $("#catMsg").textContent = "LOADING";
+  try {
+    const data = await (await fetch(
+      "/api/catalog/" + pid + "?" + params)).json();
+    $("#catMsg").textContent = (data.models || []).length +
+      " MODELS · SOURCE " + String(data.source || "").toUpperCase() +
+      (data.error ? " · " + data.error : "");
+    $("#catList").innerHTML = (data.models || []).slice(0, 60).map(m =>
+      `<div class="guide-draw">${esc(m.id)}${m.vision ? " · vision" : ""}${m.tools ? " · tools" : ""}${m.tested ? " · tested" : ""}</div>`).join("") +
+      (data.note ? `<p class="hint">${esc(data.note)}</p>` : "");
+    if ((data.models || []).length) {
+      provFetched[pid] = data.models.map(m => m.id);
+      fillProviderForm(pid);
+    }
+  } catch (e) { $("#catMsg").textContent = "FAILED - no response"; }
+});
+async function loadVoiceSettings() {
+  try {
+    const data = await (await fetch("/api/voice/settings")).json();
+    const settings = data.settings || {};
+    const providers = (data.status || {}).stt_providers || [];
+    ddSetOptions($("#voiceStt"), [
+      {value: "local", label: "Local (offline engine on this machine)"},
+      ...providers.map(p => ({value: p.id,
+        label: p.label + " - sends audio to " + p.recipient}))]);
+    $("#voiceStt").value = settings.stt_provider || "local";
+    const langs = (data.status || {}).languages || ["auto", "en"];
+    ddSetOptions($("#voiceLanguage"),
+      langs.map(code => ({value: code, label: code})));
+    $("#voiceLanguage").value = settings.language || "en";
+    const mics = ((data.status || {}).microphones || {});
+    ddSetOptions($("#voiceMic"), [
+      {value: "", label: "Default microphone"},
+      ...(mics.microphones || []).map(m =>
+        ({value: String(m.id), label: m.name}))]);
+    $("#voiceMic").value = settings.microphone || "";
+    $("#voiceMicNote").textContent = mics.note || "";
+    $("#voicePtt").value = settings.push_to_talk || "";
+    $("#voiceTtsVoice").value = settings.tts_voice || "";
+    $("#voiceTtsRate").value = String(settings.tts_rate || 1);
+    const chosen = providers.find(p => p.id === $("#voiceStt").value);
+    $("#voiceRecipient").textContent = chosen
+      ? "Audio goes to " + chosen.recipient + "."
+      : "Audio stays on this machine.";
+    $("#voiceKeyState").textContent = chosen && chosen.needs_key
+      ? (chosen.key_present ? "A key is present." : "No key saved.")
+      : "No key needed for local transcription.";
+  } catch (e) { /* older server */ }
+}
+$("#voiceStt").addEventListener("change", loadVoiceSettings);
+$("#voiceSave").addEventListener("click", async () => {
+  const body = {stt_provider: $("#voiceStt").value,
+    language: $("#voiceLanguage").value,
+    microphone: $("#voiceMic").value,
+    push_to_talk: $("#voicePtt").value.trim(),
+    tts_voice: $("#voiceTtsVoice").value.trim(),
+    tts_rate: Number($("#voiceTtsRate").value)};
+  if ($("#voiceStt").value !== "local") {
+    body.provider = $("#voiceStt").value;
+    if ($("#voiceKey").value) body.api_key = $("#voiceKey").value;
+  }
+  const res = await fetch("/api/voice/settings", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body)});
+  $("#voiceMsg").textContent = res.ok ? "SAVED" :
+    "REFUSED - " + (await res.text()).slice(0, 90);
+  if (res.ok) { $("#voiceKey").value = ""; loadVoiceSettings(); }
+});
+$("#voiceTestSay").addEventListener("click", async () => {
+  const res = await fetch("/api/voice/say", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({text: "DeskDora spoken reply test."})});
+  const data = await res.json().catch(() => ({}));
+  $("#voiceMsg").textContent = data.ok
+    ? "SPEAKING VIA " + String(data.engine || "").toUpperCase()
+    : "NO SPEECH ENGINE ANSWERED";
+});
+$("#runCopyLogBtn").addEventListener("click", async () => {
+  if (!replayRunId) return;
+  try {
+    const data = await (await fetch(
+      "/api/runs/" + replayRunId + "/copy-log")).json();
+    if (navigator.clipboard)
+      await navigator.clipboard.writeText(data.text || "");
+    $("#copyLogMsg").textContent = "COPIED";
+    if (data.timing) renderRunTiming(data);
+  } catch (e) { $("#copyLogMsg").textContent = "COPY FAILED"; }
+});
+function renderRunTiming(data) {
+  const el = $("#runTiming");
+  if (!el) return;
+  el.textContent = data.timing_table ||
+    JSON.stringify(data.timing || {}, null, 2);
+}
+
 </script>
 </body>
 </html>

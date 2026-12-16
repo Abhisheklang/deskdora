@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in DeskDora does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do not paste API keys,
+        passwords, or screenshots showing private content.
+        For a security problem, use the private route in
+        SECURITY.md instead of a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: DeskDora version
+      placeholder: "For example 3.9.0, or the commit you built from"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux (X11)
+        - Linux (Wayland)
+        - Windows
+        - macOS (Apple silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+  - type: dropdown
+    id: planner
+    attributes:
+      label: Planner in use
+      options:
+        - Built-in
+        - Ollama or another local model
+        - Cloud provider with my own API key
+        - Not sure
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: The task you gave DeskDora and what it did.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence that shows the problem.

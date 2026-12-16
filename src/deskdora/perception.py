@@ -10,6 +10,8 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field, asdict
 
+from .safety import is_denied_app, is_secure_role
+
 try:
     import pyatspi
 except ImportError:  # AT-SPI bindings not installed (e.g. CI, docs builds)
@@ -25,10 +27,13 @@ def _require_pyatspi() -> None:
 
 # Roles worth handing to a planner: things you can click, type into, read,
 # or select.  Pure layout containers are walked but not listed.
+# "password text" is deliberately absent: a secure field is never listed,
+# its value is never read, and nothing under it is walked.  The same rule
+# covers whole password-manager apps, which are never observed at all.
 ACTIONABLE_ROLES = {
     "push button", "toggle button", "check box", "radio button",
     "menu", "menu item", "check menu item", "radio menu item",
-    "text", "password text", "combo box", "list item", "page tab",
+    "text", "combo box", "list item", "page tab",
     "table cell", "link", "icon", "slider", "spin button", "tree item",
     "tab", "tool bar button", "split button", "label",
 }
@@ -59,6 +64,16 @@ class Element:
     text: str = ""             # own text content (truncated)
     path: tuple = ()           # child-index path from the application node
 
+    def __post_init__(self):
+        # Defence in depth for every driver, not only AT-SPI: however an
+        # element was built, a secure field or a password-manager app
+        # carries no value, no description and no editable flag out of
+        # this constructor.  Observation then drops it from the list.
+        if is_secure_role(self.role) or is_denied_app(self.app):
+            self.text = ""
+            self.description = ""
+            self.editable = False
+
     @property
     def center(self):
         return (self.x + self.w // 2, self.y + self.h // 2)
@@ -69,6 +84,10 @@ class Element:
     def to_dict(self):
         d = asdict(self)
         d["path"] = list(self.path)
+        if is_secure_role(self.role) or is_denied_app(self.app):
+            d["text"] = ""
+            d["description"] = ""
+            d["editable"] = False
         return d
 
 
@@ -78,6 +97,24 @@ class Observation:
     windows: list                # list[str] window titles, active first-ish
     texts: dict                  # window title -> visible text (for extraction)
     taken_at: float = 0.0
+
+    def __post_init__(self):
+        # One choke point for every platform driver: secure fields and
+        # password-manager elements never reach a planner, a log, the
+        # companion or a screenshot caption, however they were read.
+        # Survivors are renumbered so [idx] labels stay dense.
+        kept = []
+        for el in self.elements or []:
+            if is_secure_role(getattr(el, "role", "")) \
+                    or is_denied_app(getattr(el, "app", "")):
+                continue
+            el.idx = len(kept)
+            kept.append(el)
+        self.elements = kept
+        self.windows = [w for w in (self.windows or [])
+                        if not is_denied_app(w)]
+        self.texts = {key: value for key, value in (self.texts or {}).items()
+                      if not is_denied_app(key)}
 
     def find(self, role=None, name_contains=None, label_contains=None,
              app_contains=None, exact_name=None):
@@ -108,7 +145,12 @@ class Observation:
                 bits += f" (label: {el.label})"
             if el.editable:
                 bits += " <editable>"
-            if el.text and el.role in ("text", "password text"):
+            # Only plain text values are ever shown.  A secure field is
+            # not in the list at all, and this stays true even if one
+            # is appended by hand after construction.
+            if el.text and el.role == "text" \
+                    and not is_secure_role(el.role) \
+                    and not is_denied_app(el.app):
                 bits += f" = '{el.text[:40]}'"
             lines.append(bits)
         marks = getattr(self, "vision_marks", None)
@@ -175,6 +217,9 @@ def observe(max_depth=14):
             role = node.getRoleName()
         except Exception:
             return
+        if is_secure_role(role):
+            # Never read the name, value or children of a secure field.
+            return
         name = ""
         try:
             name = node.name or ""
@@ -214,7 +259,8 @@ def observe(max_depth=14):
                 role=role, name=name, label=_label_of(node),
                 x=x, y=y, w=w, h=h, actions=acts, editable=editable,
                 focused=focused, sensitive=sensitive,
-                text=_own_text(node) if role in ("text", "password text") else "",
+                # Plain text only.  Password values are never read.
+                text=_own_text(node) if role == "text" else "",
                 path=tuple(path),
             ))
         try:
@@ -250,6 +296,10 @@ def observe(max_depth=14):
         app = desktop.getChildAtIndex(i)
         if app is None:
             continue
+        if is_denied_app(app.name):
+            # A password manager or secure prompt is not observed at
+            # all: no elements, no window title, no extracted text.
+            continue
         walk(app, app.name or f"app{i}", "", [i], 0)
     return Observation(elements=elements, windows=windows, texts=texts,
                        taken_at=time.time())
@@ -263,6 +313,9 @@ def refind(element):
     falls back to a fresh observation search by signature.  Returns a fresh
     Element (current bounds) or None.
     """
+    if is_secure_role(element.role) or is_denied_app(element.app):
+        # Never re-locate a secure field or a denied app for action.
+        return None
     desktop = pyatspi.Registry.getDesktop(0)
     try:
         node = desktop
@@ -277,6 +330,8 @@ def refind(element):
                 break
         if ok and node is not None:
             role = node.getRoleName()
+            if is_secure_role(role):
+                return None
             name = node.name or ""
             if role == element.role and name == element.name:
                 x, y, w, h = _extents(node)
@@ -301,3 +356,68 @@ def refind(element):
             return cand
     matches = obs.find(role=element.role, exact_name=element.name)
     return matches[0] if matches else None
+
+
+def _node_for(element):
+    """The live AT-SPI node for a previously observed element, or
+    None. Secure fields and denied apps resolve to None, always."""
+    _require_pyatspi()
+    if is_secure_role(element.role) or is_denied_app(element.app):
+        return None
+    desktop = pyatspi.Registry.getDesktop(0)
+    node = desktop
+    try:
+        for seg in element.path:
+            if isinstance(seg, tuple) and len(seg) == 3 \
+                    and seg[0] == "cell":
+                node = node.queryTable().getAccessibleAtRowColumn(
+                    seg[1], seg[2])
+            else:
+                node = node.getChildAtIndex(seg)
+            if node is None:
+                return None
+        if is_secure_role(node.getRoleName()):
+            return None
+        if (node.name or "") != element.name:
+            return None
+    except Exception:
+        return None
+    return node
+
+
+def press_element(element):
+    """AT-SPI action on one element (background mode): no pointer
+    movement, no focus change. True when the action ran."""
+    node = _node_for(element)
+    if node is None:
+        return False
+    try:
+        action = node.queryAction()
+        if action.nActions < 1:
+            return False
+        return bool(action.doAction(0))
+    except Exception:
+        return False
+
+
+def set_element_value(element, text):
+    """Set an editable element's text through AT-SPI. Secure
+    fields never resolve, so a password cannot be set this way."""
+    node = _node_for(element)
+    if node is None:
+        return False
+    try:
+        editable = node.queryEditableText()
+        return bool(editable.setTextContents(str(text)))
+    except Exception:
+        return False
+
+
+def focus_element(element):
+    node = _node_for(element)
+    if node is None:
+        return False
+    try:
+        return bool(node.queryComponent().grabFocus())
+    except Exception:
+        return False

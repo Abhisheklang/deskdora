@@ -1,163 +1,210 @@
 name: Release builds
 
+# Manual only. CI builds the four platform packages, writes
+# checksums, an SBOM and a build provenance attestation, and
+# uploads everything to a DRAFT release. Publishing the release
+# is a human step, always: nothing here can publish.
+
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag
+        description: Release tag (for example v3.9.0)
         required: true
-        default: v3.8.1
+        type: string
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
 
 jobs:
   linux-deb:
+    name: Linux .deb
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Build .deb
         run: bash packaging/build-deb.sh "$GITHUB_WORKSPACE/dist"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-deb
           path: dist/*.deb
+          if-no-files-found: error
 
   windows:
+    name: Windows executable
     runs-on: windows-latest
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Install
+      - name: Install (pinned build tool)
         run: |
           pip install -e ".[windows,vision]"
-          pip install pyinstaller
+          pip install "pyinstaller==6.22.3"
       - name: Build executable
         shell: pwsh
         run: |
           "from deskdora.cli import main`nraise SystemExit(main())" | Set-Content entry.py
           pyinstaller --noconfirm --onefile --name deskdora --add-data "src/deskdora/static;deskdora/static" entry.py
           Compress-Archive -Path dist/deskdora.exe -DestinationPath deskdora-windows-x64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
           path: deskdora-windows-x64.zip
+          if-no-files-found: error
 
   macos:
-    needs: [publish]
+    name: macOS Apple silicon (zip and DMG)
     runs-on: macos-latest
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Install
+      - name: Install (pinned build tool)
         run: |
           pip install -e ".[macos,vision]"
-          pip install pyinstaller
-      - name: Build executable
+          pip install "pyinstaller==6.22.3"
+      - name: Build executable, zip and unsigned DMG
         run: |
           printf 'from deskdora.cli import main\nraise SystemExit(main())\n' > entry.py
           pyinstaller --noconfirm --onefile --name deskdora --add-data "src/deskdora/static:deskdora/static" entry.py
-          cd dist && zip ../deskdora-macos-arm64.zip deskdora
-      - name: Attach to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: gh release upload "$TAG" deskdora-macos-arm64.zip --repo "$GITHUB_REPOSITORY" --clobber
+          cd dist && zip ../deskdora-macos-arm64.zip deskdora && cd ..
+          bash .github/scripts/make-dmg.sh dist/deskdora \
+            deskdora-macos-arm64.dmg "${TAG#v}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-arm64
+          path: |
+            deskdora-macos-arm64.zip
+            deskdora-macos-arm64.dmg
+          if-no-files-found: error
 
   macos-intel:
-    needs: [publish]
+    name: macOS Intel (zip and DMG)
     runs-on: macos-15-intel
+    timeout-minutes: 40
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - name: Install
+      - name: Install (pinned build tool)
         run: |
           pip install -e ".[macos,vision]"
-          pip install pyinstaller
-      - name: Build executable
+          pip install "pyinstaller==6.22.3"
+      - name: Build executable, zip and unsigned DMG
         run: |
           printf 'from deskdora.cli import main\nraise SystemExit(main())\n' > entry.py
           pyinstaller --noconfirm --onefile --name deskdora --add-data "src/deskdora/static:deskdora/static" entry.py
           file dist/deskdora
-          cd dist && zip ../deskdora-macos-intel-x64.zip deskdora
-      - name: Attach to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: gh release upload "$TAG" deskdora-macos-intel-x64.zip --repo "$GITHUB_REPOSITORY" --clobber
+          cd dist && zip ../deskdora-macos-intel-x64.zip deskdora && cd ..
+          bash .github/scripts/make-dmg.sh dist/deskdora \
+            deskdora-macos-intel-x64.dmg "${TAG#v}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-intel
+          path: |
+            deskdora-macos-intel-x64.zip
+            deskdora-macos-intel-x64.dmg
+          if-no-files-found: error
 
   publish:
-    needs: [linux-deb, windows]
+    name: Checksums, SBOM, provenance, draft release
+    needs: [linux-deb, windows, macos, macos-intel]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: assets
           merge-multiple: true
-      - name: Create release and upload assets
+      - name: SBOM (SPDX JSON)
+        run: |
+          pip install .
+          python .github/scripts/make_sbom.py assets/deskdora.spdx.json
+      - name: Checksums for every asset
+        working-directory: assets
+        run: |
+          ls -lh
+          for f in *; do
+            [ "$f" = "SHA256SUMS" ] || sha256sum -- "$f"
+          done > SHA256SUMS
+          cat SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - name: Build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "assets/*"
+      - name: Create or update the DRAFT release (never publishes)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
         run: |
-          ls -lh assets
-          cat > notes.md <<'NOTES'
-          DeskDora 3.8.1.
+          VERSION="${TAG#v}"
+          cat > notes.md <<NOTES
+          DeskDora $VERSION.
 
           Desktop agent that operates your computer from tasks you describe in your own words, with confirmation before deleting or sending and an audit log of every action.
 
           Supports Linux, Windows and macOS, including Intel Macs on macOS 12 Monterey and later and Apple silicon Macs.
 
-          What is new in this release:
-          - Clearer status wording in the companion and settings when Ollama, the MCP server or the sandbox is off, with fresh screenshots.
-          - Local vision and OCR fallback when a surface exposes no accessibility elements. Clicks still ask for confirmation.
-          - MCP client, skills and plugins, signed webhooks, a Python SDK.
-          - Demonstration record and replay with a signed receipt, reflection and verification of each step.
-          - Planning with subagents, steering while a task runs, cost caps.
-          - Browser DOM control, memory and document search with citations.
-          - Sandboxed virtual desktop, benchmark harness.
-          - Windows and macOS drivers.
-
           Downloads:
-          - Linux: deskdora_3.8.1_amd64.deb.
-          - Windows: deskdora-windows-x64.zip, unsigned. Windows may show a SmartScreen warning because the executable is not code signed.
-          - macOS Intel: deskdora-macos-intel-x64.zip for Intel Macs, built for macOS 12 Monterey and later, attached to this release. Unsigned and not notarized.
-          - macOS Apple silicon: deskdora-macos-arm64.zip for Apple silicon Macs, attached to this release. Unsigned and not notarized.
-          macOS may block either build on first open; allow it in Privacy and Security settings.
+          - Linux: the .deb package.
+          - Windows: deskdora-windows-x64.zip, unsigned. Windows may show a SmartScreen warning because the executable is not code signed. Click More info, then Run anyway.
+          - macOS Apple silicon: deskdora-macos-arm64.dmg (or the .zip). Unsigned and not notarized.
+          - macOS Intel: deskdora-macos-intel-x64.dmg (or the .zip), built for macOS 12 Monterey and later. Unsigned and not notarized.
 
-          Windows and macOS builds are new and have not had the same on-device testing as Linux.
+          There is no Apple or Windows signing licence behind these builds, so both systems warn on first open. That warning is expected for an unsigned app. On macOS, right-click DeskDora.app and choose Open the first time; the DMG carries a READ-ME-FIRST with the exact steps, including the Accessibility permission DeskDora needs.
 
-          There is no Apple or Windows signing licence behind these builds, so both systems warn on first open. That warning is expected for an unsigned app. Setup per platform:
+          Verify the download before installing. SHA256SUMS covers every file in this release:
+          - Linux: sha256sum --check SHA256SUMS
+          - macOS: shasum -a 256 -c SHA256SUMS
+          - Windows: Get-FileHash on the file, compared with SHA256SUMS.
 
-          Linux:
-          1. Download deskdora_3.8.1_amd64.deb.
-          2. Install it: sudo apt install ./deskdora_3.8.1_amd64.deb
-          3. Start DeskDora from the app grid, or run: deskdora
+          deskdora.spdx.json is the software bill of materials for this release. Every asset also carries a GitHub build provenance attestation: gh attestation verify <file> --repo $GITHUB_REPOSITORY
 
-          Windows:
-          1. Download deskdora-windows-x64.zip and extract deskdora.exe.
-          2. Double-click deskdora.exe. SmartScreen says Windows protected your PC because the file is unsigned.
-          3. Click More info, then Run anyway.
-
-          macOS (Apple silicon: deskdora-macos-arm64.zip; Intel: deskdora-macos-intel-x64.zip):
-          1. Download the zip for your Mac from this release and extract deskdora. Both the Intel and Apple silicon zips are attached to this release.
-          2. Right-click (or Control-click) the deskdora file and choose Open, then confirm Open in the dialog. Do not double-click the first time, Gatekeeper blocks unsigned apps opened that way.
-          3. If macOS still refuses, remove the download quarantine flag in Terminal: xattr -d com.apple.quarantine ./deskdora
-          4. DeskDora also needs Accessibility permission to read and control other apps: System Settings, Privacy and Security, Accessibility, enable your terminal or the deskdora file.
+          Linux install: sudo apt install ./<the .deb file>, then start DeskDora from the app grid or run: deskdora
           NOTES
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DeskDora $TAG" --notes-file notes.md
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "DeskDora $TAG" \
+              --notes-file notes.md --draft
           fi
           gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Draft release $TAG updated. A human publishes it."

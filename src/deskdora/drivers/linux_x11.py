@@ -27,6 +27,24 @@ class LinuxX11Driver(DesktopDriver):
     def refind(self, element):
         return perception.refind(element)
 
+    def press_element(self, element):
+        if not perception.press_element(element):
+            raise DriverError(
+                "background press did not run on that element")
+        return True
+
+    def set_value(self, element, text):
+        if not perception.set_element_value(element, text):
+            raise DriverError(
+                "background set-value did not run on that element")
+        return True
+
+    def focus_element(self, element):
+        if not perception.focus_element(element):
+            raise DriverError(
+                "background focus did not run on that element")
+        return True
+
     def click(self, x, y):
         actions.click(x, y)
 
@@ -41,6 +59,45 @@ class LinuxX11Driver(DesktopDriver):
 
     def scroll(self, x, y, direction="down"):
         actions.scroll(x, y, direction)
+
+    def move(self, x, y):
+        actions.move(x, y)
+
+    def right_click(self, x, y):
+        actions.right_click(x, y)
+
+    def middle_click(self, x, y):
+        actions.middle_click(x, y)
+
+    def multi_click(self, x, y, count=2, button="left"):
+        actions.click(x, y, button=button, count=count)
+
+    def drag(self, x1, y1, x2, y2, button="left", duration=0.45):
+        actions.drag(x1, y1, x2, y2, button=button,
+                     duration=duration)
+
+    def scroll_axes(self, x, y, dx=0, dy=0):
+        actions.scroll_axes(x, y, dx=dx, dy=dy)
+
+    def hold_key(self, combo):
+        actions.hold_key(combo)
+
+    def release_key(self, combo):
+        actions.release_key(combo)
+
+    def hold_button(self, button="left", x=None, y=None):
+        actions.hold_button(button, x=x, y=y)
+
+    def release_button(self, button="left"):
+        actions.release_button(button)
+
+    def release_all(self):
+        held = actions.held_input()
+        actions.release_all()
+        return held
+
+    def pointer_position(self):
+        return actions.pointer_position()
 
     def launch(self, command):
         actions.launch(command, wait=0)

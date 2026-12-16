@@ -325,7 +325,7 @@ def test_wizard_logic_present():
     assert "function openWizard(" in text
     assert "checkFirstRun(" in text
     assert "if (!cfg.setup_complete) openWizard()" in text
-    assert "patch.setup_complete = true" in text
+    assert "setup_complete: true" in text
     # The theme step re-skins live through the same applyTheme the
     # rest of the app uses - not a wizard-only copy.
     assert "applyTheme(b.dataset.wizTheme)" in text

@@ -1,0 +1,9 @@
+# One maintainer owns the tree. The safety, disclosure and
+# release surfaces are listed explicitly so a change there always
+# asks for review, even if ownership widens later.
+* @Abhisheklang
+/src/deskdora/safety.py @Abhisheklang
+/src/deskdora/disclosure.py @Abhisheklang
+/src/deskdora/updater.py @Abhisheklang
+/.github/ @Abhisheklang
+/SECURITY.md @Abhisheklang

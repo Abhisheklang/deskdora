@@ -137,6 +137,11 @@ def distill_dom(raw_elements, limit=200):
         input_type = _clean(raw.get("type"), 30).lower() \
             if tag == "input" else ""
         role = _clean(raw.get("role"), 40).lower()
+        # Password fields are excluded entirely: not listed, not
+        # named, not numbered. The person types their own password.
+        if input_type == "password" or role in (
+                "password text", "password", "secure text field"):
+            continue
         if not role:
             role = _INPUT_ROLES.get(input_type) or \
                 _ROLE_BY_TAG.get(tag, tag or "element")
@@ -184,6 +189,10 @@ _DISTILL_JS = """
     '[contenteditable="true"]';
   const out = [];
   for (const el of document.querySelectorAll(selector)) {
+    // Password fields are never read: no name, no label, no rect.
+    if ((el.getAttribute('type') || '').toLowerCase() === 'password') {
+      continue;
+    }
     const rect = el.getBoundingClientRect();
     const style = window.getComputedStyle(el);
     const visible = rect.width > 0 && rect.height > 0 &&

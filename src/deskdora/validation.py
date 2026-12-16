@@ -38,7 +38,8 @@ import urllib.error
 import urllib.request
 
 from . import connfail
-from .planners import PROVIDER_REGISTRY, make_provider_planner
+from .planners import (PROVIDER_REGISTRY, SUBSCRIPTION_REGISTRY,
+                       make_provider_planner)
 
 
 def _split_mode(mode):
@@ -53,6 +54,8 @@ def _label(pid, config):
     a custom provider's name, else the id itself."""
     if pid in PROVIDER_REGISTRY:
         return PROVIDER_REGISTRY[pid]["label"].replace(" (local)", "")
+    if pid in SUBSCRIPTION_REGISTRY:
+        return SUBSCRIPTION_REGISTRY[pid]["label"]
     for custom in (config or {}).get("custom_providers") or []:
         if custom.get("id") == pid:
             return custom.get("name") or pid
@@ -217,6 +220,27 @@ def validate_planner(mode, config, timeout=6.0):
     customs = config.get("custom_providers") or []
     custom = next((c for c in customs if c.get("id") == pid), None)
 
+    if pid in SUBSCRIPTION_REGISTRY:
+        # Definitive local answer: is the CLI there and signed in?
+        # No model call is made here.
+        try:
+            planner = make_provider_planner(
+                pid, dict(providers.get(pid, {})))
+            status = planner.sign_in_status()
+        except Exception:
+            return None
+        if status.get("installed") and status.get("signed_in"):
+            return None
+        spec = SUBSCRIPTION_REGISTRY[pid]
+        return _payload(
+            "subscription_not_signed_in", mode, config, tail_model,
+            f"{spec['label']} is not ready",
+            status.get("detail") or (
+                "The signed-in CLI could not be confirmed. "
+                "The run didn't start, and nothing was changed."),
+            f"Install the CLI if needed, then "
+            f"{spec['sign_in_hint']}. DeskDora never asks for "
+            "your password.")
     # (a) provider not supported - decided locally, no network.
     if pid not in PROVIDER_REGISTRY and custom is None:
         return _payload(

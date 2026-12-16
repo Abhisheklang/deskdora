@@ -24,7 +24,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 @font-face{font-family:"Inter";src:url("/fonts/inter-600.woff2") format("woff2");font-weight:600;font-display:swap}
 @font-face{font-family:"JetBrains Mono";src:url("/fonts/jetbrains-mono-600.woff2") format("woff2");font-weight:600;font-display:swap}
 :root{color-scheme:dark;--void:#040404;--panel:#0A0B0A;--panel2:#101110;
-  --line:rgba(92,92,91,.28);--text:#F4F4F4;--text2:#9E9F9F;--text3:#5C5C5B;
+  --line:rgba(92,92,91,.28);--text:#F4F4F4;--text2:#9E9F9F;--text3:#8E8F8B;
   --lime:#CEDE62;--lime-live:#DAF64C;--mustard:#ECD06F;--mustard-ink:#ECD06F;
   --ok:#06D6A0;--bad:#EF476F;
   --disp:"Oswald","Arial Narrow",sans-serif;--ui:"Inter",system-ui,sans-serif;
@@ -154,6 +154,8 @@ pre{overflow-wrap:anywhere}
   <span class="pill" id="statePill"><i></i><span id="stateTxt">-</span></span>
   <div class="goal" id="goalText" style="margin-top:12px">No run yet</div>
   <div class="meta" id="plannerLine">-</div>
+  <div class="meta" id="recipientLine" role="status">-</div>
+  <div class="meta" id="modeLine">-</div>
   <div class="bar"><i id="progFill" style="width:0%"></i></div>
   <div class="meta" id="progLine">-</div>
   <div class="event" id="lastEvent">-</div>
@@ -196,6 +198,7 @@ pre{overflow-wrap:anywhere}
   <div class="lab" style="color:var(--mustard)">Confirmation required</div>
   <div class="goal" id="confirmGoal" style="font-size:19px">Allow this action?</div>
   <div class="event" id="confirmStep"></div>
+  <div class="meta" id="confirmRisk"></div>
   <button class="approve" id="approveBtn">Confirm: do it</button>
   <button class="deny" id="denyBtn">DENY: STOP THE RUN</button>
 </div>
@@ -460,6 +463,43 @@ function describeStepPlain(step) {
       "' on the MCP server '" + (step.server || "") + "'.";
     case "browser_goto": return "Open " + (step.url || "") +
       " in the browser.";
+    case "open": return "Open " + (step.name || step.command || "an app") + ".";
+    case "right_click": case "middle_click":
+    case "click_element": case "press_element": case "toggle":
+      return (name ? "Press '" + name + "'." : "Press an element on the screen.");
+    case "right_click_at": case "middle_click_at":
+    case "multi_click_at": case "move":
+      return "Use the pointer at screen position " + step.x + ", " + step.y + ".";
+    case "drag": return "Drag from " + step.x1 + ", " + step.y1 +
+      " to " + step.x2 + ", " + step.y2 + ".";
+    case "type_element": case "set_value":
+      return "Set this text: '" + (step.text || "") + "'" +
+        (name ? " in '" + name + "'." : ".");
+    case "focus_element": return name ? "Focus '" + name + "'."
+      : "Focus an element on the screen.";
+    case "scroll_element": return "Scroll " +
+      (step.direction || "down") + (name ? " in '" + name + "'." : ".");
+    case "hold_key": case "release_key":
+      return (step.action === "hold_key" ? "Hold" : "Release") +
+        " the " + (step.key || "") + " key.";
+    case "hold_button": case "release_button":
+      return (step.action === "hold_button" ? "Hold" : "Release") +
+        " the " + (step.button || "left") + " mouse button.";
+    case "release_all":
+      return "Release every held key and mouse button.";
+    case "inspect": return "Read the screen elements again.";
+    case "say": return "Say: " + (step.text || "") + ".";
+    case "point": return "Point with a guide drawing.";
+    case "draw": return "Draw a " + (step.shape || "mark") + " guide mark.";
+    case "erase": return "Erase a guide drawing.";
+    case "clear": return "Clear the guide drawings.";
+    case "answer": return "Show an answer card.";
+    case "ask": return "Ask you: " + (step.text || "") + ".";
+    case "note": return "Note: " + (step.text || "") + ".";
+    case "task_add": case "task_activate": case "task_done":
+      return "Update the task list: " + (step.text || "") + ".";
+    case "copy_region":
+      return "Copy a region of the screen to the clipboard.";
     case "done": return "Finish the task and report the result.";
     case "fail": return step.reason ? "Stop the task. The reason given is: " + step.reason + "."
       : "Stop the task.";
@@ -533,6 +573,13 @@ async function poll() {
       ? "PLANNER " + prog.planner_display.toUpperCase() +
         (prog.source ? " · VIA " + prog.source.toUpperCase() : "")
       : "-";
+    $("#recipientLine").textContent = st.recipient_indicator
+      ? st.recipient_indicator.text : "-";
+    $("#modeLine").textContent = "MODE " +
+      String(st.mode || "drive").toUpperCase() +
+      (st.bound_app ? " · " + st.bound_app : "") +
+      (st.takeover && st.takeover.paused
+        ? " · PAUSED, YOU TOOK OVER" : "");
     $("#progFill").style.width = (prog.percent || 0) + "%";
     let progTxt = "-";
     if (prog.running) {
@@ -576,6 +623,13 @@ async function poll() {
       $("#confirmStep").textContent =
         st.pending_confirmation.summary ||
         describeStepPlain(st.pending_confirmation.step);
+      const risk = st.pending_confirmation.risk || {};
+      const pill = st.pending_confirmation.pill || {};
+      $("#confirmRisk").textContent =
+        (risk.level ? "Risk: " + risk.level + " (" + risk.score + "). " : "") +
+        "No answer in " + Math.ceil(pill.remaining_seconds ??
+          st.pending_confirmation.countdown_seconds ?? 60) +
+        " seconds means no.";
     } else { pendingId = null; card.hidden = true; }
 
     // Each section below is isolated (vibe U3): one failing
