@@ -18,8 +18,6 @@ A walkthrough of the app: describing a task, then History, Memory search, Benchm
 
 ![DeskDora walkthrough, task entry, History, Memory, Benchmark, Settings, Guide and companion](docs/media/deskdora-walkthrough.gif)
 
-Full recording: [deskdora-walkthrough.mp4](docs/media/deskdora-walkthrough.mp4).
-
 ### Screenshots
 
 **History**, every past task as a thread you can reopen:
