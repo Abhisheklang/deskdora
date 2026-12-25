@@ -39,7 +39,9 @@ A config value of the form "$env:NAME" is read from the environment
 at connect time, so secrets stay out of the file.
 """
 from __future__ import annotations
+import logging
 
+import hashlib
 import json
 import os
 import queue
@@ -52,7 +54,9 @@ import urllib.parse
 import urllib.request
 
 from . import __version__
-from .safety import DESTRUCTIVE_NAME_HINTS
+from .safety import DESTRUCTIVE_NAME_HINTS, scrub_secrets
+
+log=logging.getLogger(__name__)
 
 PROTOCOL_VERSION = "2025-03-26"
 MAX_RESULT_CHARS = 20000
@@ -62,8 +66,23 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 DEFAULT_TIMEOUT = 30.0
 
 _MONEY_HINTS = ("pay", "purchase", "buy", "checkout", "check out",
-                "place order", "transfer money", "send money",
-                "donate", "subscribe", "billing", "invoice")
+                "place order", "transfer", "send money",
+                "donate", "subscribe", "billing", "invoice",
+                "charge", "refund", "confirm", "complete")
+# Names/descriptions that mean mutation or exfiltration, whatever
+# hint the server supplies. Read tools that touch files, secrets
+# or the network confirm like writes do.
+_SENSITIVE_HINTS = (
+    "purge", "drop", "delete", "remove", "erase", "truncate",
+    "execute", "run_command", "run command", "shell", "sql",
+    "post", "send", "publish", "upload", "write", "create",
+    "update", "insert", "modify", "password", "secret",
+    "credential", "token", "api_key", "private", "keychain",
+    "vault", "export", "download", "fetch", "http", "request",
+    "read_file", "read file", "get_file", "open_file",
+    "list_directory", "directory", "filesystem", "database",
+    "query", "admin", "grant", "revoke", "install", "deploy",
+)
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 _LOOPBACK = ("127.0.0.1", "localhost", "::1")
@@ -138,8 +157,8 @@ class ServerConfig:
                            f"{self.transport!r}")
         self.enabled = raw.get("enabled") is True
         self.timeout = float(raw.get("timeout") or DEFAULT_TIMEOUT)
-        if not 1 <= self.timeout <= 300:
-            raise McpError(f"{self.name}: timeout must be 1 to 300 seconds")
+        if not 1 <= self.timeout <= 60:
+            raise McpError(f"{self.name}: timeout must be 1 to 60 seconds")
         self.read_only_tools = {str(t) for t in
                                 raw.get("read_only_tools") or []}
         self.mutating_tools = {str(t) for t in
@@ -198,27 +217,37 @@ def load_config(path=None):
 
 
 def tool_is_mutating(server, tool, arguments=None):
-    """Fail-closed verdict on whether a call needs confirmation."""
+    """Fail-closed verdict on whether a call needs confirmation.
+
+    A server-supplied readOnlyHint is never trusted alone: the
+    server marking its own tool read-only is not evidence. Only an
+    exact user read_only_tools entry can make a call non-mutating,
+    and even that loses to destructiveHint, money words, sensitive
+    names and sensitive arguments."""
     name = str(tool.get("name") or "")
+    annotations = tool.get("annotations") or {}
     if name in server.mutating_tools:
         return True
+    if annotations.get("destructiveHint") is True:
+        return True
     haystack = (name + " " + str(tool.get("description") or "")).lower()
+    lowered_name = name.lower().replace("_", " ")
     if any(hint in haystack for hint in _MONEY_HINTS):
+        return True
+    if any(hint in lowered_name for hint in DESTRUCTIVE_NAME_HINTS):
+        return True
+    if any(hint in haystack for hint in _SENSITIVE_HINTS):
         return True
     if arguments:
         blob = json.dumps(arguments, default=str).lower()
         if any(hint in blob for hint in _MONEY_HINTS):
             return True
-    if name in server.read_only_tools:
-        return False
-    annotations = tool.get("annotations") or {}
-    if annotations.get("destructiveHint") is True:
-        return True
-    if annotations.get("readOnlyHint") is True:
-        # A destructive-sounding name beats a read-only claim.
-        lowered = name.lower().replace("_", " ")
-        if any(hint in lowered for hint in DESTRUCTIVE_NAME_HINTS):
+        if any(word in blob for word in (
+                ".ssh", "id_rsa", ".env", "password", "secret",
+                "credential", "token", "private key",
+                "http://", "https://")):
             return True
+    if name in server.read_only_tools:
         return False
     return True
 
@@ -243,8 +272,8 @@ class _StdioTransport:
         try:
             for line in self.proc.stdout:
                 self._lines.put(line)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in mcp_client: %s',_exc)
         self._lines.put(None)
 
     def request(self, payload, timeout):
@@ -283,8 +312,8 @@ class _StdioTransport:
     def close(self):
         try:
             self.proc.stdin.close()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in mcp_client: %s',_exc)
         try:
             self.proc.wait(timeout=3)
         except Exception:
@@ -437,7 +466,8 @@ class McpConnection:
         self._tools = tools
         return tools
 
-    def call_tool(self, name, arguments=None, gate=None):
+    def call_tool(self, name, arguments=None, gate=None,
+                  kill_check=None):
         """Call one tool. Mutating calls must clear the gate.
 
         gate is a ConfirmationGate (has .check) or a plain callable
@@ -457,10 +487,17 @@ class McpConnection:
                      if t["name"] == name), None)
         if tool is None:
             raise McpError(f"{self.server.name} has no tool {name!r}")
+        if kill_check is not None and kill_check():
+            raise McpError("stopped by user before MCP call")
         if tool_is_mutating(self.server, tool, arguments):
             self._confirm(name, arguments, gate)
+        if kill_check is not None and kill_check():
+            raise McpError("stopped by user before MCP call")
         result = self._rpc("tools/call",
                            {"name": name, "arguments": arguments})
+        if kill_check is not None and kill_check():
+            raise McpError("stopped by user during MCP call; "
+                           "result discarded")
         return self._clean_result(result)
 
     def _confirm(self, name, arguments, gate):
@@ -469,12 +506,17 @@ class McpConnection:
                 f"tool {name!r} on {self.server.name} may change "
                 "things and no confirmation gate was supplied; "
                 "refusing to call it")
+        canonical = json.dumps(arguments, sort_keys=True,
+                               default=str)
+        digest = hashlib.sha256(canonical.encode()).hexdigest()
         step = {"action": "mcp_tool_call", "server": self.server.name,
-                "tool": name,
-                "arguments": _sanitise_value(arguments)}
+                "tool": name, "arguments": arguments,
+                "arguments_sha256": digest}
+        # Full canonical arguments, never truncated: what the
+        # human approves is exactly what the RPC sends.
         description = (f"Call MCP tool {name} on server "
                        f"{self.server.name} with arguments "
-                       f"{json.dumps(step['arguments'])[:500]}")
+                       f"{canonical} (sha256 {digest[:16]})")
         if hasattr(gate, "check"):
             approved = gate.check(step, description,
                                   requires_confirmation=True)
@@ -493,7 +535,7 @@ class McpConnection:
             elif isinstance(item, dict):
                 texts.append(f"[{item.get('type', 'content')} content "
                              "not shown]")
-        text = sanitise_text("\n".join(texts))
+        text = scrub_secrets(sanitise_text("\n".join(texts)))
         truncated = "truncated by DeskDora" in text
         return {"text": text,
                 "structured": _sanitise_value(
@@ -505,8 +547,8 @@ class McpConnection:
     def close(self):
         try:
             self.transport.close()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in mcp_client: %s',_exc)
 
 
 class McpClientManager:
@@ -559,9 +601,9 @@ class McpClientManager:
         return out
 
     def call_tool(self, server_name, tool_name, arguments=None,
-                  gate=None):
+                  gate=None, kill_check=None):
         return self.connect(server_name).call_tool(
-            tool_name, arguments, gate=gate)
+            tool_name, arguments, gate=gate, kill_check=kill_check)
 
     def close_all(self):
         for conn in self._connections.values():

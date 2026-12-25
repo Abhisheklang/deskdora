@@ -124,7 +124,7 @@ def test_propose_click_always_needs_confirmation():
     assert vision.execute_proposed_click(
         step, deny, lambda x, y: clicked.append((x, y))) is False
     assert clicked == []
-    approve = safety.ConfirmationGate(safety.approve_all)
+    approve = safety.ConfirmationGate(lambda step, description='': True)
     assert vision.execute_proposed_click(
         step, approve, lambda x, y: clicked.append((x, y))) is True
     assert clicked == [(330, 209)]
@@ -271,7 +271,7 @@ def test_browser_dom_live_round_trip():
         assert "Password" not in by_name
         assert snap["title"] == "Checkout test"
 
-        approve = safety.ConfirmationGate(safety.approve_all)
+        approve = safety.ConfirmationGate(lambda step, description='': True)
         result = session.type_text(by_name["Your name"]["id"],
                                    "Ada", approve)
         assert result["ok"] is True

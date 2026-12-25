@@ -25,11 +25,14 @@ not fatal: memory starts empty and the bad file is kept aside as
 ``memory.json.corrupt`` for the user to look at.
 """
 from __future__ import annotations
+import logging
 
 import json
 import os
 import re
 import time
+
+log=logging.getLogger(__name__)
 
 
 def _norm(text):
@@ -63,8 +66,8 @@ class MemoryStore:
         except (OSError, ValueError):
             try:
                 os.replace(self.path, self.path + ".corrupt")
-            except OSError:
-                pass
+            except OSError as _exc:
+                log.warning('suppressed error in memory: %s',_exc)
 
     def save(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)

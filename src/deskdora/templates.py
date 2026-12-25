@@ -7,11 +7,14 @@ any typed goal.  Built-ins ship with DeskDora; personal templates
 are the user's own (saved from history runs), stored as JSON in
 the data dir."""
 from __future__ import annotations
+import logging
 
 import json
 import os
 import re
 import time
+
+log=logging.getLogger(__name__)
 
 BUILTIN_TEMPLATES = [
     {"id": "builtin-organise-downloads", "name": "Organise Downloads by type",
@@ -64,8 +67,8 @@ class TemplateStore:
             # destroy it (vibe V4, same pattern as memory.py).
             try:
                 os.replace(self.path, self.path + ".corrupt")
-            except OSError:
-                pass
+            except OSError as _exc:
+                log.warning('suppressed error in templates: %s',_exc)
             return []
 
     def _save(self, items):

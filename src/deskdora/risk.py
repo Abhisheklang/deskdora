@@ -30,7 +30,8 @@ RISKY_TARGET_HINTS = (
     "place order", "purchase", "payment", "donate", "transfer money",
     "send money", "erase", "discard", "uninstall", "format", "install",
     "publish", "post", "reply", "share", "confirm order", "empty trash",
-    "remove",
+    "remove", "confirm", "continue", "complete", "subscribe",
+    "charge", "refund", "transfer", "replace", "overwrite",
 )
 
 # Combos that only move focus, look, or copy.  They skip risk scoring.
@@ -55,7 +56,8 @@ _MUTATING_ACTIONS = {
     "multi_click_at", "click_element", "press_element", "drag",
     "type", "type_element", "key", "hold_key", "hold_button",
     "launch", "open", "open_app", "browser_goto", "mcp_tool",
-    "build_sheet", "copy_region", "read_clipboard",
+    "build_sheet", "copy_region", "read_clipboard", "set_value",
+    "toggle", "browser_click", "browser_type",
 }
 
 
@@ -181,7 +183,7 @@ def score_step(step, element=None, context=""):
         score = 20
         reasons.append("a key press")
         if combo in ("return", "enter"):
-            score = 45
+            score = 55
             reasons.append("Return can submit or run what is focused")
         if "delete" in combo or "backspace" in combo:
             score = max(score, 55)
@@ -211,8 +213,11 @@ def score_step(step, element=None, context=""):
     elif action == "read_clipboard":
         score = 60
         reasons.append("the clipboard can hold a copied password")
+    elif action in ("set_value", "toggle"):
+        score = 55
+        reasons.append("setting a value or toggling a control")
     elif action == "build_sheet":
-        score = 50
+        score = 65
         reasons.append("typing and confirming cell by cell")
     elif action in _MUTATING_ACTIONS:
         score = 50

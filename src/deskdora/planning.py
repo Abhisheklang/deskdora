@@ -80,15 +80,20 @@ class TokenBudget:
     never invented."""
 
     def __init__(self, max_tokens=None, max_cost_usd=None,
-                 max_calls=None, prices=None):
+                 max_calls=None, prices=None, max_day_cost_usd=None,
+                 prior_day_cost_usd=0.0):
         for name, value in (("max_tokens", max_tokens),
                             ("max_cost_usd", max_cost_usd),
-                            ("max_calls", max_calls)):
+                            ("max_calls", max_calls),
+                            ("max_day_cost_usd", max_day_cost_usd),
+                            ("prior_day_cost_usd", prior_day_cost_usd)):
             if value is not None and value < 0:
                 raise PlanningError(f"{name} cannot be negative")
         self.max_tokens = max_tokens
         self.max_cost_usd = max_cost_usd
         self.max_calls = max_calls
+        self.max_day_cost_usd=max_day_cost_usd
+        self.prior_day_cost_usd=float(prior_day_cost_usd or 0)
         self.prices = dict(prices or {})
         self._lock = threading.Lock()
         self._charges = []
@@ -102,6 +107,7 @@ class TokenBudget:
                 + output_tokens
                 * float(price.get("output_per_1k", 0.0))) / 1000.0, True
 
+    def is_priced(self,model): return bool(self.prices.get(model))
     def totals(self):
         with self._lock:
             return self._totals_locked()
@@ -136,6 +142,8 @@ class TokenBudget:
             raise BudgetExceeded(
                 f"token cap would be crossed: {totals['tokens']} "
                 f"used, {tokens} more, cap {self.max_tokens}")
+        if self.max_day_cost_usd is not None and self.prior_day_cost_usd + totals["cost_usd"] + cost > self.max_day_cost_usd:
+            raise BudgetExceeded(f"daily cost cap would be crossed: ${self.prior_day_cost_usd + totals['cost_usd']:.4f} used today, ${cost:.4f} more, cap ${self.max_day_cost_usd:.4f}")
         if self.max_cost_usd is not None \
                 and totals["cost_usd"] + cost > self.max_cost_usd:
             raise BudgetExceeded(
@@ -161,6 +169,8 @@ class TokenBudget:
                 and totals["cost_usd"] >= self.max_cost_usd:
             raise BudgetExceeded(
                 f"cost cap reached (${self.max_cost_usd:.4f})")
+        if self.max_day_cost_usd is not None and self.prior_day_cost_usd + totals["cost_usd"] >= self.max_day_cost_usd:
+            raise BudgetExceeded(f"daily cost cap reached (${self.max_day_cost_usd:.4f})")
 
     def charge(self, label="plan", model="", input_tokens=None,
                output_tokens=None, prompt_text=None,
@@ -200,6 +210,7 @@ class TokenBudget:
             "cost_usd": None if self.max_cost_usd is None
             else round(max(0.0, self.max_cost_usd
                            - totals["cost_usd"]), 6),
+            "day_cost_usd": None if self.max_day_cost_usd is None else round(max(0.0,self.max_day_cost_usd-self.prior_day_cost_usd-totals["cost_usd"]),6),
             "calls": None if self.max_calls is None
             else max(0, self.max_calls - totals["calls"]),
         }
@@ -221,6 +232,8 @@ class TokenBudget:
                 "by_label": by_label, "charges": charges,
                 "caps": {"max_tokens": self.max_tokens,
                          "max_cost_usd": self.max_cost_usd,
+                         "max_day_cost_usd": self.max_day_cost_usd,
+                         "prior_day_cost_usd": self.prior_day_cost_usd,
                          "max_calls": self.max_calls}}
 
 

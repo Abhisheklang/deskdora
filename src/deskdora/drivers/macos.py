@@ -12,6 +12,7 @@ Off macOS, or without pyobjc, operations raise CapabilityError
 with the reason. The constructor never raises.
 """
 from __future__ import annotations
+import logging
 
 import os
 import subprocess
@@ -21,6 +22,8 @@ import time
 from ..perception import Element, Observation
 from ..safety import app_denial_reason, is_denied_app, shell_denial_reason
 from .base import ALL_METHODS, CapabilityError, DesktopDriver, DriverError
+
+log=logging.getLogger(__name__)
 
 # AX roles mapped to the role names the planner already knows.
 AX_ROLES = {
@@ -165,7 +168,18 @@ class MacOSDriver(DesktopDriver):
                 continue
             pid = app.processIdentifier()
             name = app.localizedName() or f"pid{pid}"
-            apps.append((str(name), ax.AXUIElementCreateApplication(pid)))
+            bundle = ""
+            try:
+                bundle = str(app.bundleIdentifier() or "")
+            except Exception:
+                bundle = ""
+            # Identity is the bundle id when there is one, never
+            # only the localized name. Denied check covers both.
+            identity = bundle or str(name)
+            if is_denied_app(bundle) or is_denied_app(str(name)):
+                identity = bundle or str(name)
+            apps.append((identity,
+                         ax.AXUIElementCreateApplication(pid)))
         return apps
 
     # -- observation ---------------------------------------------------
@@ -182,10 +196,12 @@ class MacOSDriver(DesktopDriver):
         def walk(node, app, window, path, depth):
             if node is None or depth > 14 or len(elements) >= 400:
                 return
-            raw_role = attr(node, "AXRole") or ""
-            if raw_role == "AXSecureTextField":
-                # Secure field: never read its name or value, and
-                # nothing under it is walked.
+            raw_role = attr(node, "AXRole")
+            if not raw_role:
+                # Role unreadable: fail closed, skip the subtree.
+                return
+            if raw_role == "AXSecureTextField" or \
+                    attr(node, "AXSubrole") == "AXSecureTextField":
                 return
             role = role_for_ax(raw_role)
             name = attr(node, "AXTitle") or attr(node, "AXDescription") or ""
@@ -205,6 +221,7 @@ class MacOSDriver(DesktopDriver):
                         idx=len(elements), app=app, window=window,
                         role=role, name=str(name), x=x, y=y, w=w, h=h,
                         editable=role == "text",
+                        focused=bool(attr(node, "AXFocused")),
                         sensitive=enabled is not False,
                         path=tuple(path)))
             for i, child in enumerate(attr(node, "AXChildren") or []):
@@ -221,12 +238,13 @@ class MacOSDriver(DesktopDriver):
 
     def refind(self, element):
         obs = self.observe()
-        for cand in obs.find(role=element.role,
-                             exact_name=element.name,
-                             app_contains=element.app):
-            return cand
-        matches = obs.find(role=element.role, exact_name=element.name)
-        return matches[0] if matches else None
+        for cand in obs.elements:
+            if cand.app == element.app and \
+                    cand.role == element.role and \
+                    cand.name == element.name and \
+                    cand.label == element.label:
+                return cand
+        return None
 
     # -- background element actions (AX, pointer stays put) -------------
     def _node_at_path(self, ax, element):
@@ -238,7 +256,9 @@ class MacOSDriver(DesktopDriver):
         apps = self._applications(ax)
         if path[0] >= len(apps):
             return None
-        _name, node = apps[path[0]]
+        identity, node = apps[path[0]]
+        if is_denied_app(identity) or identity != element.app:
+            return None
         for index in path[1:]:
             err, children = ax.AXUIElementCopyAttributeValue(
                 node, "AXChildren", None)
@@ -247,15 +267,21 @@ class MacOSDriver(DesktopDriver):
             node = children[index]
         err, raw_role = ax.AXUIElementCopyAttributeValue(
             node, "AXRole", None)
-        if raw_role == "AXSecureTextField":
+        if err != 0 or not raw_role or \
+                raw_role == "AXSecureTextField":
+            return None
+        err, subrole = ax.AXUIElementCopyAttributeValue(
+            node, "AXSubrole", None)
+        if subrole == "AXSecureTextField":
+            return None
+        if role_for_ax(raw_role) != element.role:
+            return None
+        if not element.name and not element.label:
             return None
         err, title = ax.AXUIElementCopyAttributeValue(
             node, "AXTitle", None)
-        if err == 0 and (title or "") != (element.name or ""):
-            # The tree moved under the stored path; refuse rather
-            # than press whatever now sits there.
-            if element.name:
-                return None
+        if err != 0 or (title or "") != (element.name or ""):
+            return None
         return node
 
     def press_element(self, element):
@@ -276,6 +302,19 @@ class MacOSDriver(DesktopDriver):
         if node is None:
             raise DriverError(
                 "background set-value: element no longer present")
+        if element.role != "text":
+            raise DriverError(
+                "background set-value: element is not editable text")
+        try:
+            err, settable = ax.AXUIElementIsAttributeSettable(
+                node, "AXValue", None)
+            if err != 0 or not settable:
+                raise DriverError(
+                    "background set-value: value is not settable")
+        except DriverError:
+            raise
+        except Exception:
+            pass
         err = ax.AXUIElementSetAttributeValue(
             node, "AXValue", str(text))
         if err != 0:
@@ -325,8 +364,10 @@ class MacOSDriver(DesktopDriver):
                        quartz.kCGEventOtherMouseUp,
                        quartz.kCGMouseButtonCenter),
         }
-        down, up, btn = kinds.get(str(button).lower(),
-                                  kinds["left"])
+        found = kinds.get(str(button).lower())
+        if found is None:
+            raise DriverError(f"unknown mouse button: {button!r}")
+        down, up, btn = found
         point = quartz.CGPointMake(float(x), float(y))
         for count in range(1, clicks + 1):
             for kind in (down, up):
@@ -350,14 +391,17 @@ class MacOSDriver(DesktopDriver):
                            quartz.kCGMouseButtonRight),
                  "middle": (quartz.kCGEventOtherMouseDown,
                             quartz.kCGMouseButtonCenter)}
-        kind, btn = kinds.get(str(button).lower(), kinds["left"])
+        found = kinds.get(str(button).lower())
+        if found is None:
+            raise DriverError(f"unknown mouse button: {button!r}")
+        kind, btn = found
         event = quartz.CGEventCreateMouseEvent(
             None, kind, quartz.CGPointMake(float(px), float(py)), btn)
         quartz.CGEventPost(quartz.kCGHIDEventTap, event)
         self._held_buttons = getattr(self, "_held_buttons", set())
         self._held_buttons.add(str(button).lower())
 
-    def release_button(self, button="left"):
+    def release_button(self, button="left", x=None, y=None):
         quartz = self._quartz()
         px, py = self.pointer_position() or (0, 0)
         kinds = {"left": (quartz.kCGEventLeftMouseUp,
@@ -366,7 +410,10 @@ class MacOSDriver(DesktopDriver):
                            quartz.kCGMouseButtonRight),
                  "middle": (quartz.kCGEventOtherMouseUp,
                             quartz.kCGMouseButtonCenter)}
-        kind, btn = kinds.get(str(button).lower(), kinds["left"])
+        found = kinds.get(str(button).lower())
+        if found is None:
+            raise DriverError(f"unknown mouse button: {button!r}")
+        kind, btn = found
         event = quartz.CGEventCreateMouseEvent(
             None, kind, quartz.CGPointMake(float(px), float(py)), btn)
         quartz.CGEventPost(quartz.kCGHIDEventTap, event)
@@ -400,13 +447,13 @@ class MacOSDriver(DesktopDriver):
         for combo in list(held["keys"]):
             try:
                 self.release_key(combo)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in macos: %s',_exc)
         for button in list(held["buttons"]):
             try:
                 self.release_button(button)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in macos: %s',_exc)
         return held
 
     def pointer_position(self):
@@ -466,9 +513,28 @@ class MacOSDriver(DesktopDriver):
         name = str(command).strip()
         if not name or name.startswith("-"):
             raise ValueError("launch needs an application name")
-        reason = app_denial_reason(name) or shell_denial_reason(name)
+        from ..safety import _command_app_denial
+        reason = _command_app_denial(name) or \
+            shell_denial_reason(name)
         if reason:
             raise DriverError(reason)
+        # A renamed .app copy: check its bundle id, not its name.
+        if name.endswith(".app") or "/" in name:
+            import plistlib
+            plist = os.path.join(
+                name, "Contents", "Info.plist")
+            try:
+                with open(plist, "rb") as fh:
+                    bundle = plistlib.load(fh).get(
+                        "CFBundleIdentifier", "")
+                if is_denied_app(str(bundle)):
+                    raise DriverError(
+                        app_denial_reason(str(bundle)) or
+                        "denied app")
+            except DriverError:
+                raise
+            except Exception:
+                pass
         # `open -a` takes the app name as one argument; nothing is
         # parsed by a shell.
         res = subprocess.run(["open", "-a", name],
@@ -480,6 +546,10 @@ class MacOSDriver(DesktopDriver):
 
     def screenshot(self, path):
         self._require_macos()
+        if is_denied_app(self.active_window_title()):
+            raise DriverError(
+                "DeskDora never captures a password manager or "
+                "secure prompt")
         directory = os.path.dirname(os.path.abspath(path))
         os.makedirs(directory, exist_ok=True)
         res = subprocess.run(["screencapture", "-x", str(path)],
@@ -499,7 +569,7 @@ class MacOSDriver(DesktopDriver):
         if res.returncode != 0:
             raise DriverError(
                 f"macos driver: pbpaste failed: {res.stderr.strip()}")
-        return res.stdout
+        return res.stdout[:20000]
 
     def active_window_title(self):
         if self._platform != "darwin":
@@ -522,7 +592,8 @@ class MacOSDriver(DesktopDriver):
         return str(title) if err == 0 and title else ""
 
     def activate_window(self, title):
-        if self._platform != "darwin" or not title:
+        if self._platform != "darwin" or not title or \
+                is_denied_app(title):
             return False
         try:
             ax = self._ax()
@@ -532,7 +603,9 @@ class MacOSDriver(DesktopDriver):
             apps = self._applications(ax)
         except CapabilityError:
             return False
-        for _name, app in apps:
+        for identity, app in apps:
+            if is_denied_app(identity):
+                continue
             err, windows = ax.AXUIElementCopyAttributeValue(
                 app, "AXWindows", None)
             for window in windows or []:

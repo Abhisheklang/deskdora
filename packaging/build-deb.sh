@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build deskdora_1.0.0_amd64.deb from this source tree.
+# Build the DeskDora .deb from this source tree. Version comes from pyproject.toml.
 #
 #   packaging/build-deb.sh [output-dir]
 #
@@ -29,7 +29,7 @@ echo "==> staging $DEB_NAME in $STAGE"
 # ---- payload: application source tree -------------------------------------
 APP="$STAGE/opt/deskdora/app"
 mkdir -p "$APP"
-cp -r "$REPO/src" "$REPO/fixtures" "$APP/"
+cp -r "$REPO/src" "$APP/"
 cp "$REPO/README.md" "$REPO/LICENSE" "$REPO/pyproject.toml" "$APP/"
 find "$APP" -name __pycache__ -type d -prune -exec rm -rf {} +
 rm -rf "$APP/src/deskdora.egg-info"
@@ -41,7 +41,7 @@ mkdir -p "$WH"
 if [ -n "${WHEELHOUSE:-}" ]; then
   cp "$WHEELHOUSE"/*.whl "$WH/"
 else
-  python3 -m pip download -r "$PKG/requirements-deb.txt" -d "$WH" >/dev/null
+  python3 -m pip download --require-hashes --python-version 3.12 --platform manylinux2014_x86_64 --only-binary=:all: -r "$PKG/requirements-deb.txt" -d "$WH" >/dev/null
 fi
 echo "    wheels: $(ls "$WH" | wc -l)"
 

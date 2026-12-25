@@ -139,7 +139,7 @@ class DesktopDriver(abc.ABC):
         steps = 18
         pause = max(0.0, min(float(duration), 5.0)) / steps
         self.move(x1, y1)
-        self.hold_button(button, x1, y1)
+        self.hold_button(button=button, x=x1, y=y1)
         try:
             for i in range(1, steps + 1):
                 self.move(int(round(x1 + (x2 - x1) * i / steps)),
@@ -166,15 +166,26 @@ class DesktopDriver(abc.ABC):
         raise CapabilityError(
             f"{self.id}: hold_button not implemented")
 
-    def release_button(self, button="left"):
+    def release_button(self, button="left", x=None, y=None):
         raise CapabilityError(
             f"{self.id}: release_button not implemented")
 
     def release_all(self):
         """Best effort: release anything this driver is holding.
-        Never raises; it runs on stop paths."""
-        for verb, arg in ((self.release_key, None),):
-            pass
+        Never raises; it runs on stop paths. The base form
+        releases common modifiers and buttons through the
+        driver's own verbs, so a driver that holds input but
+        forgets release_all still cannot leave it stuck."""
+        for combo in ("shift", "ctrl", "alt", "super"):
+            try:
+                self.release_key(combo)
+            except Exception:
+                pass
+        for button in ("left", "middle", "right"):
+            try:
+                self.release_button(button)
+            except Exception:
+                pass
         return {"keys": [], "buttons": []}
 
     def pointer_position(self):

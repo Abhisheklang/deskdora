@@ -7,7 +7,7 @@ from deskdora.agent import Agent, StepFailure, describe_step
 from deskdora.audit import RunLog
 from deskdora.drivers.base import DesktopDriver
 from deskdora.perception import Element, Observation
-from deskdora.safety import AllowList, ConfirmationGate, KillSwitch, approve_all
+from deskdora.safety import AllowList, ConfirmationGate, KillSwitch
 
 
 def el(app, window, label="", focused=True):
@@ -15,6 +15,11 @@ def el(app, window, label="", focused=True):
                    name=label, label=label, x=10, y=10, w=80, h=20,
                    focused=focused)
 
+
+
+def approve_all(step, description=""):
+    """Test-only human fake. Production has no approve-all."""
+    return True
 
 class FakeDriver(DesktopDriver):
     id = "fake"
@@ -138,7 +143,7 @@ def test_denied_app_launch_refused(tmp_path):
     driver, events = FakeDriver(), []
     agent = make_agent(tmp_path, driver, events,
                        denied_apps=["keepassxc"])
-    with pytest.raises(StepFailure, match="app permissions"):
+    with pytest.raises(StepFailure, match="password manager"):
         agent._exec_primitive(
             {"action": "launch", "command": "keepassxc"})
     assert driver.launched == []

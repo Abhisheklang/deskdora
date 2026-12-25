@@ -29,7 +29,9 @@ def test_companion_screen_label_ternary_not_dead():
 
 
 def test_companion_poll_sections_isolated():
+    # Each section fails on its own and says so in the page,
+    # instead of freezing silently (Lane B6).
     html = _read("companion.html")
-    assert "runs section failed this cycle" in html
-    assert "mcp section failed this cycle" in html
-    assert "proposals section failed this cycle" in html
+    assert "History could not be reached. Retrying." in html
+    assert "MCP state could not be reached. Retrying." in html
+    assert "Proposals could not be reached. Retrying." in html

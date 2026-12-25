@@ -7,10 +7,11 @@ APP=/opt/deskdora
 
 case "$1" in
   configure)
-    if [ ! -x "$APP/venv/bin/python" ]; then
-      python3 -m venv --system-site-packages "$APP/venv"
-    fi
-    "$APP/venv/bin/python" -m pip install --no-index \
+    # Recreate the venv on every configure so upgrades never reuse
+    # stale interpreters or packages from the previous version.
+    rm -rf "$APP/venv"
+    python3 -m venv --system-site-packages "$APP/venv"
+    "$APP/venv/bin/python" -m pip install --no-index --require-hashes \
       --find-links="$APP/wheelhouse" --no-cache-dir \
       -r "$APP/requirements.txt"
     SP=$("$APP/venv/bin/python" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")

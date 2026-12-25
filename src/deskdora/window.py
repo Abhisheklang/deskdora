@@ -1,3 +1,4 @@
+import logging
 #!/usr/bin/env python3
 """DeskDora's native application window.
 
@@ -39,7 +40,10 @@ from gi.repository import Gdk, GLib, Gtk, WebKit2  # noqa: E402
 
 from deskdora.hotkey import HotkeyBinding  # noqa: E402
 from deskdora.overlay import (edge_state, overlay_enabled,  # noqa: E402
+
                               overlay_state, overlay_theme)
+
+log=logging.getLogger(__name__)
 
 DEFAULT_URL = "http://127.0.0.1:8765/"
 APP_TITLE = "DeskDora"
@@ -78,8 +82,8 @@ class DeskDoraWindow(Gtk.Window):
             self.set_icon_name("deskdora")
             if self.get_icon_name() == "deskdora":
                 return
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in window: %s',_exc)
         for path in ICON_CANDIDATES:
             if os.path.exists(path):
                 try:
@@ -101,8 +105,8 @@ class DeskDoraWindow(Gtk.Window):
                 "var g = document.getElementById('goalInput');"
                 "if (g) { g.focus(); g.select(); }",
                 None, None)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in window: %s',_exc)
 
     def _on_create_web_view(self, _view, navigation_action):
         # Links that ask for a new window (target="_blank") open in the
@@ -116,8 +120,8 @@ class DeskDoraWindow(Gtk.Window):
         if uri:
             try:
                 webbrowser.open(uri)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in window: %s',_exc)
         return None
 
     def _on_load_failed(self, _view, _frame, _uri, _error):
@@ -354,8 +358,8 @@ class ControlOverlay(Gtk.Window):
                     headers={"Content-Type": "application/json"},
                     method="POST")
                 urllib.request.urlopen(req, timeout=3).read()
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in window: %s',_exc)
         threading.Thread(target=send, daemon=True).start()
 
     # -- view ------------------------------------------------------------
@@ -414,8 +418,8 @@ class ControlOverlay(Gtk.Window):
             w, h = self.get_size()
             self.move(geo.x + geo.width - w - 22,
                       geo.y + geo.height - h - 58)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in window: %s',_exc)
 
     def _load_position(self):
         try:
@@ -445,8 +449,8 @@ class ControlOverlay(Gtk.Window):
                             exist_ok=True)
                 with open(OVERLAY_POS_PATH, "w") as fh:
                     json.dump({"x": x, "y": y}, fh)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in window: %s',_exc)
             return False
 
         self._save_source = GLib.timeout_add(700, save)
@@ -582,8 +586,8 @@ class EdgeLight(Gtk.Window):
                 monitor = display.get_monitor(0)
             if monitor is not None:
                 return monitor.get_geometry()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in window: %s',_exc)
         # Fallback: the whole screen at the origin.
         rect = Gdk.Rectangle()
         rect.x, rect.y = 0, 0
@@ -622,8 +626,8 @@ class EdgeLight(Gtk.Window):
             gdk_win = self.get_window()
             if gdk_win is not None:
                 gdk_win.raise_()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in window: %s',_exc)
 
     def _build_edge(self, edge):
         vertical = edge in ("left", "right")
@@ -827,8 +831,8 @@ def _app_opened_tone(url):
                 data=json.dumps({"event": "app_opened"}).encode(),
                 headers={"Content-Type": "application/json"})
             urllib.request.urlopen(req, timeout=3).read()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in window: %s',_exc)
     threading.Thread(target=_post, daemon=True).start()
 
 

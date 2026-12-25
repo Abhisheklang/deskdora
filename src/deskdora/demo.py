@@ -28,6 +28,7 @@ Replay keeps every locked rule:
   states which scheme was used.
 """
 from __future__ import annotations
+import logging
 
 import copy
 import hashlib
@@ -43,7 +44,10 @@ from .planners import validate_plan
 from .reflect import (IdempotencyLedger, LedgerConflict, fingerprint,
                       is_write_step, snapshot_observation, verify_step,
                       write_key)
-from .safety import classify_step
+from .safety import (classify_step, is_denied_app, scrub_for_log,
+                     scrub_secrets, step_denial_reason)
+
+log=logging.getLogger(__name__)
 
 SCRIPT_VERSION = 1
 _VARIABLE = re.compile(r"\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}")
@@ -82,10 +86,16 @@ class DemonstrationRecorder:
 
     def record_step(self, step, ok=True, detail="", before=None,
                     after=None, confirmed=None):
+        denial = step_denial_reason(step) if isinstance(
+            step, dict) else "not a step"
+        if denial:
+            raise DemoError(
+                "a demonstration never records a denied step: "
+                + denial)
         entry = {
             "step": copy.deepcopy(step),
             "ok": bool(ok),
-            "detail": str(detail or ""),
+            "detail": scrub_secrets(str(detail or ""))[:300],
             "confirmed": confirmed,
             "before": snapshot_observation(before)
             if before is not None else None,
@@ -185,6 +195,13 @@ def _stable_step(step):
     else:
         out.pop("element_name", None)
         out.pop("recorded_target", None)
+    # Credential-looking typed text never lands in a script:
+    # parameterise it, the value is supplied at replay.
+    for key in ("text", "value"):
+        val = out.get(key)
+        if isinstance(val, str) and val and \
+                "{{" not in val and scrub_secrets(val) != val:
+            out[key] = "{{typed_secret}}"
     return out
 
 
@@ -403,8 +420,8 @@ class ReceiptSigner:
             os.close(fd)
         try:
             os.chmod(self.key_path, 0o600)
-        except OSError:
-            pass
+        except OSError as _exc:
+            log.warning('suppressed error in demo: %s',_exc)
 
     def sign(self, payload):
         body = _canonical_bytes(payload)
@@ -486,6 +503,14 @@ def verify_receipt(receipt, signer=None, key_path=None):
 # ----------------------------------------------------------------------
 
 def _denied_app_for(step, denied_apps):
+    target = step.get("target") or {}
+    if isinstance(target, dict) and is_denied_app(
+            target.get("app_contains", "")):
+        return str(target["app_contains"])
+    if step.get("action") == "launch" and step.get("command"):
+        from .safety import _command_app_denial
+        if _command_app_denial(str(step["command"])):
+            return str(step["command"]).split()[0]
     if not denied_apps:
         return None
     candidates = []
@@ -568,7 +593,8 @@ class ReplayEngine:
         status, reason = "success", ""
         for index, entry in enumerate(script.get("steps", [])):
             step = plan[index]
-            record = {"index": index, "step": step,
+            record = {"index": index,
+                      "step": scrub_for_log({"step": step})["step"],
                       "category": entry.get("category", ""),
                       "confirmed": None, "ok": False, "detail": ""}
             if self.kill_check is not None and self.kill_check():
@@ -679,9 +705,9 @@ class ReplayEngine:
             "replay_id": replay_id,
             "script_name": script.get("name", ""),
             "script_sha256": script.get("script_sha256", ""),
-            "goal": script.get("goal", ""),
+            "goal": scrub_secrets(str(script.get("goal", ""))),
             "status": status,
-            "reason": reason,
+            "reason": scrub_secrets(str(reason)),
             "started_at": started,
             "finished_at": time.time(),
             "steps": results,

@@ -43,6 +43,14 @@ import os
 import re
 import urllib.request
 import urllib.error
+import urllib.parse
+import time
+import logging
+log=logging.getLogger(__name__)
+MAX_HTTP_BYTES=4*1024*1024
+MAX_ERROR_BYTES=65536
+MAX_STREAM_LINE=1024*1024
+_LOOPBACK={'127.0.0.1','localhost','::1'}
 
 ALLOWED_ACTIONS = {
     "launch", "click", "double_click", "click_at", "type", "key", "scroll",
@@ -222,9 +230,11 @@ def _check_target(target, where):
     for key in TARGET_TEXT_KEYS:
         if key in target and not isinstance(target[key], str):
             raise PlanError(f"{where}: target.{key} must be a string")
-    if "nth" in target and (not isinstance(target["nth"], int)
-                            or isinstance(target["nth"], bool)):
-        raise PlanError(f"{where}: target.nth must be an int")
+    if not target: raise PlanError(f"{where}: target must not be empty")
+    if "nth" in target and (not isinstance(target["nth"], int) or isinstance(target["nth"], bool) or not 0<=target["nth"]<=1000):
+        raise PlanError(f"{where}: target.nth must be an int in 0..1000")
+    for key in TARGET_TEXT_KEYS:
+        if key in target and len(target[key])>500: raise PlanError(f"{where}: target.{key} too long")
 
 
 MAX_TYPE_TEXT = 10000
@@ -248,6 +258,40 @@ def validate_plan(plan, element_count=None):
         # instead (DD-A4).
         if not isinstance(action, str) or action not in ALLOWED_ACTIONS:
             raise PlanError(f"{where}: action {action!r} is not allow-listed")
+        _COMMON={"action","expect_text","element_app","context","context_app","file_op"}
+        _FIELDS={
+         "launch":{"command"},"click":{"element","target","browser_element"},"double_click":{"element","target"},
+         "click_at":{"x","y","vision"},"type":{"text","target","browser_element","input_type"},"key":{"key"},
+         "scroll":{"direction","target","amount"},"wait":{"seconds"},"extract":{"pattern","name"},
+         "read_clipboard":{"name"},"build_sheet":{"source","save_as"},"done":{"answer"},"fail":{"reason"},
+         "mcp_tool":{"server","tool","arguments"},"browser_goto":{"url"},"open":{"name","command","app","label"},
+         "move":{"x","y","at_pointer"},"right_click":{"element","target"},"middle_click":{"element","target"},
+         "right_click_at":{"x","y","at_pointer","button","count"},"middle_click_at":{"x","y","at_pointer","button","count"},
+         "multi_click_at":{"x","y","at_pointer","button","count"},"drag":{"x1","y1","x2","y2","duration","button"},
+         "hold_key":{"key"},"release_key":{"key"},"hold_button":{"button","x","y"},"release_button":{"button","x","y"},
+         "release_all":set(),"click_element":{"element","target"},"press_element":{"element","target"},
+         "type_element":{"element","target","text"},"focus_element":{"element","target"},
+         "scroll_element":{"element","target","direction","amount"},"set_value":{"element","target","text"},
+         "toggle":{"element","target"},"inspect":{"element","target"},"say":{"text","answer"},"point":{"x","y","target","label"},
+         "draw":{"shape","x","y","w","h","cx","cy","r","text","label"},"erase":{"label","target"},"clear":set(),
+         "answer":{"text","answer"},"ask":{"text","answer","question","options"},"note":{"text","answer"},
+         "task_add":{"text","answer","task"},"task_activate":{"text","answer","task"},"task_done":{"text","answer","task"},
+         "copy_region":{"x","y","w","h","region"}}
+        unknown=set(step)-_COMMON-_FIELDS.get(action,set())
+        if unknown: raise PlanError(f"{where}: unknown fields {sorted(unknown,key=repr)} for {action}")
+        if "expect_text" in step and (not isinstance(step["expect_text"],str) or len(step["expect_text"])>1000): raise PlanError(f"{where}: expect_text must be text up to 1000 chars")
+        for _f in ("element_app","context","context_app","name","label"):
+            if _f in step and (not isinstance(step[_f],str) or len(step[_f])>500): raise PlanError(f"{where}: {_f} must be text")
+        if "file_op" in step:
+            fo=step["file_op"]
+            if not isinstance(fo,dict) or set(fo)-{"op","files"} or fo.get("op")!="move" or not isinstance(fo.get("files"),list) or len(fo["files"])>1000: raise PlanError(f"{where}: file_op is malformed")
+            for _e in fo["files"]:
+                if not isinstance(_e,dict) or set(_e)-{"src","dst"} or not all(isinstance(_e.get(k),str) and 0<len(_e[k])<=4096 for k in ("src","dst")): raise PlanError(f"{where}: file_op files are malformed")
+        if "button" in step and step["button"] not in ("left","right","middle"): raise PlanError(f"{where}: button must be left, right or middle")
+        if "count" in step and (not isinstance(step["count"],int) or isinstance(step["count"],bool) or not 1<=step["count"]<=10): raise PlanError(f"{where}: count must be 1..10")
+        if "duration" in step and (not isinstance(step["duration"],(int,float)) or isinstance(step["duration"],bool) or not 0<=step["duration"]<=10): raise PlanError(f"{where}: duration must be 0..10")
+        if "amount" in step and (not isinstance(step["amount"],(int,float)) or isinstance(step["amount"],bool) or not -100<=step["amount"]<=100): raise PlanError(f"{where}: amount must be -100..100")
+        if "options" in step and (not isinstance(step["options"],list) or len(step["options"])>10 or not all(isinstance(o,str) and len(o)<=200 for o in step["options"])): raise PlanError(f"{where}: options must be a short list of text")
         if action == "launch":
             if not isinstance(step.get("command"), str) or not step["command"].strip():
                 raise PlanError(f"{where}: launch needs a non-empty command")
@@ -361,6 +405,7 @@ def validate_plan(plan, element_count=None):
                         f"{where}: drag needs int {axis} in 0..10000")
         elif action in ("click_element", "press_element",
                         "focus_element", "scroll_element", "toggle"):
+            if action=="scroll_element" and step.get("direction","down") not in ("up","down","left","right"): raise PlanError(f"{where}: scroll direction is invalid")
             if "element" in step:
                 idx = step["element"]
                 if not isinstance(idx, int) or isinstance(idx, bool) \
@@ -380,8 +425,12 @@ def validate_plan(plan, element_count=None):
                 raise PlanError(f"{where}: {action} needs text")
             if len(step["text"]) > MAX_TYPE_TEXT:
                 raise PlanError(f"{where}: text too long")
-            if "target" in step:
+            if "element" in step:
+                idx=step["element"]
+                if not isinstance(idx,int) or isinstance(idx,bool) or idx<0 or (element_count is not None and idx>=element_count): raise PlanError(f"{where}: element out of range")
+            elif "target" in step:
                 _check_target(step["target"], where)
+            else: raise PlanError(f"{where}: {action} needs element or target")
         elif action in ("hold_key", "release_key"):
             if not isinstance(step.get("key"), str) or not step["key"]:
                 raise PlanError(f"{where}: {action} needs a key")
@@ -400,11 +449,34 @@ def validate_plan(plan, element_count=None):
                     f"{where}: {action} text must be at most "
                     "4000 chars")
         elif action == "draw":
-            if not isinstance(step.get("shape"), str) \
-                    or not step["shape"]:
+            if not isinstance(step.get("shape"), str) or not step["shape"] or len(step["shape"])>100:
                 raise PlanError(f"{where}: draw needs a shape")
-        elif action == "scroll":
+            for _axis in ("x","y","w","h","cx","cy","r"):
+                if _axis in step and (not isinstance(step[_axis],(int,float)) or isinstance(step[_axis],bool) or not -10000<=step[_axis]<=10000): raise PlanError(f"{where}: draw {_axis} out of range")
+        elif action in ("right_click","middle_click","inspect"):
+            if "element" in step:
+                idx=step["element"]
+                if not isinstance(idx,int) or isinstance(idx,bool) or idx<0 or (element_count is not None and idx>=element_count): raise PlanError(f"{where}: element out of range")
+            elif "target" in step: _check_target(step["target"],where)
+            elif action!="inspect": raise PlanError(f"{where}: {action} needs element or target")
+        elif action in ("read_clipboard",):
+            if "name" in step and not step["name"].strip(): raise PlanError(f"{where}: name must not be blank")
+        elif action in ("hold_button","release_button"):
+            for axis in ("x","y"):
+                if axis in step and (not isinstance(step[axis],int) or isinstance(step[axis],bool) or not 0<=step[axis]<=10000): raise PlanError(f"{where}: {axis} out of range")
+        elif action in ("release_all","clear","erase"):
             pass
+        elif action in ("task_activate","task_done"):
+            text=step.get("text") or step.get("task") or ""
+            if not isinstance(text,str) or len(text)>1000: raise PlanError(f"{where}: task text is malformed")
+        elif action == "copy_region":
+            region=step.get("region") if isinstance(step.get("region"),dict) else step
+            for axis in ("x","y","w","h"):
+                v=region.get(axis)
+                if not isinstance(v,int) or isinstance(v,bool) or not 0<=v<=10000: raise PlanError(f"{where}: copy_region {axis} must be 0..10000")
+            if region.get("w",0)==0 or region.get("h",0)==0: raise PlanError(f"{where}: copy_region needs a non-empty region")
+        elif action == "done":
+            if "answer" in step and (not isinstance(step["answer"],str) or len(step["answer"])>10000): raise PlanError(f"{where}: done answer must be text")
         elif action == "fail":
             if not isinstance(step.get("reason"), str):
                 raise PlanError(f"{where}: fail needs a reason")
@@ -450,13 +522,12 @@ class OllamaPlanner:
 
     def available(self):
         try:
-            req = urllib.request.Request(self.host + "/api/tags")
-            with urllib.request.urlopen(req, timeout=3) as resp:
-                data = json.load(resp)
-            return any(m.get("name", "").split(":")[0] == self.model.split(":")[0]
-                       for m in data.get("models", []))
-        except Exception:
-            return False
+            data=_http_get_json(self.host+"/api/tags",{},3,"Ollama")
+            if not isinstance(data,dict): return False
+            want=self.model if ":" in self.model else self.model+":latest"
+            return any(isinstance(m,dict) and (m.get("name")==want or m.get("model")==want) for m in data.get("models",[]) if isinstance(data.get("models"),list))
+        except Exception as exc:
+            log.warning("Ollama availability check failed: %s",exc); return False
 
     def complete_text(self, system, user):
         """Free-form completion via the local model (ask/describe
@@ -469,11 +540,12 @@ class OllamaPlanner:
             data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                data = json.load(resp)
-            return data["message"]["content"]
-        except Exception as exc:
-            raise PlanError(f"Ollama completion failed: {exc}")
+            with _open_capped(req,60) as resp: data=_read_json_capped(resp,"Ollama")
+            content=(data.get("message") or {}).get("content") if isinstance(data,dict) else None
+            if not isinstance(content,str): raise PlanError("Ollama returned an unexpected response shape")
+            return content
+        except PlanError: raise
+        except Exception as exc: raise PlanError(f"Ollama completion failed: {exc}")
 
     def plan(self, goal, observation, history=None):
         user = _user_prompt(goal, observation, self.memory, history,
@@ -496,11 +568,10 @@ class OllamaPlanner:
             data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                data = json.load(resp)
-        except (urllib.error.URLError, TimeoutError) as exc:
-            raise PlanError(f"Ollama unreachable or timed out: {exc}")
-        content = data.get("message", {}).get("content", "")
+            with _open_capped(req,self.timeout) as resp: data=_read_json_capped(resp,"Ollama")
+        except PlanError: raise
+        except (urllib.error.URLError,TimeoutError,OSError) as exc: raise PlanError(f"Ollama unreachable or timed out: {exc}")
+        content=((data.get("message") or {}).get("content","") if isinstance(data,dict) else "")
         plan = _extract_json_plan(content)
         return validate_plan(plan, element_count=len(observation.elements))
 
@@ -530,11 +601,11 @@ class OllamaPlanner:
             element_count=len(observation.elements))
         emitted = 0
         try:
-            resp = urllib.request.urlopen(req, timeout=self.timeout)
-        except (urllib.error.URLError, TimeoutError) as exc:
+            resp=_open_capped(req,self.timeout)
+        except (urllib.error.URLError,TimeoutError,OSError) as exc:
             raise PlanError(f"Ollama unreachable or timed out: {exc}")
         with resp:
-            for raw in resp:
+            for raw in _iter_capped_lines(resp):
                 line = raw.decode("utf-8", "replace").strip()
                 if not line:
                     continue
@@ -542,8 +613,7 @@ class OllamaPlanner:
                     chunk = json.loads(line)
                 except ValueError:
                     continue
-                content = (chunk.get("message") or {}).get(
-                    "content", "")
+                content=((chunk.get("message") or {}).get("content","") if isinstance(chunk,dict) else "")
                 for step in parser.feed(content):
                     emitted += 1
                     yield step
@@ -577,15 +647,13 @@ class OllamaPlanner:
             # The timeout bounds socket inactivity, not the whole
             # download: progress lines keep arriving while bytes
             # flow, and a stalled server gives up within 2 minutes.
-            resp = urllib.request.urlopen(req, timeout=120)
+            resp=_open_capped(req,120)
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
-                detail = json.loads(
-                    exc.read().decode("utf-8", "replace")).get(
-                        "error", "")
-            except Exception:
-                pass
+                _p=json.loads(exc.read(MAX_ERROR_BYTES).decode("utf-8","replace")); detail=_p.get("error","") if isinstance(_p,dict) else ""
+            except Exception as _exc:
+                log.warning('suppressed error in planners: %s',_exc)
             raise PlanError(
                 f"Ollama refused the download of {name}: "
                 f"{detail or exc.reason or exc.code}") from exc
@@ -595,8 +663,8 @@ class OllamaPlanner:
                 f"Ollama first, then retry the download. ({exc})"
             ) from exc
         with resp:
-            for raw in resp:
-                line = raw.strip()
+            for raw in _iter_capped_lines(resp):
+                line=raw.strip()
                 if not line:
                     continue
                 try:
@@ -616,14 +684,12 @@ class OllamaPlanner:
         is on and holds nothing'."""
         req = urllib.request.Request(self.host + "/api/tags")
         try:
-            with urllib.request.urlopen(req, timeout=4) as resp:
-                data = json.load(resp)
-        except Exception as exc:
-            raise PlanError(
-                f"Ollama is not reachable at {self.host}") from exc
-        out = []
-        for m in data.get("models", []):
-            if m.get("name"):
+            with _open_capped(req,4) as resp: data=_read_json_capped(resp,"Ollama")
+        except Exception as exc: raise PlanError(f"Ollama is not reachable at {self.host}") from exc
+        if not isinstance(data,dict) or not isinstance(data.get("models"),list): raise PlanError("Ollama returned an unexpected response shape")
+        out=[]
+        for m in data.get("models",[]):
+            if isinstance(m,dict) and m.get("name"):
                 out.append({"name": m["name"],
                             "size": m.get("size")})
         return out
@@ -641,15 +707,13 @@ class OllamaPlanner:
             data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json"})
         try:
-            resp = urllib.request.urlopen(req, timeout=120)
+            resp=_open_capped(req,120)
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
-                detail = json.loads(
-                    exc.read().decode("utf-8", "replace")).get(
-                        "error", "")
-            except Exception:
-                pass
+                _p=json.loads(exc.read(MAX_ERROR_BYTES).decode("utf-8","replace")); detail=_p.get("error","") if isinstance(_p,dict) else ""
+            except Exception as _exc:
+                log.warning('suppressed error in planners: %s',_exc)
             raise PlanError(
                 f"Ollama refused the import of {name}: "
                 f"{detail or exc.reason or exc.code}") from exc
@@ -659,8 +723,8 @@ class OllamaPlanner:
                 f"Ollama first, then retry the import. ({exc})"
             ) from exc
         with resp:
-            for raw in resp:
-                line = raw.strip()
+            for raw in _iter_capped_lines(resp):
+                line=raw.strip()
                 if not line:
                     continue
                 try:
@@ -902,51 +966,101 @@ def is_subscription_provider(provider_id):
 
 
 
-def _http_json(url, body, headers, timeout, provider_label):
-    """POST JSON and parse the JSON reply, raising PlanError with the
-    provider's own error message on failure.  The API key travels in
-    a header and is never included in any error text."""
-    req = urllib.request.Request(
-        url, data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", **headers})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.load(resp)
-    except urllib.error.HTTPError as exc:
-        detail = ""
+class _SafeRedirects(urllib.request.HTTPRedirectHandler):
+    """Strip credentials cross-host and refuse https downgrades."""
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        old=urllib.parse.urlparse(req.full_url); new=urllib.parse.urlparse(newurl)
+        if old.scheme=="https" and new.scheme!="https": raise PlanError("refusing redirect from https to http")
+        if new.scheme not in ("http","https"): raise PlanError("refusing redirect to an unsupported scheme")
+        if new.scheme=="http" and (new.hostname or "").lower() not in _LOOPBACK: raise PlanError("refusing redirect to a non-loopback http address")
+        new_req=super().redirect_request(req,fp,code,msg,headers,newurl)
+        if new_req is not None and (old.hostname or "").lower()!=(new.hostname or "").lower():
+            for h in list(new_req.headers):
+                if h.lower() in ("authorization","x-api-key","x-goog-api-key","cookie"): del new_req.headers[h]
+            for h in list(getattr(new_req,"unredirected_hdrs",{})):
+                if h.lower() in ("authorization","x-api-key","x-goog-api-key","cookie"): del new_req.unredirected_hdrs[h]
+        return new_req
+
+_ORIGINAL_URLOPEN=urllib.request.urlopen
+def _open_capped(req,timeout):
+    # Test seam: a monkeypatched urlopen is honoured. In production
+    # the safe-redirect opener is used so credentials cannot leak
+    # across hosts on a redirect.
+    if urllib.request.urlopen is not _ORIGINAL_URLOPEN:
+        return urllib.request.urlopen(req,timeout=timeout)
+    return urllib.request.build_opener(_SafeRedirects()).open(req,timeout=timeout)
+
+def _read_capped(resp,limit=MAX_HTTP_BYTES):
+    try: raw=resp.read(limit+1)
+    except TypeError: raw=resp.read()
+    if len(raw)>limit: raise PlanError("provider response too large")
+    return raw
+
+def _read_json_capped(resp,label):
+    raw=_read_capped(resp)
+    try: return json.loads(raw.decode("utf-8","replace"))
+    except ValueError: raise PlanError(f"{label} returned a non-JSON response")
+
+def _iter_capped_lines(resp,limit=MAX_HTTP_BYTES):
+    total=0
+    if not hasattr(resp,"readline"):
+        for line in resp:
+            if len(line)>MAX_STREAM_LINE: raise PlanError("provider stream line too large")
+            total+=len(line)
+            if total>limit: raise PlanError("provider stream too large")
+            yield line
+        return
+    while True:
+        line=resp.readline(MAX_STREAM_LINE+1)
+        if not line: break
+        if len(line)>MAX_STREAM_LINE: raise PlanError("provider stream line too large")
+        total+=len(line)
+        if total>limit: raise PlanError("provider stream too large")
+        yield line
+
+def validate_base_url(base_url,label="provider",allow_http_loopback=True):
+    url=str(base_url or "").strip().rstrip("/")
+    if not url or len(url)>2048: raise PlanError(f"{label} base URL is missing or too long")
+    parts=urllib.parse.urlparse(url)
+    if parts.username or parts.password or parts.query or parts.fragment: raise PlanError(f"{label} base URL must not contain credentials, a query or a fragment")
+    host=(parts.hostname or "").lower()
+    if parts.scheme=="https" and host: return url
+    if allow_http_loopback and parts.scheme=="http" and host in _LOOPBACK: return url
+    raise PlanError(f"{label} base URL must be https, or http to this machine only")
+
+def _http_request_json(req,timeout,label,retries=2):
+    last=None
+    for attempt in range(retries+1):
         try:
-            payload = json.loads(exc.read().decode("utf-8", "replace"))
-            err = payload.get("error") or {}
-            detail = err.get("message") or payload.get("message") or ""
-        except Exception:
-            pass
-        raise PlanError(
-            f"{provider_label} request failed (HTTP {exc.code})"
-            + (f": {detail}" if detail else ""))
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise PlanError(f"{provider_label} unreachable or timed out: {exc}")
+            with _open_capped(req,timeout) as resp: return _read_json_capped(resp,label)
+        except urllib.error.HTTPError as exc:
+            detail=""
+            try:
+                payload=json.loads(exc.read(MAX_ERROR_BYTES).decode("utf-8","replace"))
+                if isinstance(payload,dict):
+                    err=payload.get("error") or {}
+                    detail=(err.get("message") if isinstance(err,dict) else "") or payload.get("message") or ""
+            except Exception as e: log.warning("provider error body unreadable: %s",e)
+            if exc.code in (429,500,502,503,504) and attempt<retries:
+                wait=0.5*(2**attempt)
+                try: wait=min(10.0,max(wait,float(exc.headers.get("Retry-After") or wait)))
+                except Exception: pass
+                time.sleep(wait); continue
+            raise PlanError(f"{label} request failed (HTTP {exc.code})"+(f": {detail}" if detail else ""))
+        except PlanError: raise
+        except (urllib.error.URLError,TimeoutError,OSError) as exc:
+            last=exc
+            if attempt<retries: time.sleep(0.5*(2**attempt)); continue
+            raise PlanError(f"{label} unreachable or timed out: {exc}")
+    raise PlanError(f"{label} unreachable or timed out: {last}")
 
+def _http_json(url,body,headers,timeout,provider_label):
+    req=urllib.request.Request(url,data=json.dumps(body).encode(),headers={"Content-Type":"application/json",**headers})
+    return _http_request_json(req,timeout,provider_label)
 
-def _http_get_json(url, headers, timeout, provider_label):
-    """GET JSON with the same error semantics as ``_http_json``."""
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.load(resp)
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            payload = json.loads(exc.read().decode("utf-8", "replace"))
-            err = payload.get("error") or {}
-            detail = err.get("message") or payload.get("message") or ""
-        except Exception:
-            pass
-        raise PlanError(
-            f"{provider_label} request failed (HTTP {exc.code})"
-            + (f": {detail}" if detail else ""))
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise PlanError(f"{provider_label} unreachable or timed out: {exc}")
-
+def _http_get_json(url,headers,timeout,provider_label):
+    req=urllib.request.Request(url,headers=headers)
+    return _http_request_json(req,timeout,provider_label)
 
 class _CloudPlannerBase:
     """Shared behaviour for the opt-in cloud planners: same system
@@ -964,7 +1078,7 @@ class _CloudPlannerBase:
         self.name = provider
         self.api_key = api_key or ""
         self.model = model or default_model
-        self.base_url = (base_url or "").rstrip("/")
+        self.base_url=validate_base_url(base_url,label) if base_url else ""
         self.key_optional = key_optional
         self.timeout = timeout
         self.memory = memory
@@ -1011,7 +1125,7 @@ class _CloudPlannerBase:
             text = self._complete(
                 "You are a connection test. Reply with exactly: OK",
                 "ping", max_tokens=16)
-        except PlanError as exc:
+        except Exception as exc:
             return False, str(exc)
         return True, f"{self.label} answered via {self.model}: {text[:60]!r}"
 
@@ -1042,15 +1156,17 @@ class OpenAICompatiblePlanner(_CloudPlannerBase):
              "temperature": 0.1, "max_tokens": max_tokens},
             self._auth_headers(), self.timeout, self.label)
         try:
-            return data["choices"][0]["message"]["content"] or ""
-        except (KeyError, IndexError, TypeError):
+            content=data["choices"][0]["message"]["content"]
+            if content is not None and not isinstance(content,str): raise TypeError("content")
+            return content or ""
+        except (KeyError,IndexError,TypeError,AttributeError):
             raise PlanError(
                 f"{self.label} returned an unexpected response shape")
 
     def fetch_models(self):
         data = _http_get_json(self.base_url + "/models",
                               self._auth_headers(), 30, self.label)
-        ids = [m.get("id") for m in data.get("data", []) if m.get("id")]
+        ids=[m.get("id") for m in data.get("data",[]) if isinstance(data,dict) and isinstance(data.get("data"),list) and isinstance(m,dict) and isinstance(m.get("id"),str)]
         return sorted(ids) or None
 
     def plan_stream(self, goal, observation, history=None):
@@ -1075,11 +1191,11 @@ class OpenAICompatiblePlanner(_CloudPlannerBase):
             element_count=len(observation.elements))
         emitted = 0
         try:
-            resp = urllib.request.urlopen(req, timeout=self.timeout)
-        except (urllib.error.URLError, TimeoutError) as exc:
+            resp=_open_capped(req,self.timeout)
+        except (urllib.error.URLError,TimeoutError,OSError) as exc:
             raise PlanError(f"{self.label} stream failed: {exc}")
         with resp:
-            for raw in resp:
+            for raw in _iter_capped_lines(resp):
                 line = raw.decode("utf-8", "replace").strip()
                 if not line.startswith("data:"):
                     continue
@@ -1090,11 +1206,10 @@ class OpenAICompatiblePlanner(_CloudPlannerBase):
                     chunk = json.loads(payload)
                 except ValueError:
                     continue
-                choices = chunk.get("choices") or []
-                content = ""
-                if choices:
-                    content = (choices[0].get("delta") or {}).get(
-                        "content") or ""
+                choices=chunk.get("choices") if isinstance(chunk,dict) else None
+                content=""
+                if isinstance(choices,list) and choices and isinstance(choices[0],dict):
+                    content=(choices[0].get("delta") or {}).get("content") or "" if isinstance(choices[0].get("delta"),dict) else ""
                 for step in parser.feed(content):
                     emitted += 1
                     yield step
@@ -1112,7 +1227,7 @@ class GeminiPlanner(_CloudPlannerBase):
 
     def _complete(self, system, user, max_tokens=1024):
         data = _http_json(
-            f"{self.base_url}/models/{self.model}:generateContent",
+            f"{self.base_url}/models/{urllib.parse.quote(self.model,safe='')}:generateContent",
             {"system_instruction": {"parts": [{"text": system}]},
              "contents": [{"role": "user", "parts": [{"text": user}]}],
              "generationConfig": {"temperature": 0.1,
@@ -1120,14 +1235,14 @@ class GeminiPlanner(_CloudPlannerBase):
                                   "responseMimeType": "application/json"}},
             {"x-goog-api-key": self.api_key},
             self.timeout, self.label)
-        candidates = data.get("candidates") or []
-        if not candidates:
-            feedback = data.get("promptFeedback") or {}
+        candidates=data.get("candidates") if isinstance(data,dict) else None
+        if not isinstance(candidates,list) or not candidates or not isinstance(candidates[0],dict):
+            feedback=(data.get("promptFeedback") or {}) if isinstance(data,dict) else {}
             raise PlanError(
                 f"{self.label} returned no candidates"
                 + (f": {feedback.get('blockReason')}" if feedback else ""))
-        parts = (candidates[0].get("content") or {}).get("parts") or []
-        text = "".join(p.get("text", "") for p in parts)
+        parts=(candidates[0].get("content") or {}).get("parts") or [] if isinstance(candidates[0].get("content"),dict) else []
+        text="".join(p.get("text","") for p in parts if isinstance(p,dict) and isinstance(p.get("text"),str))
         if not text:
             raise PlanError(f"{self.label} returned an empty response")
         return text
@@ -1137,8 +1252,8 @@ class GeminiPlanner(_CloudPlannerBase):
             self.base_url + "/models",
             {"x-goog-api-key": self.api_key}, 30, self.label)
         names = []
-        for entry in data.get("models", []):
-            name = entry.get("name") or ""
+        for entry in data.get("models",[]) if isinstance(data,dict) and isinstance(data.get("models"),list) else []:
+            name=(entry.get("name") or "") if isinstance(entry,dict) else ""
             names.append(name.removeprefix("models/"))
         return sorted(n for n in names if n) or None
 
@@ -1157,9 +1272,8 @@ class AnthropicPlanner(_CloudPlannerBase):
              "system": system, "temperature": 0.1,
              "messages": [{"role": "user", "content": user}]},
             self._headers(), self.timeout, self.label)
-        blocks = data.get("content") or []
-        text = "".join(b.get("text", "") for b in blocks
-                       if b.get("type") == "text")
+        blocks=data.get("content") if isinstance(data,dict) else None
+        text="".join(b.get("text","") for b in blocks if isinstance(blocks,list) and isinstance(b,dict) and b.get("type")=="text" and isinstance(b.get("text"),str))
         if not text:
             raise PlanError(f"{self.label} returned an empty response")
         return text
@@ -1167,7 +1281,7 @@ class AnthropicPlanner(_CloudPlannerBase):
     def fetch_models(self):
         data = _http_get_json(self.base_url + "/models",
                               self._headers(), 30, self.label)
-        ids = [m.get("id") for m in data.get("data", []) if m.get("id")]
+        ids=[m.get("id") for m in data.get("data",[]) if isinstance(data,dict) and isinstance(data.get("data"),list) and isinstance(m,dict) and isinstance(m.get("id"),str)]
         return sorted(ids) or None
 
 
@@ -1192,8 +1306,9 @@ def validate_custom_provider(data):
     if protocol not in CUSTOM_PROTOCOLS:
         raise ValueError(
             f"protocol must be one of {sorted(CUSTOM_PROTOCOLS)}")
-    if not base_url.startswith(("http://", "https://")):
-        raise ValueError("base_url must start with http:// or https://")
+    try: base_url=validate_base_url(base_url,name or "custom provider")
+    except PlanError as exc: raise ValueError(str(exc)) from exc
+    if len(name)>120 or len(model)>300: raise ValueError("custom provider name or model is too long")
     if not model:
         raise ValueError("custom provider needs a model ID")
     return {"name": name, "protocol": protocol, "base_url": base_url,
@@ -1214,10 +1329,9 @@ def make_provider_planner(provider_id, settings=None, memory=None,
             provider_id, settings, memory=memory)
     if provider_id in PROVIDER_REGISTRY:
         spec = PROVIDER_REGISTRY[provider_id]
-        if spec["protocol"] == "ollama":
-            return OllamaPlanner(
-                model=settings.get("model") or spec["default_model"],
-                memory=memory)
+        if spec["protocol"]=="ollama":
+            host=os.environ.get(spec["env_base"]) or settings.get("base_url") or spec["base_url"]
+            return OllamaPlanner(model=settings.get("model") or spec["default_model"],host=validate_base_url(host,spec["label"]),memory=memory)
         base_url = (os.environ.get(spec["env_base"])
                     or settings.get("base_url") or spec["base_url"])
         cls = _PROTOCOL_CLASSES[spec["protocol"]]
@@ -1228,8 +1342,9 @@ def make_provider_planner(provider_id, settings=None, memory=None,
                    default_model=spec["default_model"],
                    key_optional=spec["key_optional"], memory=memory)
     for custom in customs or []:
-        if custom.get("id") == provider_id:
-            cls = _PROTOCOL_CLASSES[custom["protocol"]]
+        if isinstance(custom,dict) and custom.get("id")==provider_id:
+            if custom.get("protocol") not in _PROTOCOL_CLASSES: raise PlanError(f"custom provider {provider_id!r} has an unknown protocol")
+            cls=_PROTOCOL_CLASSES[custom["protocol"]]
             return cls(provider_id, custom.get("name") or provider_id,
                        api_key=custom.get("api_key", ""),
                        model=custom.get("model", ""),
@@ -1240,7 +1355,8 @@ def make_provider_planner(provider_id, settings=None, memory=None,
 
 
 def _extract_json_plan(content):
-    content = content.strip()
+    if not isinstance(content,str): raise PlanError("planner did not return text")
+    content=content.strip()
     try:
         parsed = json.loads(content)
     except json.JSONDecodeError:
@@ -1649,37 +1765,30 @@ def _clean_goal(goal):
     return g.strip()
 
 
-def get_planner(mode="auto", model="qwen2.5:1.5b", known_apps=None,
-                memory=None, providers=None, customs=None):
-    """Resolve a planner by mode.  'auto' prefers Ollama when a server
-    with the model is actually reachable, else the built-in planner.
-    A registry preset id ('openai', 'gemini', 'groq', …) or a custom
-    provider id builds that provider's planner from stored settings.
-    Returns (planner, mode_label)."""
-    if mode == "builtin":
-        return BuiltinPlanner(known_apps, memory=memory), "builtin"
-    if mode == "ollama" or (mode in PROVIDER_REGISTRY
-                            and PROVIDER_REGISTRY[mode]["protocol"]
-                            == "ollama"):
-        omodel = (providers or {}).get("ollama", {}).get("model") or model
-        return (OllamaPlanner(model=omodel, memory=memory),
-                f"ollama:{omodel}")
+def get_planner(mode="auto",model="qwen2.5:1.5b",known_apps=None,memory=None,providers=None,customs=None):
+    """Resolve a planner by mode. Only auto may fall back."""
+    mode=str(mode or "auto")
+    if mode=="builtin": return BuiltinPlanner(known_apps,memory=memory),"builtin"
+    if mode=="ollama" or (mode in PROVIDER_REGISTRY and PROVIDER_REGISTRY[mode]["protocol"]=="ollama"):
+        settings=(providers or {}).get("ollama",{}) if isinstance(providers,dict) else {}
+        omodel=settings.get("model") or model
+        spec=PROVIDER_REGISTRY.get("ollama",{})
+        host=os.environ.get(spec.get("env_base","")) or settings.get("base_url") or spec.get("base_url") or "http://127.0.0.1:11434"
+        return OllamaPlanner(model=omodel,host=validate_base_url(host,"Ollama"),memory=memory),f"ollama:{omodel}"
     if mode in SUBSCRIPTION_REGISTRY:
-        planner = make_provider_planner(
-            mode, (providers or {}).get(mode, {}), memory=memory)
-        label = f"{mode}:{planner.model}" if planner.model else mode
-        return planner, label
-    if mode in PROVIDER_REGISTRY or any(
-            c.get("id") == mode for c in customs or []):
-        planner = make_provider_planner(
-            mode, (providers or {}).get(mode, {}), memory=memory,
-            customs=customs)
-        return planner, f"{mode}:{planner.model}"
-    ollama = OllamaPlanner(model=model, memory=memory)
-    if ollama.available():
-        return ollama, f"ollama:{model}"
-    return BuiltinPlanner(known_apps, memory=memory), "builtin"
-
+        planner=make_provider_planner(mode,(providers or {}).get(mode,{}),memory=memory)
+        return planner,(f"{mode}:{planner.model}" if planner.model else mode)
+    if mode in PROVIDER_REGISTRY or any(isinstance(c,dict) and c.get("id")==mode for c in customs or []):
+        planner=make_provider_planner(mode,(providers or {}).get(mode,{}),memory=memory,customs=customs)
+        return planner,f"{mode}:{planner.model}"
+    if mode=="auto":
+        settings=(providers or {}).get("ollama",{}) if isinstance(providers,dict) else {}
+        spec=PROVIDER_REGISTRY.get("ollama",{})
+        host=os.environ.get(spec.get("env_base","")) or settings.get("base_url") or spec.get("base_url") or "http://127.0.0.1:11434"
+        ollama=OllamaPlanner(model=model,host=validate_base_url(host,"Ollama"),memory=memory)
+        if ollama.available(): return ollama,f"ollama:{model}"
+        return BuiltinPlanner(known_apps,memory=memory),"builtin"
+    raise PlanError(f"unknown planner mode: {mode!r}. Choose auto, builtin, ollama, or a configured provider.")
 
 # --------------------------------------------------------------------------
 # Planning depth wrappers: budget caps and best-of-N judging.
@@ -1716,10 +1825,13 @@ class BudgetedPlanner:
         return model
 
     def plan(self, goal, observation, history=None):
+        if getattr(self,'extra_context',''): self._planner.extra_context=self.extra_context
         if not hasattr(self._planner, "model"):
             return self._planner.plan(goal, observation,
                                       history=history)
         from .planning import BudgetExceeded, estimate_tokens
+        if (getattr(self.budget,"max_cost_usd",None) is not None or getattr(self.budget,"max_day_cost_usd",None) is not None) and getattr(self._planner,"cloud",False) and not self.budget.is_priced(str(getattr(self._planner,"model",""))):
+            raise PlanError("a USD cost cap is set but no price is known for this model, so the cap cannot be enforced; refusing the paid call")
         summary = ""
         if observation is not None and hasattr(
                 observation, "summary_for_planner"):
@@ -1743,7 +1855,10 @@ class BudgetedPlanner:
         except BudgetExceeded as exc:
             raise PlanError(str(exc)) from exc
         return plan
-
+    def plan_stream(self,goal,observation,history=None):
+        # Charge as one call before streaming; never forward raw.
+        steps=self.plan(goal,observation,history=history)
+        yield from steps
 
 def best_of_n_plans(planner, goal, observation, n=3, history=None,
                     denied_apps=(), judge=None):
@@ -1804,7 +1919,8 @@ class FastPlanner:
                 raise
             return self._planner.plan(goal, observation,
                                       history=history)
-
+    def plan_stream(self,goal,observation,history=None):
+        yield from self.plan(goal,observation,history=history)
 
 class BestOfNPlanner:
     """Planner wrapper that samples several plans and returns
@@ -1838,3 +1954,5 @@ class BestOfNPlanner:
             judge=self.judge)
         self.last_ranking = [score.to_dict() for score in ranked]
         return plan
+    def plan_stream(self,goal,observation,history=None):
+        yield from self.plan(goal,observation,history=history)

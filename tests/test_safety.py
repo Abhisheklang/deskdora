@@ -1,6 +1,11 @@
 from deskdora.safety import (AllowList, ConfirmationGate, KillSwitch,
-                             approve_all, classify_step, deny_all)
+                             classify_step, deny_all)
 
+
+
+def approve_all(step, description=""):
+    """Test-only human fake. Production has no approve-all."""
+    return True
 
 def test_classify_clicks():
     assert classify_step({"action": "click",
@@ -8,11 +13,13 @@ def test_classify_clicks():
     assert classify_step({"action": "click",
                           "target": {"name_contains": "Submit"}}) == "destructive"
     assert classify_step({"action": "click",
-                          "target": {"name_contains": "Save"}}) == "safe"
+                          "target": {"name_contains": "Save"}}) == \
+        "destructive"
     assert classify_step({"action": "type", "text": "hello"}) == "safe"
     assert classify_step({"action": "key", "key": "Delete",
                           "context": "files"}) == "destructive"
-    assert classify_step({"action": "key", "key": "Delete"}) == "safe"
+    assert classify_step({"action": "key", "key": "Delete"}) == \
+        "destructive"
 
 
 def test_gate_blocks_when_denied():

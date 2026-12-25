@@ -17,6 +17,7 @@ The daily check is opt-in and only ever asks; it never downloads.
 """
 
 from __future__ import annotations
+import logging
 
 import hashlib
 import json
@@ -34,9 +35,18 @@ from xml.sax.saxutils import escape as _xml_escape
 
 from . import __version__
 
+log = logging.getLogger(__name__)
+
 REPO = "Abhisheklang/deskdora"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
+MAX_EXTRACT_BYTES = 1024 * 1024 * 1024
+MAX_EXTRACT_MEMBERS = 10000
+TRUST_NOTE = (
+    "Checksum verification only: the checksum and package come from the same "
+    "release, so this detects corruption, not a compromised release. Verify "
+    "the GitHub provenance attestation with gh attestation verify before installing."
+)
 _VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$")
 
 
@@ -61,7 +71,13 @@ def _fetch_json(url, timeout, opener):
     )
     try:
         with opener(req, timeout=timeout) as resp:
-            return json.loads(resp.read(1024 * 1024).decode("utf-8", "replace"))
+            raw = resp.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                raise UpdateError("GitHub reply too large")
+            data = json.loads(raw.decode("utf-8", "replace"))
+            if not isinstance(data, dict):
+                raise UpdateError("GitHub sent an unexpected reply shape")
+            return data
     except urllib.error.HTTPError as exc:
         raise UpdateError(f"GitHub answered HTTP {exc.code}")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -82,13 +98,22 @@ def check_for_update(current=None, timeout=10.0, opener=None, api_url=API_URL):
     if latest_tuple is None:
         raise UpdateError(f"latest release tag {tag!r} is not a version")
     assets = []
-    for asset in release.get("assets") or []:
+    raw_assets = release.get("assets") or []
+    if not isinstance(raw_assets, list):
+        raise UpdateError("GitHub sent an unexpected assets shape")
+    for asset in raw_assets:
         if isinstance(asset, dict) and asset.get("name"):
+            try:
+                size = int(asset.get("size") or 0)
+            except (TypeError, ValueError):
+                raise UpdateError("GitHub sent a non-numeric asset size")
+            if size < 0:
+                raise UpdateError("GitHub sent a negative asset size")
             assets.append(
                 {
                     "name": str(asset["name"]),
                     "url": str(asset.get("browser_download_url") or ""),
-                    "size": int(asset.get("size") or 0),
+                    "size": size,
                 }
             )
     return {
@@ -99,6 +124,7 @@ def check_for_update(current=None, timeout=10.0, opener=None, api_url=API_URL):
         "notes": str(release.get("body") or "")[:4000],
         "assets": assets,
         "checksum_asset": _find_checksum_asset(assets),
+        "trust_note": TRUST_NOTE,
     }
 
 
@@ -198,8 +224,8 @@ def _install_hint(path):
 def _remove(path):
     try:
         os.unlink(path)
-    except OSError:
-        pass
+    except OSError as _exc:
+        log.warning("suppressed error in updater: %s", _exc)
 
 
 # ----------------------------------------------------------------------
@@ -316,15 +342,14 @@ def stage_update(
     current_tuple = parse_version(current_version or __version__)
     if current_tuple is not None and new_tuple <= current_tuple:
         raise UpdateError(
-            f"{version} is not newer than the running version; "
-            "refusing to stage it as an update"
+            f"{version} is not newer than the running version; refusing to stage it as an update"
         )
     target_dir = os.path.join(staging_dir, version)
     os.makedirs(target_dir, exist_ok=True)
-    result = download_and_verify(
-        asset, checksum_text, target_dir, timeout=timeout, opener=opener
-    )
+    result = download_and_verify(asset, checksum_text, target_dir, timeout=timeout, opener=opener)
     manifest = {
+        "checksum_file_sha256": hashlib.sha256(str(checksum_text).encode()).hexdigest(),
+        "trust_note": TRUST_NOTE,
         "version": version,
         "previous_version": current_version or __version__,
         "asset": os.path.basename(result["path"]),
@@ -337,8 +362,10 @@ def stage_update(
     return manifest
 
 
-def verify_staged(manifest):
-    """Re-hash a staged package; it must still match its manifest."""
+def verify_staged(manifest, checksum_text=None):
+    """Re-hash a staged package. When checksum_text is given, the
+    manifest must also match that release checksum file, so a
+    tampered staging manifest cannot verify itself."""
     path = str((manifest or {}).get("path") or "")
     expected = str((manifest or {}).get("sha256") or "")
     if not path or not os.path.isfile(path):
@@ -348,6 +375,16 @@ def verify_staged(manifest):
             "the staged update no longer matches its checksum; "
             "download it again instead of installing it"
         )
+    if checksum_text is not None:
+        name = os.path.basename(path)
+        if parse_checksums(checksum_text).get(name) != expected:
+            raise UpdateError("staged manifest does not match the release checksum file")
+        if (
+            manifest.get("checksum_file_sha256")
+            and manifest["checksum_file_sha256"]
+            != hashlib.sha256(str(checksum_text).encode()).hexdigest()
+        ):
+            raise UpdateError("staged manifest was made from a different checksum file")
     return True
 
 
@@ -367,20 +404,50 @@ def _extract_package(package_path, dest_dir):
     if lower.endswith(".zip"):
         with zipfile.ZipFile(package_path) as archive:
             members = [m for m in archive.infolist() if not m.is_dir()]
-            for member, dest in _safe_members([m.filename for m in members], dest_dir):
+            if len(members) > MAX_EXTRACT_MEMBERS:
+                raise UpdateError("update package has too many files")
+            names = [m.filename for m in members]
+            if len(set(names)) != len(names):
+                raise UpdateError("update package contains duplicate file names")
+            if sum(m.file_size for m in members) > MAX_EXTRACT_BYTES:
+                raise UpdateError("update package expands too large")
+            total = 0
+            for member, dest in _safe_members(names, dest_dir):
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 with archive.open(member) as src, open(dest, "wb") as out:
-                    shutil.copyfileobj(src, out)
+                    while True:
+                        chunk = src.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > MAX_EXTRACT_BYTES:
+                            raise UpdateError("update package expands too large")
+                        out.write(chunk)
     elif lower.endswith((".tar.gz", ".tgz")):
         with tarfile.open(package_path, "r:gz") as archive:
             members = [m for m in archive.getmembers() if m.isfile()]
-            for member, dest in _safe_members([m.name for m in members], dest_dir):
+            if len(members) > MAX_EXTRACT_MEMBERS:
+                raise UpdateError("update package has too many files")
+            names = [m.name for m in members]
+            if len(set(names)) != len(names):
+                raise UpdateError("update package contains duplicate file names")
+            if sum(m.size for m in members) > MAX_EXTRACT_BYTES:
+                raise UpdateError("update package expands too large")
+            total = 0
+            for member, dest in _safe_members(names, dest_dir):
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 src = archive.extractfile(member)
                 if src is None:
                     raise UpdateError(f"cannot read {member.name} from the update")
                 with src, open(dest, "wb") as out:
-                    shutil.copyfileobj(src, out)
+                    while True:
+                        chunk = src.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > MAX_EXTRACT_BYTES:
+                            raise UpdateError("update package expands too large")
+                        out.write(chunk)
     elif lower.endswith((".deb", ".dmg", ".msi", ".pkg")):
         raise UpdateError(
             "system packages install through the operating system, "
@@ -449,9 +516,7 @@ def install_staged(manifest, install_dir, confirm=False):
         )
     verify_staged(manifest)
     os.makedirs(install_dir, exist_ok=True)
-    previous = installed_version(install_dir) or str(
-        manifest.get("previous_version") or "previous"
-    )
+    previous = installed_version(install_dir) or str(manifest.get("previous_version") or "previous")
     backup_dir = os.path.join(install_dir, BACKUP_DIR, previous)
     if os.path.isdir(backup_dir):
         shutil.rmtree(backup_dir)
@@ -474,9 +539,7 @@ def install_staged(manifest, install_dir, confirm=False):
 def rollback(install_dir, confirm=False):
     """Restore the backed-up previous version. Confirm required."""
     if confirm is not True:
-        raise UpdateError(
-            "rolling back needs an explicit user action; nothing was changed"
-        )
+        raise UpdateError("rolling back needs an explicit user action; nothing was changed")
     backup_root = os.path.join(install_dir, BACKUP_DIR)
     candidates = []
     if os.path.isdir(backup_root):
@@ -486,8 +549,7 @@ def rollback(install_dir, confirm=False):
         candidates = [
             name
             for name in os.listdir(backup_root)
-            if not name.endswith("-replaced")
-            and os.path.isdir(os.path.join(backup_root, name))
+            if not name.endswith("-replaced") and os.path.isdir(os.path.join(backup_root, name))
         ]
     if not candidates:
         raise UpdateError("no previous version is kept to roll back to")

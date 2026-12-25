@@ -119,7 +119,7 @@ def test_exec_benign_pattern_still_extracts():
                               "pattern": r"capital is (\w+)",
                               "name": "capital"})
     assert ag.answers["capital"] == "Paris"
-    assert "Paris" in out
+    assert "Paris" not in out  # detail is content-free
 
 
 def test_exec_benign_no_match_still_step_failure():

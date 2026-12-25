@@ -13,11 +13,12 @@ from deskdora.proactive import (ProposalStore, ProactiveWatcher,
 # ------------------------------------------------------------- policy
 
 def test_money_floor_is_hard():
-    with pytest.raises(PolicyError, match="money"):
-        validate_policy({"money": "free"})
-    policy = validate_policy({"money": "never", "files": "free"})
+    # No category has a free level: confirmation is mandatory.
+    for cat in ("money", "files", "apps", "web", "messages"):
+        with pytest.raises(PolicyError):
+            validate_policy({cat: "free"})
+    policy = validate_policy({"money": "never"})
     assert policy["money"] == "never"
-    assert policy["files"] == "free"
     with pytest.raises(PolicyError):
         validate_policy({"money": "sometimes"})
     with pytest.raises(PolicyError):
@@ -41,7 +42,7 @@ def test_categorisation():
     launch_browser = {"action": "launch", "command": "chromium http://x"}
     # Launch is significant since the BugHunter C3 fix: running a
     # command always requires confirmation under a confirm policy.
-    assert categorise_step(launch_browser) == ("web", True)
+    assert categorise_step(launch_browser) == ("apps", True)
     launch_term = {"action": "launch", "command": "xfce4-terminal"}
     assert categorise_step(launch_term) == ("apps", True)
     wait = {"action": "wait", "seconds": 1}
@@ -54,14 +55,15 @@ def test_evaluate_levels():
     # default (confirm): significant steps confirm, safe steps allow
     assert evaluate(None, submit)[0] == "confirm"
     assert evaluate(None, {"action": "wait", "seconds": 1})[0] == "allow"
-    free = AutonomyPolicy({"messages": "free"})
-    assert evaluate(free, submit) == ("allow", "messages", True)
+    with pytest.raises(PolicyError):
+        AutonomyPolicy({"messages": "free"})
     never = AutonomyPolicy({"messages": "never"})
     assert evaluate(never, submit)[0] == "deny"
     # never closes the category even for non-significant steps
     web_never = AutonomyPolicy({"web": "never"})
+    # Launch routes to apps, never by command substring.
     assert evaluate(web_never,
-                    {"action": "launch", "command": "chromium"})[0] == "deny"
+                    {"action": "launch", "command": "chromium"})[0] == "confirm"
     # money can be confirm/never, and confirm still confirms
     money_confirm = AutonomyPolicy({"money": "confirm"})
     pay = {"action": "click",
@@ -69,7 +71,7 @@ def test_evaluate_levels():
     assert evaluate(money_confirm, pay)[0] == "confirm"
 
 
-def test_agent_enforces_never_and_free(tmp_path):
+def test_agent_enforces_never_and_confirm(tmp_path):
     # End-to-end at the agent level with a fake driver/planner:
     # a 'never' category blocks before execution; 'free' executes a
     # destructive step with no gate call and logs the auto-approval.
@@ -122,13 +124,12 @@ def test_agent_enforces_never_and_free(tmp_path):
     assert "never" in result["reason"]
     assert driver.keys == []
 
-    # free -> executes despite a deny-all gate; autonomy event logged.
-    agent, driver, events = make_agent(AutonomyPolicy({"files": "free"}))
+    # confirm -> the deny-all gate blocks it. No free level exists.
+    agent, driver, events = make_agent(
+        AutonomyPolicy({"files": "confirm"}))
     result = agent.run("delete something")
-    assert result["status"] == "success"
-    assert driver.keys == ["Delete"]
-    assert any(k == "autonomy" and f.get("decision") == "auto-approved"
-               for k, f in events)
+    assert result["status"] != "success"
+    assert driver.keys == []
 
 
 # ------------------------------------------------------------- proactive
@@ -168,18 +169,17 @@ def test_watcher_proposes_and_approves(tmp_path):
     assert watcher.scan([folder]) == []
 
 
-def test_watcher_free_category_auto_executes(tmp_path):
+def test_watcher_never_auto_executes(tmp_path):
     folder = str(tmp_path / "messy")
     _seed_loose(folder, 7)
     store = ProposalStore(str(tmp_path / "proposals.json"))
     runs = []
     watcher = ProactiveWatcher(
         store, lambda goal: (runs.append(goal), (True, "started"))[1],
-        policy=AutonomyPolicy({"files": "free"}))
+        policy=AutonomyPolicy({"files": "confirm"}))
     made = watcher.scan([folder])
-    assert made[0]["status"] == "executed"
-    assert made[0]["auto"] is True
-    assert runs == [f"Organise folder {folder} by type"]
+    assert made[0]["status"] == "proposed"
+    assert runs == []
 
 
 def test_watcher_below_threshold_and_dismiss(tmp_path):

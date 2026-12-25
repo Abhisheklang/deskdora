@@ -69,7 +69,7 @@ notarizes nothing, and says so in the image. Anyone with a Mac
 can rebuild one from a built binary:
 
 ```bash
-bash .github/scripts/make-dmg.sh dist/deskdora DeskDora.dmg 3.9.0
+bash .github/scripts/make-dmg.sh dist/deskdora DeskDora.dmg 3.9.1
 ```
 
 ## Updating

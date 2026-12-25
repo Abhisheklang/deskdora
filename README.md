@@ -4,9 +4,9 @@
 
 **Desktop agent for Linux, Windows and macOS that operates your computer from tasks you describe in your own words: accessibility-tree grounding, Ollama-powered planning on your own machine, optional cloud planners via your own API key, a phone companion that controls the desktop over your local network, confirmation before actions such as deleting or sending, and an audit log of every action.**
 
-DeskDora is an open-source agent for Linux, Windows and macOS desktops. You type what you want done, for example *"Organise folder ~/Downloads by type"* or *"Fill the form: name=..., email=..., city=... and submit"*, and it does the work itself: opening apps, pressing buttons, filling fields, reading the screen back to you. There are no scripts to write and no macros to record, The accessibility tree is the first source it reads; when a surface exposes no elements, a local OCR fallback reads text from a screenshot on the same machine.
+DeskDora is an open-source agent for Linux, Windows and macOS desktops. You type what you want done, for example *"Organise folder ~/Downloads by type"* or *"Fill the form: name=..., email=..., city=... and submit"*, and it does the work itself: opening apps, pressing buttons, filling fields, reading the screen back to you. There are no scripts to write and no macros to record. The accessibility tree is the first source it reads; when a surface exposes no elements, a local OCR fallback reads text from a screenshot on the same machine.
 
-Planning runs on your machine by default, with a local model via Ollama or the built-in planner, which needs no model at all, and nothing leaves the machine by default. Two paths are optional and run online. The first is cloud planners (v3.1): if you add your own API key for a provider and select it, your goal and a text summary of your screen go to that provider, and not otherwise. The phone companion (v3.0) reaches DeskDora over your local network only, behind a pairing PIN, with no cloud relay. Either way it is the same app, with the same confirmation rules.
+Planning runs on your machine by default, with a local model via Ollama or the built-in planner, which needs no model at all, and nothing leaves the machine by default. Two paths are optional and run online. The first is cloud planners (v3.1): if you add your own API key for a provider and select it, your goal and a text summary of your screen go to that provider, and not otherwise. The phone companion (v3.0) reaches DeskDora over your local network only, behind a pairing PIN, with no cloud relay. That traffic is not encrypted, so it belongs on a trusted home network only. Either way it is the same app, with the same confirmation rules.
 
 DeskDora supports Linux, Windows and macOS. The Linux .deb, the Windows zip and both macOS zips (Intel and Apple silicon) are attached to the current release on the [Releases page](https://github.com/Abhisheklang/deskdora/releases); the Intel build targets macOS 12 Monterey and later. The same agent and interface run on each platform, with a driver per operating system: AT-SPI on Linux, UI Automation on Windows, and Accessibility on macOS. Each driver reports its platform status in Diagnostics. The phone companion controls the desktop from a phone on your local network. If the operating system has not granted accessibility or input permission, DeskDora shows a banner with the exact settings steps for that platform before a task starts, with an option to continue on the vision fallback instead.
 
@@ -14,9 +14,9 @@ DeskDora supports Linux, Windows and macOS. The Linux .deb, the Windows zip and 
 
 ## See it in action
 
-A walkthrough of the app: describing a task, then History, Memory search, Benchmark, Settings, Guide drawings and the phone companion:
+A walkthrough of the app: describing a task, then History, Memory search, Settings and the phone companion:
 
-![DeskDora walkthrough, task entry, History, Memory, Benchmark, Settings, Guide and companion](docs/media/deskdora-walkthrough.gif)
+[Watch the DeskDora walkthrough (MP4, 1280x720)](docs/media/deskdora-walkthrough.mp4)
 
 ### Screenshots
 
@@ -28,21 +28,13 @@ A walkthrough of the app: describing a task, then History, Memory search, Benchm
 
 ![DeskDora Memory, document search and indexed files](docs/screenshots/memory.png)
 
-**Benchmark**, task specs with checks scored against the end state, plus local fixture tasks you can run from the app:
+**Settings**, including the phone companion address, QR code and paired phones:
 
-![DeskDora Benchmark, fixture tasks and their checks](docs/screenshots/benchmark.png)
+![DeskDora Settings, phone companion pairing and local network address](docs/screenshots/settings.png)
 
-**Settings**, including the sandbox desktop and cost caps for paid planners:
+**Phone companion**, the desktop watched and controlled from a phone on your local network:
 
-![DeskDora Settings, sandbox controls and cost caps](docs/screenshots/settings.png)
-
-**Guide**, drawings and answer cards on screen while DeskDora explains and never acts:
-
-![DeskDora Guide, drawings and an answer card](docs/screenshots/guide.png)
-
-**Phone companion**, the same agent watched and controlled from a phone on your local network:
-
-![DeskDora phone companion, agent state and task controls](docs/screenshots/companion.png)
+![DeskDora phone companion on a phone, agent state and task controls](docs/screenshots/companion.png)
 
 ## How DeskDora works: the accessibility tree, not screenshots
 
@@ -68,17 +60,17 @@ DeskDora asks before it deletes, sends, submits, or installs anything, and you s
 
 Download the build for your system from the [Releases page](https://github.com/Abhisheklang/deskdora/releases):
 
-- **Linux:** `deskdora_3.9.0_amd64.deb` (Ubuntu/GNOME)
+- **Linux:** `deskdora_3.9.1_amd64.deb` (Ubuntu/GNOME)
 - **Windows:** `deskdora-windows-x64.zip`
-- **macOS Intel:** `deskdora-macos-intel-x64.zip` for Intel Macs, built for macOS 12 Monterey and later, attached to the current release
-- **macOS Apple silicon:** `deskdora-macos-arm64.zip`
+- **macOS Intel:** `deskdora-macos-intel-x64.dmg` (or the matching `.zip`) for Intel Macs, built for macOS 12 Monterey and later, attached to the current release
+- **macOS Apple silicon:** `deskdora-macos-arm64.dmg` (or the matching `.zip`)
 
 The Windows and macOS builds are unsigned, so each system warns on first open. The release notes carry the setup steps for each platform.
 
 **Linux:** install the downloaded package with:
 
 ```bash
-sudo apt install ./deskdora_3.9.0_amd64.deb
+sudo apt install ./deskdora_3.9.1_amd64.deb
 ```
 
 Launch **DeskDora** from your applications menu. It starts the local service and opens a native GTK window, no browser involved. The package is self-contained: its Python dependencies are bundled into a private virtualenv, so installation needs no network beyond apt's own archives. (Build it yourself with `packaging/build-deb.sh`.)
@@ -103,8 +95,12 @@ ollama pull qwen2.5:1.5b    # DeskDora works without it, too
 # Run one task from the terminal
 deskdora run "Organise folder ~/Downloads by type"
 
-# Or start the service (127.0.0.1:8765 by default: add --host to
-# serve the phone companion on your local network)
+# Or start the service (127.0.0.1:8765 by default). For the phone
+# companion, turn on local network access in Settings and restart,
+# or bind your local network address directly, for example:
+# deskdora serve --host 192.168.1.20
+# That serves plain HTTP on the local network: trusted home
+# network only, never forward the port.
 deskdora serve
 ```
 
@@ -151,10 +147,12 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 
 ### From your phone
 
-- **Phone companion** (v3.0): a mobile web companion served on your local network: status, confirmations, stop. A PIN guards any non-local control; there is no cloud relay and no account
-- **Companion, full remote** (v3.2): live progress (planner + model, step x/y, %), the same Freeze / Resume / Reset / Stop controls as the desktop, browsable history threads, and MCP status
+- **Phone companion** (v3.0): a mobile web companion served on your local network: status, confirmations, stop. A PIN guards any non-local control; there is no cloud relay and no account. The phone controls the desktop; the desktop never controls the phone
+- **Companion, full remote** (v3.2): live progress (planner + model, step x/y, %), the same Freeze / Resume / Reset / Stop controls as the desktop, browsable history threads, MCP status, memory search, proactive proposals, sandbox takeover and cost caps. That list is the whole companion scope: settings, providers, disclosure consent, backups, API keys, sandbox start/stop and deletes are desktop or API-key actions, and the PIN cannot reach them
 - **Companion screen share** (v3.2): a paired phone can watch the desktop screen, view-only, at a monitoring-grade few frames per second. Off by default; the app shows a SCREEN SHARED indicator while anyone is watching, and the stream serves nothing while it is off. Companion-side only, the app itself has no live view
 - **New task from the phone** (v3.4): start or queue a goal from the companion, with the same planner, confirmations and autonomy rules as a desktop-typed task
+
+To pair a phone: in Settings, under Proactive & Companion, set a companion PIN (at least 8 characters), turn on **Phone companion on local network**, save, and restart DeskDora so it binds the local network address. Settings then shows the phone address and a QR code; open that address on the phone and enter the PIN. Turning the companion off, changing or removing the PIN, or disconnecting paired phones in Settings ends phone sessions at once. Companion traffic on the local network is not encrypted, so use it only on a trusted home network, never on shared or public Wi-Fi, and never forward the port. PIN and session access is refused from non-local-network addresses.
 
 ### Confirmation and control
 
@@ -188,10 +186,10 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 - **Template gallery** (v3.4): ready tasks (organise Downloads, rename photos by date, PDF table → spreadsheet, tidy the Desktop, empty the trash) that load as editable goals and run through the normal planner and confirmation, plus your own templates saved from history runs
 - **Diagnostics** (v3.4): a dedicated view that measures this machine live: session type (Xorg/Wayland), compositor, the accessibility tree's health per app, portal availability, provider connectivity, overlay capability, with a one-click plain-text summary for support. Nothing is hard-coded
 - **Run report export** (v3.3): any run in History exports as one self-contained HTML report: goal, planner, steps, screenshots, timings. Viewable offline, printable to PDF
-- **Sound tones** (v3.3, reworked v3.7.2): a tone when a run completes, fails, waits for confirmation, the queue finishes, and more. Six tones synthesised in the app window (no sound files ship with DeskDora), each event with its own picker and preview in Settings → Sounds, plus a master switch and volume
+- **Sound tones** (v3.3, reworked v3.7.2): a tone when a run completes, fails, waits for confirmation, the queue finishes, and more. Ten tones synthesised in the app window (no sound files ship with DeskDora), each event with its own picker and preview in Settings → Sounds, plus a master switch and volume
 - **Global hotkey** (v3.7.3): Ctrl+Alt+D (re-recordable in Settings) summons the DeskDora window from anywhere on the desktop, goal box focused. X11, while DeskDora is running
 - **Backup & restore** (v3.7.3): export settings, providers, routines and templates as one file and import them on another machine. API keys are never written into a backup; an import previews what will change, asks first, and snapshots your current setup so it can be restored
-- **Benchmark**: 25 standard desktop tasks, every result checked against the task's end state; results published in [BENCHMARK.md](BENCHMARK.md), failures included
+- **Benchmark**: 25 standard desktop tasks, every result checked against the task's end state; the published results in [BENCHMARK.md](BENCHMARK.md) are from v3.0.0, failures included
 
 ### More ways to work
 
@@ -205,12 +203,12 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 - **Knowledge search**: index documents and search them, past runs, help text and element documentation from the Memory view, with answers that cite their sources. Web search works through a provider you configure, and stays off until you do
 - **Sandbox desktop**: a nested desktop session with its own home folder, checkpoints you can snapshot and restore, and a takeover control that pauses the agent so a person can drive
 - **Benchmark harness**: desktop task specs and local fixture tasks, scored by checks against the end state, runnable from the Benchmark view or the command line
-- **Doctor, updater and credentials**: `deskdora doctor` reports what is wrong and the fix, the update check verifies a downloaded package against its published checksum and leaves installing to you, and credentials can live in the system keyring instead of a file
+- **Doctor, updater and credentials**: `deskdora doctor` reports what is wrong and the fix, the update check verifies a downloaded package against the checksum in the same release, which detects corruption, and leaves installing to you; verify the provenance attestation before installing, and provider keys live in the system keyring when one works, otherwise in an encrypted file, and the companion PIN is stored only as a hash
 - **Python SDK**: a small client for the local service, for scripts that want to start tasks and read status with the same limits as the UI
 
 ## Programmatic access: API key & MCP
 
-**API key.** Settings → Access → *Generate key* shows a key once; only its hash is kept. Present it as `X-Api-Key: <key>` (or an `Authorization: Bearer <key>` header) to call the HTTP API from scripts and other tools, start runs, read status and run logs, answer confirmations. Revoking it takes effect immediately.
+**API key.** Settings → Access → *Generate key* shows a key once; only its hash is kept. Present it as `X-Api-Key: <key>` (or an `Authorization: Bearer <key>` header) to call the HTTP API from scripts and other tools, start runs, read status and run logs, and change settings. One limit stays: an API key cannot approve a confirmation or a plan, and cannot loosen a category set to never. Approvals happen on the desktop or the paired phone companion. The API key is otherwise a full-scope owner credential, unlike the companion PIN, which is limited to the companion scope above, so treat it like a password. Revoking it takes effect immediately.
 
 **MCP server.** `deskdora-mcp` is a stdio MCP server. It talks to the running DeskDora service, so an MCP client gets exactly the powers of the UI, and the same limits: a run it starts still pauses for confirmation, still obeys the autonomy policy, and still stops from the stop control. To connect an MCP client, add:
 
@@ -225,7 +223,7 @@ Cloud and custom planners are off by default and entirely optional, they exist f
 }
 ```
 
-Tools: `run_task`, `get_status`, `list_runs`, `get_run_log`, `approve_confirmation`, `deny_confirmation`, `stop`, `observe`, `act`, `point`, `decide`, `set_mode`. An MCP client cannot approve its own confirmation; approvals happen in the app or on the companion.
+Tools: `run_task`, `get_status`, `list_runs`, `get_run_log`, `approve_confirmation`, `deny_confirmation`, `stop`, `observe`, `act`, `point`, `decide`, `set_mode`. The `approve_confirmation` tool always refuses, and the service refuses approvals that arrive marked as MCP; approvals happen in the app or on the companion. An API key cannot approve a confirmation or a plan either, so holding the key does not turn a tool into its own approver. On the same computer the MCP server needs no key, because loopback is already trusted.
 
 ## FAQ
 
@@ -242,7 +240,7 @@ Linux, Windows and macOS. The current release has a .deb for Ubuntu/GNOME, a zip
 Those agents run in the cloud and steer a browser or a virtual machine by guessing pixel coordinates from screenshots. DeskDora is software on your own machine that operates your real desktop apps, file manager, settings, office, terminal, by clicking labelled accessibility elements, not coordinates. With a local planner, nothing is sent anywhere.
 
 **Can I control DeskDora from my phone?**
-Yes. The phone companion controls the desktop from your phone. It is a web page served on your local network, no app to install, no cloud relay. Pair it with a PIN and you get live progress, history, screen share, and the full remote: start or queue tasks, freeze, resume, reset, stop, and answer confirmations from the phone.
+Yes. The phone companion controls the desktop from your phone. It is a web page served on your local network, no app to install, no cloud relay. Pair it with a PIN and you get live progress, history, screen share, and the full remote: start or queue tasks, freeze, resume, reset, stop, and answer confirmations from the phone. Settings, providers, backups and API keys stay on the desktop. Companion traffic is not encrypted, so keep it on a trusted home network.
 
 **What stops it from deleting or sending something by mistake?**
 DeskDora asks for confirmation before it deletes, sends, submits or installs anything. Autonomy rules per category (files, apps, web, messages, money) apply to every action, and money actions always ask. A stop control and a complete audit log let you stop a run and review every action, and file moves can be undone.

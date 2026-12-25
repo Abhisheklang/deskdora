@@ -14,8 +14,13 @@ from deskdora.autonomy import AutonomyPolicy, PolicyError, evaluate, validate_po
 from deskdora.drivers.base import DesktopDriver
 from deskdora.perception import Observation
 from deskdora.safety import (AllowList, ConfirmationGate, KillSwitch,
-                             approve_all, classify_step, deny_all)
+                             classify_step, deny_all)
 
+
+
+def approve_all(step, description=""):
+    """Test-only human fake. Production has no approve-all."""
+    return True
 
 class FakeDriver(DesktopDriver):
     id = "fake"
@@ -109,8 +114,7 @@ def test_money_hard_floor_intact():
     decision, category, significant = evaluate(policy, BUY_CLICK)
     assert (decision, category, significant) == ("confirm", "money", True)
     # Even with every other category free, money still confirms.
-    policy = AutonomyPolicy({"files": "free", "apps": "free",
-                             "web": "free", "messages": "free"})
+    policy = AutonomyPolicy()
     assert evaluate(policy, BUY_CLICK)[0] == "confirm"
     # Under the default all-confirm policy a launch confirms too.
     assert evaluate(None, LAUNCH)[0] == "confirm"

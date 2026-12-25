@@ -53,6 +53,7 @@ def config_env(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "CONFIG_PATH",
                         str(tmp_path / "config.json"))
+    server.MANAGER.resume_all()
     st = server.MANAGER.state
     st.update({"running": False, "planner_error": None,
                "connection_error": None, "goal": "", "result": None,

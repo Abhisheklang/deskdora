@@ -69,12 +69,15 @@ def browser_command():
     return "chromium --force-renderer-accessibility --no-first-run --no-sandbox"
 
 
+def fixtures_available():
+    return (FIXTURES/"form_app.py").is_file() and (FIXTURES/"site").is_dir()
+def require_fixtures():
+    if not fixtures_available(): raise RuntimeError("benchmark fixtures are not included in this install; run benchmarks from a source checkout")
+    return FIXTURES
 def base_known_apps(ctx=None):
-    return {
-        "browser": browser_command(),
-        "site_url": SITE_URL,
-        "form": f"python3 {FIXTURES}/form_app.py",
-    }
+    apps={"browser":browser_command(),"site_url":SITE_URL}
+    if fixtures_available(): apps["form"]=f"python3 {FIXTURES}/form_app.py"
+    return apps
 
 
 # --------------------------------------------------------------------------

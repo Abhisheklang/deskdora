@@ -33,18 +33,30 @@ skill needs instructions (a file inside the folder) and may list
 keywords; plugin may list skills and routines inline; hook needs
 event (from HOOK_EVENTS) and command (argv list).
 """
+
 from __future__ import annotations
 
 import json
 import os
 import re
 import subprocess
+import hashlib
+import signal
+import tempfile
+import logging
 
-KNOWN_PERMISSIONS = ("instructions", "routines", "hook_command",
-                     "network", "filesystem_read", "filesystem_write",
-                     "mcp_tools")
-HOOK_EVENTS = ("run_started", "run_finished", "confirmation_needed",
-               "kill_tripped")
+log = logging.getLogger(__name__)
+
+KNOWN_PERMISSIONS = (
+    "instructions",
+    "routines",
+    "hook_command",
+    "network",
+    "filesystem_read",
+    "filesystem_write",
+    "mcp_tools",
+)
+HOOK_EVENTS = ("run_started", "run_finished", "confirmation_needed", "kill_tripped")
 TYPES = ("skill", "plugin", "hook")
 MAX_MANIFEST_BYTES = 65536
 MAX_INSTRUCTIONS_CHARS = 20000
@@ -60,16 +72,13 @@ class PluginError(Exception):
 
 
 def default_plugins_dir():
-    data_dir = os.environ.get(
-        "DESKDORA_DATA_DIR",
-        os.path.expanduser("~/.local/share/deskdora"))
+    data_dir = os.environ.get("DESKDORA_DATA_DIR", os.path.expanduser("~/.local/share/deskdora"))
     return os.path.join(data_dir, "plugins")
 
 
 def _inside(base, name):
     path = os.path.realpath(os.path.join(base, name))
-    return path if path.startswith(os.path.realpath(base) + os.sep) \
-        else None
+    return path if path.startswith(os.path.realpath(base) + os.sep) else None
 
 
 def validate_manifest(raw, folder):
@@ -78,8 +87,7 @@ def validate_manifest(raw, folder):
         raise PluginError("manifest must be an object")
     name = str(raw.get("name") or "")
     if not _NAME_RE.match(name):
-        raise PluginError(f"bad name {name!r}: lowercase letters, "
-                          "digits, and hyphens")
+        raise PluginError(f"bad name {name!r}: lowercase letters, digits, and hyphens")
     version = str(raw.get("version") or "")
     if not _VERSION_RE.match(version):
         raise PluginError("version must look like 1.2.3")
@@ -87,78 +95,93 @@ def validate_manifest(raw, folder):
     if kind not in TYPES:
         raise PluginError(f"type must be one of {', '.join(TYPES)}")
     permissions = raw.get("permissions") or []
-    if not isinstance(permissions, list) or not all(
-            isinstance(p, str) for p in permissions):
+    if not isinstance(permissions, list) or not all(isinstance(p, str) for p in permissions):
         raise PluginError("permissions must be a list of strings")
     unknown = [p for p in permissions if p not in KNOWN_PERMISSIONS]
     if unknown:
         raise PluginError(f"unknown permissions: {', '.join(unknown)}")
-    manifest = {"name": name, "version": version, "type": kind,
-                "description": str(raw.get("description") or "")[:500],
-                "permissions": list(permissions), "folder": folder}
+    manifest = {
+        "name": name,
+        "version": version,
+        "type": kind,
+        "description": str(raw.get("description") or "")[:500],
+        "permissions": list(permissions),
+        "folder": folder,
+    }
 
     if kind == "skill":
         if "hook_command" in permissions or raw.get("command"):
-            raise PluginError("a skill is instructions only; it "
-                              "cannot declare a command")
+            raise PluginError("a skill is instructions only; it cannot declare a command")
         instructions = str(raw.get("instructions") or "")
         path = _inside(folder, instructions) if instructions else None
         if not path or not os.path.isfile(path):
-            raise PluginError("instructions must name a file inside "
-                              "the skill folder")
+            raise PluginError("instructions must name a file inside the skill folder")
         manifest["instructions_path"] = path
         keywords = raw.get("keywords") or []
-        manifest["keywords"] = [str(k).lower()[:64] for k in keywords
-                                if isinstance(k, str)][:32]
+        if not isinstance(keywords, list):
+            raise PluginError("keywords must be a list")
+        manifest["keywords"] = [str(k).lower()[:64] for k in keywords if isinstance(k, str)][:32]
     elif kind == "plugin":
         if "hook_command" in permissions or raw.get("command"):
-            raise PluginError("a plugin is declarative; use type "
-                              "hook for a command")
+            raise PluginError("a plugin is declarative; use type hook for a command")
+        if raw.get("skills") is not None and not isinstance(raw.get("skills"), list):
+            raise PluginError("skills must be a list")
+        if raw.get("routines") is not None and not isinstance(raw.get("routines"), list):
+            raise PluginError("routines must be a list")
         skills = []
         for entry in raw.get("skills") or []:
-            if not isinstance(entry, dict) or not entry.get("title") \
-                    or not entry.get("instructions"):
-                raise PluginError("each plugin skill needs a title "
-                                  "and instructions text")
-            skills.append({
-                "title": str(entry["title"])[:120],
-                "instructions": str(entry["instructions"])
-                [:MAX_INSTRUCTIONS_CHARS],
-                "keywords": [str(k).lower()[:64] for k in
-                             entry.get("keywords") or []
-                             if isinstance(k, str)][:32]})
+            if (
+                not isinstance(entry, dict)
+                or not entry.get("title")
+                or not entry.get("instructions")
+            ):
+                raise PluginError("each plugin skill needs a title and instructions text")
+            skills.append(
+                {
+                    "title": str(entry["title"])[:120],
+                    "instructions": str(entry["instructions"])[:MAX_INSTRUCTIONS_CHARS],
+                    "keywords": [
+                        str(k).lower()[:64]
+                        for k in (
+                            entry.get("keywords") if isinstance(entry.get("keywords"), list) else []
+                        )
+                        if isinstance(k, str)
+                    ][:32],
+                }
+            )
         routines = []
         for entry in raw.get("routines") or []:
-            if not isinstance(entry, dict) or not entry.get("name") \
-                    or not entry.get("goal"):
-                raise PluginError("each plugin routine needs a name "
-                                  "and a goal")
-            routines.append({"name": str(entry["name"])[:120],
-                             "goal": str(entry["goal"])[:1000]})
+            if not isinstance(entry, dict) or not entry.get("name") or not entry.get("goal"):
+                raise PluginError("each plugin routine needs a name and a goal")
+            routines.append({"name": str(entry["name"])[:120], "goal": str(entry["goal"])[:1000]})
         if not skills and not routines:
-            raise PluginError("a plugin must contribute at least one "
-                              "skill or routine")
+            raise PluginError("a plugin must contribute at least one skill or routine")
         manifest["skills"] = skills
         manifest["routines"] = routines
     else:  # hook
         if "hook_command" not in permissions:
-            raise PluginError("a hook must declare the hook_command "
-                              "permission so the user sees what they "
-                              "are granting")
+            raise PluginError(
+                "a hook must declare the hook_command "
+                "permission so the user sees what they "
+                "are granting"
+            )
         event = str(raw.get("event") or "")
         if event not in HOOK_EVENTS:
-            raise PluginError(f"event must be one of "
-                              f"{', '.join(HOOK_EVENTS)}")
+            raise PluginError(f"event must be one of {', '.join(HOOK_EVENTS)}")
         command = raw.get("command")
-        if (not isinstance(command, list) or not command
-                or not all(isinstance(c, str) and c for c in command)):
-            raise PluginError("command must be a non-empty list of "
-                              "strings (no shell)")
-        timeout = float(raw.get("timeout") or DEFAULT_HOOK_TIMEOUT)
+        if (
+            not isinstance(command, list)
+            or not command
+            or not all(isinstance(c, str) and c for c in command)
+        ):
+            raise PluginError("command must be a non-empty list of strings (no shell)")
+        try:
+            timeout = float(raw.get("timeout") or DEFAULT_HOOK_TIMEOUT)
+        except (TypeError, ValueError):
+            raise PluginError("hook timeout must be a number")
         if not 1 <= timeout <= 60:
             raise PluginError("hook timeout must be 1 to 60 seconds")
-        manifest.update({"event": event, "command": list(command),
-                         "timeout": timeout})
+        manifest.update({"event": event, "command": list(command), "timeout": timeout})
     return manifest
 
 
@@ -188,27 +211,33 @@ class PluginRegistry:
         for entry in entries:
             folder = os.path.join(self.dir, entry)
             manifest_path = os.path.join(folder, "manifest.json")
-            if not os.path.isdir(folder) or not os.path.isfile(
-                    manifest_path):
+            if not os.path.isdir(folder) or not os.path.isfile(manifest_path):
                 continue
             try:
                 if os.path.getsize(manifest_path) > MAX_MANIFEST_BYTES:
                     raise PluginError("manifest too large")
-                with open(manifest_path) as fh:
-                    raw = json.load(fh)
-                found.append({"manifest": validate_manifest(raw, folder),
-                              "error": ""})
-            except (OSError, json.JSONDecodeError, PluginError) as exc:
-                found.append({"manifest": None, "folder": folder,
-                              "error": str(exc)})
+                with open(manifest_path, "rb") as fh:
+                    blob = fh.read()
+                raw = json.loads(blob.decode("utf-8"))
+                manifest = validate_manifest(raw, folder)
+                digest = hashlib.sha256(blob)
+                if manifest.get("instructions_path"):
+                    with open(manifest["instructions_path"], "rb") as fh:
+                        digest.update(fh.read(MAX_INSTRUCTIONS_CHARS + 1))
+                manifest["manifest_sha256"] = digest.hexdigest()
+                manifest["permissions_note"] = (
+                    "Permissions are declarative. A hook runs as your user; "
+                    "DeskDora does not sandbox network or filesystem access for hooks."
+                )
+                found.append({"manifest": manifest, "error": ""})
+            except Exception as exc:
+                found.append({"manifest": None, "folder": folder, "error": str(exc)})
         names = [f["manifest"]["name"] for f in found if f["manifest"]]
         for item in found:
-            if item["manifest"] and names.count(
-                    item["manifest"]["name"]) > 1:
+            if item["manifest"] and names.count(item["manifest"]["name"]) > 1:
                 item["error"] = "duplicate name; neither copy loads"
                 item["manifest"] = None
-        self._manifests = {f["manifest"]["name"]: f["manifest"]
-                           for f in found if f["manifest"]}
+        self._manifests = {f["manifest"]["name"]: f["manifest"] for f in found if f["manifest"]}
         return found
 
     def _manifest(self, name):
@@ -230,27 +259,37 @@ class PluginRegistry:
 
     def _save_state(self, state):
         os.makedirs(self.dir, exist_ok=True)
-        tmp = self.state_path + ".tmp"
-        with open(tmp, "w") as fh:
-            json.dump(state, fh, indent=2)
+        fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".plugins-state-", suffix=".tmp")
         try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
-        os.replace(tmp, self.state_path)
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                json.dump(state, fh, indent=2)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, self.state_path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     def enable(self, name, granted_permissions):
         manifest = self._manifest(name)
         granted = {str(p) for p in granted_permissions or []}
-        missing = [p for p in manifest["permissions"]
-                   if p not in granted]
+        missing = [p for p in manifest["permissions"] if p not in granted]
         if missing:
             raise PluginError(
                 f"{name} declares {', '.join(missing)}; enabling "
-                "needs the user to grant each declared permission")
+                "needs the user to grant each declared permission"
+            )
         state = self._load_state()
-        state[name] = {"enabled": True,
-                       "granted": sorted(granted)}
+        state[name] = {
+            "enabled": True,
+            "granted": sorted(granted),
+            "manifest_sha256": manifest.get("manifest_sha256", ""),
+            "version": manifest["version"],
+        }
         self._save_state(state)
         return self.status(name)
 
@@ -267,33 +306,53 @@ class PluginRegistry:
         manifest = self._manifest(name)
         entry = self._load_state().get(name) or {}
         granted = set(entry.get("granted") or [])
-        active = bool(entry.get("enabled")) and all(
-            p in granted for p in manifest["permissions"])
-        return {"name": name, "type": manifest["type"],
-                "version": manifest["version"],
-                "description": manifest["description"],
-                "permissions": manifest["permissions"],
-                "enabled": bool(entry.get("enabled")),
-                "active": active}
+        hash_ok = bool(entry.get("manifest_sha256")) and entry.get(
+            "manifest_sha256"
+        ) == manifest.get("manifest_sha256")
+        active = (
+            bool(entry.get("enabled"))
+            and hash_ok
+            and all(p in granted for p in manifest["permissions"])
+        )
+        return {
+            "name": name,
+            "type": manifest["type"],
+            "version": manifest["version"],
+            "description": manifest["description"],
+            "permissions": manifest["permissions"],
+            "enabled": bool(entry.get("enabled")),
+            "active": active,
+            "manifest_changed": bool(entry.get("enabled")) and not hash_ok,
+            "permissions_note": manifest.get("permissions_note", ""),
+        }
 
     def list_all(self):
         out = []
         for item in self.discover():
             if item["manifest"]:
-                out.append({**self.status(item["manifest"]["name"]),
-                            "error": ""})
+                out.append({**self.status(item["manifest"]["name"]), "error": ""})
             else:
-                out.append({"name": os.path.basename(item["folder"]),
-                            "type": "", "version": "", "description": "",
-                            "permissions": [], "enabled": False,
-                            "active": False, "error": item["error"]})
+                out.append(
+                    {
+                        "name": os.path.basename(item["folder"]),
+                        "type": "",
+                        "version": "",
+                        "description": "",
+                        "permissions": [],
+                        "enabled": False,
+                        "active": False,
+                        "error": item["error"],
+                    }
+                )
         return out
 
     def active_manifests(self, kind=None):
         self.discover()
-        return [m for name, m in self._manifests.items()
-                if (kind is None or m["type"] == kind)
-                and self.status(name)["active"]]
+        return [
+            m
+            for name, m in self._manifests.items()
+            if (kind is None or m["type"] == kind) and self.status(name)["active"]
+        ]
 
     # -- skills -----------------------------------------------------
     def skill_instructions(self, goal=""):
@@ -307,18 +366,22 @@ class PluginRegistry:
                     text = fh.read(MAX_INSTRUCTIONS_CHARS + 1)
             except OSError:
                 continue
-            skills.append({
-                "name": manifest["name"],
-                "instructions": text[:MAX_INSTRUCTIONS_CHARS],
-                "matched": any(k in goal_lower
-                               for k in manifest["keywords"])})
+            skills.append(
+                {
+                    "name": manifest["name"],
+                    "instructions": text[:MAX_INSTRUCTIONS_CHARS],
+                    "matched": any(k in goal_lower for k in manifest["keywords"]),
+                }
+            )
         for manifest in self.active_manifests("plugin"):
             for skill in manifest["skills"]:
-                skills.append({
-                    "name": f"{manifest['name']}: {skill['title']}",
-                    "instructions": skill["instructions"],
-                    "matched": any(k in goal_lower
-                                   for k in skill["keywords"])})
+                skills.append(
+                    {
+                        "name": f"{manifest['name']}: {skill['title']}",
+                        "instructions": skill["instructions"],
+                        "matched": any(k in goal_lower for k in skill["keywords"]),
+                    }
+                )
         skills.sort(key=lambda s: not s["matched"])
         return skills
 
@@ -349,18 +412,47 @@ class PluginRegistry:
         env["DESKDORA_HOOK_NAME"] = manifest["name"]
         body = json.dumps({"event": event, "payload": payload or {}})
         try:
-            proc = subprocess.run(
-                manifest["command"], input=body, capture_output=True,
-                text=True, timeout=manifest["timeout"], env=env)
-            return {"name": manifest["name"], "ok": proc.returncode == 0,
-                    "returncode": proc.returncode,
-                    "output": (proc.stdout or "")[:MAX_HOOK_OUTPUT],
-                    "error": (proc.stderr or "")[:MAX_HOOK_OUTPUT]}
-        except subprocess.TimeoutExpired:
-            return {"name": manifest["name"], "ok": False,
-                    "returncode": None, "output": "",
-                    "error": f"timed out after {manifest['timeout']}s"}
+            proc = subprocess.Popen(
+                manifest["command"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=env,
+                cwd=manifest["folder"],
+                start_new_session=True,
+            )
+            try:
+                out, err = proc.communicate(input=body, timeout=manifest["timeout"])
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except Exception as exc:
+                    log.warning("hook killpg failed: %s", exc)
+                out, err = proc.communicate()
+                return {
+                    "name": manifest["name"],
+                    "ok": False,
+                    "returncode": None,
+                    "output": (out or "")[:MAX_HOOK_OUTPUT],
+                    "error": f"timed out after {manifest['timeout']}s",
+                }
+            # Output is capped in the result; communicate buffers, so
+            # also enforce a hard cap by truncating and flagging.
+            truncated = len(out or "") > MAX_HOOK_OUTPUT or len(err or "") > MAX_HOOK_OUTPUT
+            return {
+                "name": manifest["name"],
+                "ok": proc.returncode == 0,
+                "returncode": proc.returncode,
+                "output": (out or "")[:MAX_HOOK_OUTPUT],
+                "error": (err or "")[:MAX_HOOK_OUTPUT],
+                "output_truncated": truncated,
+            }
         except OSError as exc:
-            return {"name": manifest["name"], "ok": False,
-                    "returncode": None, "output": "",
-                    "error": str(exc)}
+            return {
+                "name": manifest["name"],
+                "ok": False,
+                "returncode": None,
+                "output": "",
+                "error": str(exc),
+            }

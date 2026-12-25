@@ -189,7 +189,8 @@ def test_element_table_payload_round_trip_rejects_unknown():
     table = ElementTable(ELEMENTS, frame_seq=3)
     clone = ElementTable.from_payload(table.to_payload())
     assert clone.version == table.version
-    assert clone.resolve(1)["name"] == "Save"
+    assert clone.resolve(1, table_version=clone.version,
+                         frame_seq=3)["name"] == "Save"
     bad = table.to_payload()
     bad["surprise"] = True
     with pytest.raises(ProtocolError):
@@ -398,7 +399,9 @@ def tool_text(result):
 
 def test_mcp_observe_act_point_decide_set_mode():
     backend = FakeBackend()
-    server = McpServer(FakeClient(), backend=backend)
+    server = McpServer(FakeClient(), backend=backend,
+                       allow_observe=True,
+                       human_authorized_modes={"background"})
     result = call_tool(server, "observe")
     assert result["content"][0]["type"] == "image"
     meta = json.loads(tool_text(result))
@@ -443,7 +446,8 @@ def test_mcp_observe_act_point_decide_set_mode():
     # Stale numbers are refused before the backend sees them.
     result = call_tool(server, "act",
                        {"commands": ["click_element 1"],
-                        "table_version": meta["table_version"] + 9})
+                        "table_version": meta["table_version"] + 9,
+                        "frame_seq": 7})
     assert result["isError"] and "stale" in tool_text(result)
 
 

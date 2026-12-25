@@ -5,6 +5,7 @@ Everything here is deliberately thin and synchronous so the agent loop can
 re-observe after every single action and verify what actually happened.
 """
 from __future__ import annotations
+import logging
 
 import atexit
 import os
@@ -15,7 +16,10 @@ import subprocess
 import time
 
 from .safety import (_command_app_denial, app_denial_reason,
-                     is_secure_role, shell_denial_reason)
+                     is_denied_app, is_secure_role,
+                     shell_denial_reason)
+
+log=logging.getLogger(__name__)
 
 
 class DeniedTargetError(PermissionError):
@@ -115,8 +119,14 @@ def drag(x1, y1, x2, y2, button=1, duration=0.45, steps=18,
 
 def type_text(text, delay_ms=12, app=None, role=None):
     _guard_target(app, role)
-    # --clearmodifiers avoids stuck Ctrl/Alt from earlier key actions.
-    _xdotool("type", "--clearmodifiers", "--delay", str(delay_ms), "--", text)
+    # Typed text goes through stdin, never argv: argv is visible
+    # in the process list while typing.
+    res = subprocess.run(
+        ["xdotool", "type", "--clearmodifiers", "--delay",
+         str(delay_ms), "--file", "-"],
+        input=str(text), capture_output=True, text=True, timeout=120)
+    if res.returncode != 0:
+        raise RuntimeError(f"xdotool type failed: {res.stderr.strip()}")
 
 
 def key(combo, app=None, role=None):
@@ -194,14 +204,14 @@ def release_all():
     for combo in list(_held_keys):
         try:
             _xdotool("keyup", combo)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in actions: %s',_exc)
         _held_keys.discard(combo)
     for number in list(_held_buttons):
         try:
             _xdotool("mouseup", str(number))
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in actions: %s',_exc)
         _held_buttons.discard(number)
 
 
@@ -225,7 +235,13 @@ def launch(command, wait=1.5):
         or shell_denial_reason(command)
     if reason:
         raise DeniedTargetError(reason)
-    env = dict(os.environ)
+    # Scrubbed environment: launched programs never receive
+    # DeskDora's API keys or tokens.
+    _keep = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "USER",
+             "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR",
+             "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS",
+             "XAUTHORITY", "TMPDIR", "SHELL", "TERM")
+    env = {k: os.environ[k] for k in _keep if k in os.environ}
     subprocess.Popen(argv, shell=False, env=env,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
@@ -245,7 +261,7 @@ def activate_window(title):
     """Best-effort raise of the window with this title, so a click lands
     on the app it was aimed at even if another window (e.g. DeskDora's
     own confirmation UI) was raised in between.  Never raises."""
-    if not title:
+    if not title or is_denied_app(title):
         return False
     try:
         # The title is data, not a pattern (CR6): escape it so a
@@ -260,8 +276,8 @@ def activate_window(title):
         if res.returncode == 0:
             time.sleep(0.35)
             return True
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in actions: %s',_exc)
     return False
 
 
@@ -347,6 +363,11 @@ def strip_image_metadata(path):
 def screenshot(path):
     """Capture the full display to a PNG file. Returns the path.
     Metadata chunks are stripped before the file is kept or shared."""
+    title = active_window_title()
+    if title and is_denied_app(title):
+        raise DeniedTargetError(
+            "DeskDora never captures a password manager or "
+            "secure prompt")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     res = subprocess.run(["scrot", "-o", path], capture_output=True, text=True,
                          timeout=30)
@@ -362,6 +383,11 @@ def copy_region_to_clipboard(x, y, w, h, app=None):
     Uses scrot's area capture into a temp file, strips metadata, then
     hands the bytes to xclip, xsel or wl-copy, whichever exists."""
     _guard_target(app)
+    title = active_window_title()
+    if title and is_denied_app(title):
+        raise DeniedTargetError(
+            "DeskDora never captures a password manager or "
+            "secure prompt")
     if w <= 0 or h <= 0:
         raise ValueError("copy region needs a positive width and height")
     import tempfile
@@ -379,8 +405,8 @@ def copy_region_to_clipboard(x, y, w, h, app=None):
     finally:
         try:
             os.unlink(path)
-        except OSError:
-            pass
+        except OSError as _exc:
+            log.warning('suppressed error in actions: %s',_exc)
     for argv in (["xclip", "-selection", "clipboard", "-t", "image/png"],
                  ["xsel", "--clipboard", "--input"],
                  ["wl-copy", "--type", "image/png"]):

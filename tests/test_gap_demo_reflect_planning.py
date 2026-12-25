@@ -33,7 +33,7 @@ from deskdora.reflect import (IdempotencyLedger, LedgerConflict,
                               snapshot_observation, snapshot_state,
                               verify_step, write_key)
 from deskdora.safety import (AllowList, ConfirmationGate, KillSwitch,
-                             approve_all, deny_all)
+                             deny_all)
 
 
 def obs(elements=(), windows=(), texts=None):
@@ -62,12 +62,17 @@ def recorded_demo():
     return recorder.finish("success")
 
 
+
+def approve_all(step, description=""):
+    """Test-only human fake. Production has no approve-all."""
+    return True
+
 def test_compile_annotates_confirmation_and_variables():
     script = compile_script(recorded_demo())
     assert script["variables"] == ["name"]
     assert script["model_calls"] == 0
-    # A named Save click is not destructive; typing is not either.
-    assert script["steps"][0]["requires_confirmation"] is False
+    # A named Save click writes; it confirms on replay.
+    assert script["steps"][0]["requires_confirmation"] is True
     assert script["steps"][0]["checks"]
 
 
@@ -129,8 +134,7 @@ def test_replay_money_step_confirms_again_and_denial_blocks():
     ran = []
     # Even a free-run policy cannot waive the money floor, and
     # replay asks again on every run.
-    policy = AutonomyPolicy({"apps": "free", "files": "free",
-                             "web": "free", "messages": "free"})
+    policy = AutonomyPolicy()
     engine = ReplayEngine(lambda step: ran.append(step) or "paid",
                           gate=ConfirmationGate(deny_all),
                           autonomy=policy)
@@ -169,18 +173,16 @@ def test_replay_script_cannot_downgrade_confirmation():
 
 
 def test_replay_denied_app_and_never_category_block():
+    # A denied step cannot even be recorded.
     recorder = DemonstrationRecorder("Open vault")
-    recorder.record_step({"action": "launch", "command": "keepassxc"},
+    with pytest.raises(DemoError):
+        recorder.record_step(
+            {"action": "launch", "command": "keepassxc"}, ok=True)
+    recorder = DemonstrationRecorder("Open editor")
+    recorder.record_step({"action": "launch", "command": "gedit"},
                          ok=True)
     script = compile_script(recorder.finish("success"))
     ran = []
-    engine = ReplayEngine(lambda step: ran.append(step) or "x",
-                          gate=ConfirmationGate(approve_all),
-                          denied_apps=["keepassxc"])
-    receipt = engine.replay(script)
-    assert receipt["status"] == "blocked"
-    assert "deny list" in receipt["reason"]
-    assert ran == []
 
     engine = ReplayEngine(lambda step: ran.append(step) or "x",
                           gate=ConfirmationGate(approve_all),

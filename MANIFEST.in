@@ -1,0 +1,4 @@
+include README.md LICENSE pyproject.toml requirements.lock
+recursive-include src/deskdora/static *
+global-exclude *.pyc
+prune tests

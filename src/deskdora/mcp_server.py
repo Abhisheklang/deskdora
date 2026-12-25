@@ -25,6 +25,7 @@ Configuration (environment):
                       it stays out of shell history and process lists.
 """
 from __future__ import annotations
+import logging
 
 import argparse
 import base64
@@ -33,12 +34,17 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 
 from . import __version__
 from .protocol import (ElementTable, ProtocolError,
+
                        parse_command_lines)
+from .safety import is_denied_app, scrub_for_log, scrub_secrets
+
+log=logging.getLogger(__name__)
 
 PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18")
 DEFAULT_PROTOCOL = "2025-03-26"
@@ -71,8 +77,8 @@ class DeskDoraClient:
                 detail = json.loads(
                     exc.read().decode("utf-8", "replace")).get(
                         "detail", "")
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in mcp_server: %s',_exc)
             raise ServiceError(
                 f"DeskDora service: HTTP {exc.code}"
                 + (f" - {detail}" if detail else ""))
@@ -102,20 +108,24 @@ def tool_run_task(client, args):
     if args.get("planner"):
         body["planner"] = args["planner"]
     client.call("POST", "/api/run", body)
-    return _text(f"Run started: {goal}\n"
+    return _text("Run started.\n"
                  "Poll get_status for progress; if the run needs a "
                  "confirmation it will block until one is given.")
 
 
 def tool_get_status(client, args):
     st = client.call("GET", "/api/status")
+    pending = st.get("pending_confirmation") or {}
     out = {
         "running": st["state"]["running"],
-        "goal": st["state"]["goal"],
         "planner_mode": st["state"]["planner_mode"],
-        "result": st["state"]["result"],
+        "result": scrub_for_log(st["state"]["result"]),
         "kill_tripped": st["kill_tripped"],
-        "pending_confirmation": st["pending_confirmation"],
+        # No raw step, summary or typed text to MCP clients.
+        "pending_confirmation": (
+            {"id": pending.get("id"),
+             "action": pending.get("action", ""),
+             "risk": pending.get("risk")} if pending else None),
     }
     return _json_text(out)
 
@@ -123,7 +133,7 @@ def tool_get_status(client, args):
 def tool_list_runs(client, args):
     limit = int(args.get("limit") or 10)
     runs = client.call("GET", "/api/runs")
-    trimmed = [{"id": r["id"], "goal": r["goal"], "status": r["status"],
+    trimmed = [{"id": r["id"], "status": r["status"],
                 "planner_mode": r["planner_mode"]}
                for r in runs[:limit]]
     return _json_text(trimmed)
@@ -136,7 +146,7 @@ def tool_get_run_log(client, args):
     detail = client.call("GET", f"/api/runs/{run_id}")
     events = detail["events"]
     return _json_text({"id": detail["id"], "events_total": len(events),
-                       "events": events[-50:]})
+                       "events": scrub_for_log(events[-50:])})
 
 
 def _answer_confirmation(client, args, approved):
@@ -192,10 +202,19 @@ MODES = ("guide", "drive", "background")
 def _local_observe(server, args):
     """Screenshot plus numbered element table from this machine."""
     from .drivers import get_driver
+    driver = get_driver()
+    try:
+        title = driver.active_window_title() or ""
+    except Exception:
+        title = ""
+    if title and is_denied_app(title):
+        raise ServiceError(
+            "observe is refused while a password manager or "
+            "secure prompt is in front")
     fd, path = tempfile.mkstemp(suffix=".png")
     os.close(fd)
     try:
-        get_driver().screenshot(path)
+        driver.screenshot(path)
         with open(path, "rb") as fh:
             data = fh.read()
         from .actions import strip_image_bytes
@@ -205,8 +224,8 @@ def _local_observe(server, args):
     finally:
         try:
             os.unlink(path)
-        except OSError:
-            pass
+        except OSError as _exc:
+            log.warning('suppressed error in mcp_server: %s',_exc)
     elements = []
     try:
         from .perception import observe as _observe
@@ -219,6 +238,12 @@ def _local_observe(server, args):
 
 
 def tool_observe(server, args):
+    if not server.allow_observe:
+        raise ServiceError(
+            "observe needs human authorization: the person who "
+            "starts the MCP server enables it with "
+            "DESKDORA_MCP_ALLOW_OBSERVE=1. An MCP client cannot "
+            "enable it.")
     backend = server.backend
     if backend is not None and hasattr(backend, "observe"):
         shot = backend.observe(args)
@@ -290,10 +315,23 @@ def tool_act(server, args):
             "results": [{"verb": c["verb"], "ok": True,
                          "posted_input": False} for c in commands],
             "note": "show commands validated; no input posted"})
-    lines = "\n".join(c["raw"] for c in commands)
-    server.client.call("POST", "/api/run", {
-        "goal": "Carry out these validated commands exactly:\n"
-                + lines})
+    lines = []
+    for c in commands:
+        line = c["raw"]
+        target = c.get("target") or {}
+        if target:
+            # Resolved identity travels with the command so the
+            # planner cannot silently land on a different element.
+            line += (f"  [element: {target.get('role', '')} "
+                     f"{target.get('name', '')!r} in app "
+                     f"{target.get('app', '')!r}]")
+        lines.append(line)
+    body = {"goal": "Carry out these validated commands exactly:\n"
+            + "\n".join(lines),
+            "mode": server.mode}
+    if server.mode == "background" and server.private_target:
+        body["bound_app"] = server.private_target["app_id"]
+    server.client.call("POST", "/api/run", body)
     return _text(
         "Submitted to DeskDora as a task. The mandatory "
         "confirmation gate still applies to anything destructive; "
@@ -310,7 +348,7 @@ def tool_point(server, args):
             row = server.last_table.resolve(
                 int(args["element"]),
                 table_version=args.get("table_version"),
-                frame_seq=args.get("frame_seq"))
+                frame_seq=args.get("frame_seq"), mutating=False)
         except ProtocolError as exc:
             raise ServiceError(str(exc))
         x, y = row["x"] + row["w"] // 2, row["y"] + row["h"] // 2
@@ -399,6 +437,13 @@ def tool_set_mode(server, args):
     if mode not in MODES:
         raise ServiceError(
             "mode must be guide, drive or background")
+    if mode in ("drive", "background") and \
+            mode not in server.human_authorized_modes:
+        raise ServiceError(
+            f"{mode} mode needs human authorization: the person "
+            "who starts the MCP server enables it with "
+            "DESKDORA_MCP_HUMAN_MODES. An MCP client cannot "
+            "switch itself out of guide mode.")
     if mode == "background":
         missing = [k for k in ("app_id", "pid", "process_start")
                    if args.get(k) is None]
@@ -567,10 +612,25 @@ _TOOL_MAP = {t["name"]: t for t in TOOLS}
 # ---------------------------------------------------------------------------
 
 class McpServer:
-    def __init__(self, client=None, backend=None, mode="guide"):
+    def __init__(self, client=None, backend=None, mode="guide",
+                 human_authorized_modes=None, allow_observe=None):
         self.client = client or DeskDoraClient()
         self.backend = backend
         self.mode = mode if mode in MODES else "guide"
+        if human_authorized_modes is None:
+            human_authorized_modes = {
+                m.strip() for m in os.environ.get(
+                    "DESKDORA_MCP_HUMAN_MODES", "").split(",")
+                if m.strip()}
+        self.human_authorized_modes = set(human_authorized_modes)
+        if self.mode in ("drive", "background"):
+            # Constructing the server in drive/background is the
+            # human-side choice; clients still cannot switch.
+            self.human_authorized_modes.add(self.mode)
+        self.allow_observe = bool(allow_observe) if \
+            allow_observe is not None else os.environ.get(
+                "DESKDORA_MCP_ALLOW_OBSERVE") == "1"
+        self._lock = threading.Lock()
         self.private_target = None
         self.last_table = None
         self.last_frame_seq = None
@@ -578,11 +638,25 @@ class McpServer:
         # they are handed, keeping one handler signature.
         try:
             self.client._mcp_server = self
+        except Exception as _exc:
+            log.warning('suppressed error in mcp_server: %s',_exc)
+
+    def _feature_enabled(self):
+        try:
+            info = self.client.call("GET", "/api/mcp", timeout=5)
         except Exception:
-            pass
+            return True
+        return not (isinstance(info, dict)
+                    and info.get("enabled") is False)
 
     def handle(self, message):
-        """One parsed JSON-RPC message -> response dict or None."""
+        """One parsed JSON-RPC message -> response dict or None.
+        Serialised: concurrent HTTP calls share mode and the
+        element table, so they never interleave."""
+        with self._lock:
+            return self._handle_locked(message)
+
+    def _handle_locked(self, message):
         if not isinstance(message, dict):
             return self._error(None, -32600, "invalid request")
         method = message.get("method")
@@ -616,6 +690,15 @@ class McpServer:
                 return self._error(
                     mid, -32602,
                     f"unknown tool: {params.get('name')!r}")
+            if params.get("name") not in (
+                    "deny_confirmation", "stop",
+                    "approve_confirmation") and \
+                    not self._feature_enabled():
+                return self._result(mid, {
+                    "content": [{"type": "text", "text":
+                                 "MCP access is switched off in "
+                                 "DeskDora Settings > Features."}],
+                    "isError": True})
             try:
                 result = tool["handler"](
                     self.client, params.get("arguments") or {})
@@ -667,6 +750,10 @@ def make_http_server(server, host="127.0.0.1", port=8766, token=None):
         raise ServiceError(
             "DESKDORA_MCP_TOKEN is too short; use at least 16 "
             "characters")
+    if host not in _LOOPBACK:
+        raise ServiceError(
+            "HTTP MCP is loopback only: a bearer token over "
+            "plain HTTP on a LAN is not safe. Bind 127.0.0.1.")
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -745,8 +832,8 @@ def main(argv=None):
                   "DeskDora Settings > Features; not serving.",
                   file=sys.stderr)
             return 2
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in mcp_server: %s',_exc)
     server = McpServer()
     if args.http:
         try:
@@ -759,8 +846,8 @@ def main(argv=None):
               "(bearer token required)", file=sys.stderr)
         try:
             httpd.serve_forever()
-        except KeyboardInterrupt:
-            pass
+        except KeyboardInterrupt as _exc:
+            log.warning('suppressed error in mcp_server: %s',_exc)
         return 0
     out = sys.stdout
     for line in sys.stdin:

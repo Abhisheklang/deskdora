@@ -27,6 +27,25 @@ You should get an acknowledgement within a week. Fixes ship in a
 normal release with the issue described in plain language; there
 is no separate security-only channel.
 
+## Phone companion and the local network
+
+The phone companion is served over plain HTTP on the local
+network. That traffic is not encrypted: anyone able to observe
+the network could read the companion PIN and the screen stream.
+Use the companion only on a trusted home network, never on
+shared or public Wi-Fi, and never forward the DeskDora port to
+the internet. PIN and session access is refused from
+non-local-network addresses, the PIN is limited to the
+companion scope (status, tasks, confirmations, history, screen
+share and the other companion reads; not settings, providers,
+backups or API keys), and turning the companion off, changing
+or removing the PIN, or disconnecting paired phones in
+Settings ends phone sessions at once. The API key, by
+contrast, is a full-scope owner credential for settings and
+runs, with one limit: it cannot approve a confirmation or a
+plan. Approvals happen on the desktop or the paired phone
+companion.
+
 ## Supported versions
 
 Only the latest release is supported. DeskDora is a single
@@ -84,6 +103,31 @@ workflow run that built it.
 
 `deskdora.spdx.json` in each release is the software bill of
 materials: the components and versions that went into the build.
+
+## How secrets are stored
+
+Provider, voice and web-search keys are stored through the
+credential store: the system keyring when one works, otherwise an
+encrypted file. The encrypted-file fallback uses a passphrase from
+the environment when set, or a separate machine key file with
+owner-only permissions. That fallback protects against a leak of
+config.json alone. It does not protect against someone who can
+read the whole data directory, so the system keyring is the
+stronger home. config.json keeps only a credential name, a
+has-key flag and the last four characters. The companion PIN is
+stored only as a salted slow hash. Older plaintext values are
+migrated out of config.json on first load and the file is
+rewritten without them.
+
+Update checks verify a download against the checksum published in
+the same release. That detects corruption. It does not prove the
+release itself is genuine, so verify the provenance attestation
+above before installing.
+
+Plugin permissions are declarative. A hook runs as your user and
+DeskDora does not sandbox its network or filesystem access.
+Enabling a hook binds the grant to the manifest hash, so editing
+the hook afterwards requires enabling it again.
 
 ## Safe harbour
 

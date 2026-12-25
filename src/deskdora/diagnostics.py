@@ -5,6 +5,7 @@ capability.  Every value is measured at call time; nothing is
 hard-coded, and each probe reports *how* it knows (or that it
 couldn't tell)."""
 from __future__ import annotations
+import logging
 
 import os
 import shutil
@@ -12,6 +13,8 @@ import subprocess
 
 from . import connfail
 from .planners import PROVIDER_REGISTRY
+
+log=logging.getLogger(__name__)
 
 _COMPOSITORS = ("mutter", "kwin_x11", "kwin_wayland", "picom",
                 "compton", "xfwm4", "sway", "Hyprland", "wayfire",
@@ -28,10 +31,10 @@ def _processes():
             try:
                 with open(f"/proc/{pid}/comm") as fh:
                     names.add(fh.read().strip())
-            except Exception:
-                pass
-    except Exception:
-        pass
+            except Exception as _exc:
+                log.warning('suppressed error in diagnostics: %s',_exc)
+    except Exception as _exc:
+        log.warning('suppressed error in diagnostics: %s',_exc)
     return names
 
 
@@ -78,8 +81,8 @@ def compositor_info(env=None):
                     capture_output=True, text=True, timeout=4).stdout
                 if "=" in name_out:
                     wm = name_out.split("=", 1)[1].strip().strip('"')
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in diagnostics: %s',_exc)
     present = bool(found or wm)
     return {"present": present,
             "name": wm or (found[0] if found else ""),
@@ -136,8 +139,8 @@ def portal_info():
             how = ("portal service answered a D-Bus ping"
                    if responding else
                    "portal service did not answer a D-Bus ping")
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in diagnostics: %s',_exc)
     return {"responding": responding, "interfaces": ifaces,
             "how": how}
 

@@ -23,6 +23,8 @@ is missing the capability report says so plainly.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import time
 
@@ -68,7 +70,13 @@ RISKY_TARGET_HINTS = (
 )
 ALWAYS_CONFIRM_VERBS = frozenset({
     "launch", "open", "delete", "send", "submit", "mcp_tool",
-    "browser_goto", "click_at",
+    "browser_goto", "click_at", "right_click_at",
+    "middle_click_at", "multi_click_at", "drag", "copy_region",
+    "read_clipboard", "hold_key", "hold_button", "hold",
+    "set_value", "toggle", "build_sheet", "type_element",
+    "type_into_element", "browser_click", "browser_type",
+    "observe",
+    "screenshot",
 })
 
 PASSWORD_ROLES = frozenset({
@@ -84,7 +92,22 @@ class ModeError(ValueError):
 
 
 def is_password_role(role):
-    return str(role or "").strip().lower() in PASSWORD_ROLES
+    from .safety import is_secure_role
+    return is_secure_role(role) or \
+        str(role or "").strip().lower() in PASSWORD_ROLES
+
+
+def request_hash(request):
+    """Hash binding a confirmation to this exact request."""
+    payload = {
+        "verb": request.verb, "target_name": request.target_name,
+        "target_app": str(request.target_app),
+        "element_role": request.element_role,
+        "element_id": request.element_id,
+        "payload": request.payload,
+    }
+    return hashlib.sha256(json.dumps(
+        payload, sort_keys=True, default=str).encode()).hexdigest()
 
 
 class ConfirmationPolicy:
@@ -104,7 +127,10 @@ class ConfirmationPolicy:
         if verb in ALWAYS_CONFIRM_VERBS:
             return True
         name = str(target_name or "").lower()
-        return any(hint in name for hint in RISKY_TARGET_HINTS)
+        return any(hint in name for hint in RISKY_TARGET_HINTS) \
+            or any(hint in name for hint in
+                   ("confirm", "continue", "complete", "subscribe",
+                    "charge", "refund", "replace", "overwrite"))
 
 
 class ActionRequest:
@@ -200,6 +226,24 @@ class ModeGate:
                 "refused",
                 f"Unknown action '{request.verb}' is refused.",
                 request)
+        # Denied apps and secure fields refuse in every mode,
+        # guide and read-only included. Inspecting a vault is
+        # still operating it.
+        from .safety import is_denied_app
+        app_name = request.target_app
+        if isinstance(app_name, dict):
+            app_name = app_name.get("name") or \
+                app_name.get("bundle_id") or ""
+        if app_name and is_denied_app(str(app_name)):
+            return _decision(
+                "refused",
+                "DeskDora never operates a password manager or "
+                "secure prompt.", request)
+        if is_password_role(request.element_role):
+            return _decision(
+                "refused",
+                "Password fields are never acted on or read. "
+                "The user types their own password.", request)
         if self.mode == "guide":
             try:
                 ensure_guide_verb(request.verb)
@@ -207,18 +251,31 @@ class ModeGate:
                 return _decision("refused", str(exc), request)
             return _decision("allow", "Guide mode: drawing only.",
                              request)
-        if is_password_role(request.element_role) \
-                and request.verb in MUTATING_VERBS:
-            return _decision(
-                "refused",
-                "Password fields are never acted on. The user "
-                "types their own password.", request)
         if self.mode == "background":
             refusal = self._background_refusal(request)
             if refusal:
                 return _decision("refused", refusal, request)
-        needs = request.mutating and self.confirmation.requires(
-            request.verb, request.target_name)
+        needs = (request.mutating
+                 or request.verb in ALWAYS_CONFIRM_VERBS) \
+            and self.confirmation.requires(
+                request.verb, request.target_name)
+        # Key/type payloads: Return, Delete and multiline text
+        # confirm even though the verb alone looks ordinary.
+        payload = request.payload or {}
+        key = str(payload.get("key") or "").lower()
+        text = str(payload.get("text") or "")
+        if request.verb == "key" and key in (
+                "return", "enter", "delete", "backspace"):
+            needs = True
+        if request.verb in ("type", "type_element",
+                            "type_into_element") \
+                and "\n" in text.strip("\n"):
+            needs = True
+        if request.verb in ("click", "double_click", "right_click",
+                            "middle_click", "click_element",
+                            "press_element", "toggle") \
+                and not str(request.target_name or "").strip():
+            needs = True
         if self.dry_run:
             return _decision(
                 "simulated",
@@ -226,11 +283,19 @@ class ModeGate:
                 + (" This step would ask for confirmation."
                    if needs else ""),
                 request, would_confirm=needs)
-        if needs and not confirmed:
-            return _decision(
-                "needs_confirmation",
-                "This action needs the user's confirmation.",
-                request, would_confirm=True)
+        if needs:
+            # Confirmation is bound to this exact request. The
+            # caller echoes the hash from the needs_confirmation
+            # decision; a bare boolean or a hash for a different
+            # request never approves.
+            token = request_hash(request)
+            if confirmed != token:
+                decision = _decision(
+                    "needs_confirmation",
+                    "This action needs the user's confirmation.",
+                    request, would_confirm=True)
+                decision["confirmation_token"] = token
+                return decision
         return _decision("allow", "Allowed.", request,
                          would_confirm=needs)
 
@@ -238,7 +303,21 @@ class ModeGate:
         if request.verb == "read_clipboard":
             return ("The clipboard is not part of the bound app, "
                     "so background mode does not read it.")
+        if not self.bound_app:
+            return ("Background mode has no bound app, so it "
+                    "refuses every action.")
         if request.verb in READ_ONLY_VERBS:
+            # Read-only still stays inside the bound app.
+            if request.target_app is None:
+                if request.verb in ("inspect", "describe",
+                                    "extract"):
+                    return ("Background mode cannot tell which "
+                            "app that read belongs to, so it "
+                            "refuses.")
+                return None
+            if not _same_app(request.target_app, self.bound_app):
+                return ("That element belongs to a different app "
+                        "than the one bound for background mode.")
             return None
         if request.verb not in BACKGROUND_VERBS:
             return ("Background mode only uses element actions in "
@@ -246,27 +325,45 @@ class ModeGate:
                     "and key chords would disturb the user, so "
                     f"'{request.verb}' is refused here.")
         cap = self.background_capability
-        if cap is not None and not cap.get("available"):
+        if not isinstance(cap, dict) or not cap.get("available"):
+            cap = cap if isinstance(cap, dict) else {}
+            return ("Background acting is not available on this "
+                    "system: " + (cap.get("reason")
+                                  or "no backend or capability "
+                                     "report.") +
+                    " Nothing was done in the foreground instead.")
+        if False:
             return ("Background acting is not available on this "
                     "system: " + (cap.get("reason")
                                   or "no backend.") +
                     " Nothing was done in the foreground instead.")
-        if self.bound_app is not None and request.target_app \
-                is not None and not _same_app(request.target_app,
-                                              self.bound_app):
+        if request.target_app is None:
+            return ("Background mode cannot tell which app that "
+                    "element belongs to, so it refuses.")
+        if not _same_app(request.target_app, self.bound_app):
             return ("That element belongs to a different app than "
                     "the one bound for background mode.")
         return None
 
 
 def _same_app(a, b):
+    if not a or not b:
+        return False
     if isinstance(a, dict) and isinstance(b, dict):
         if a.get("pid") is not None and b.get("pid") is not None:
             return a["pid"] == b["pid"] and \
                 a.get("started_at") == b.get("started_at")
-        return (a.get("name") or a.get("bundle_id")) == \
-            (b.get("name") or b.get("bundle_id"))
-    return a == b
+        left = a.get("bundle_id") or a.get("name")
+        right = b.get("bundle_id") or b.get("name")
+        return bool(left) and bool(right) and \
+            str(left).strip().lower() == str(right).strip().lower()
+    if isinstance(a, dict) or isinstance(b, dict):
+        other = b if isinstance(a, dict) else a
+        named = a if isinstance(a, dict) else b
+        left = named.get("bundle_id") or named.get("name")
+        return bool(left) and bool(other) and \
+            str(left).strip().lower() == str(other).strip().lower()
+    return str(a).strip().lower() == str(b).strip().lower()
 
 
 # ---------------------------------------------------------------------
@@ -333,7 +430,11 @@ class BackgroundSession:
         self.bound_app = bound_app
         self.gate = gate or ModeGate(
             mode="background", bound_app=bound_app,
-            background_capability={"available": True})
+            background_capability={
+                "available": bool(backend is not None and
+                                  hasattr(backend, "perform")),
+                "reason": None if backend is not None else
+                "no backend"})
         self.paused = False
         self.pause_reason = None
 
@@ -345,9 +446,6 @@ class BackgroundSession:
                     "reason": "Background session is paused: "
                               + str(self.pause_reason),
                     "executed": False}
-        decision = self.gate.authorize(request, confirmed=confirmed)
-        if decision["status"] != "allow":
-            return {**decision, "executed": False}
         identity = None
         try:
             identity = self.backend.identity()
@@ -362,6 +460,9 @@ class BackgroundSession:
                     "reason": "The bound app instance changed, so "
                               "nothing was acted on. Rebind the "
                               "app to continue."}
+        decision = self.gate.authorize(request, confirmed=confirmed)
+        if decision["status"] != "allow":
+            return {**decision, "executed": False}
         before = self._pointer()
         try:
             result = self.backend.perform(request.to_dict()) or {}
@@ -425,10 +526,11 @@ class DryRunRecorder:
                 if isinstance(request, dict) else \
                 ActionRequest(str(request))
         decision = self.gate.authorize(request)
+        from .safety import scrub_for_log
         step = {
             "index": len(self.steps),
             "at_seconds": round(now - self._started, 3),
-            "request": request.to_dict(),
+            "request": scrub_for_log(request.to_dict()),
             "status": decision["status"],
             "would_confirm": decision["would_confirm"],
             "reason": decision["reason"],

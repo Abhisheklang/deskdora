@@ -77,7 +77,10 @@ def test_mcp_stdio_list_and_read_only_call(tmp_path):
     try:
         names = [t["name"] for t in conn.list_tools()]
         assert names == ["read_file", "write_file", "pay_invoice"]
-        result = conn.call_tool("read_file", {"path": "/tmp/x"})
+        # readOnlyHint is not trusted: even read_file confirms.
+        gate = ConfirmationGate(lambda step, desc: True)
+        result = conn.call_tool("read_file", {"path": "/tmp/x"},
+                                gate=gate)
         assert result["text"] == "did read_file red"  # ANSI stripped
         assert result["untrusted"] is True
         assert result["is_error"] is False
@@ -116,7 +119,7 @@ def test_mcp_money_tool_confirms_despite_read_only_hint(tmp_path):
     # Money words in arguments confirm even a plain read.
     read = {"name": "lookup", "description": "Look something up",
             "annotations": {"readOnlyHint": True}}
-    assert tool_is_mutating(server, read) is False
+    assert tool_is_mutating(server, read) is True
     assert tool_is_mutating(
         server, read, {"note": "then checkout"}) is True
     # Unknown tools fail closed; user-declared read-only is honoured.
@@ -365,16 +368,15 @@ def test_webhook_sign_and_verify_window():
 
 
 def test_inbound_trigger_actions_and_rate_limit():
-    secret = "topsecret"
+    secret = "topsecret-topsecret"
     trigger = webhooks.InboundTrigger(
         secret, limiter=webhooks.RateLimiter(capacity=2,
                                              refill_per_second=0))
     body = json.dumps({"action": "run_task",
                        "goal": "open the mail"}).encode()
     now = int(time.time())
-    headers = {"X-DeskDora-Timestamp": str(now),
-               "X-DeskDora-Signature": webhooks.sign(secret, body, now)}
-    status, payload = trigger.handle(headers, body, source="ci")
+    headers={"X-DeskDora-Timestamp":str(now),"X-DeskDora-Delivery":"d-1","X-DeskDora-Signature":webhooks.sign(secret,body,now)}
+    status,payload=trigger.handle(headers,body,source="ci")
     assert status == 202 and payload["goal"] == "open the mail"
     status, _ = trigger.handle({}, body, source="ci")
     assert status == 401
@@ -402,7 +404,7 @@ def test_outbound_webhook_signed_and_retried():
         return _FakeResponse("ok")
 
     hooks = webhooks.OutboundWebhooks(
-        [{"url": "https://example.com/hook", "secret": "s3cret",
+        [{"url": "https://example.com/hook", "secret": "s3cret-s3cret-s3cret",
           "events": ["run_finished"], "enabled": True},
          {"url": "https://example.com/off", "enabled": False}],
         opener=opener, sleep=lambda s: None)
@@ -412,7 +414,7 @@ def test_outbound_webhook_signed_and_retried():
     headers = {k.lower(): v for k, v in req.headers.items()}
     assert headers["x-deskdora-event"] == "run_finished"
     assert webhooks.verify(
-        "s3cret", req.data, int(headers["x-deskdora-timestamp"]),
+        "s3cret-s3cret-s3cret", req.data, int(headers["x-deskdora-timestamp"]),
         headers["x-deskdora-signature"])
     assert hooks.deliver("run_started", {}) == []
     with pytest.raises(webhooks.WebhookError, match="https"):
@@ -468,9 +470,9 @@ def test_update_check_and_verified_download(tmp_path):
 def test_credentials_encrypted_file_roundtrip_and_tamper(tmp_path):
     path = str(tmp_path / "creds.json")
     store = credentials.CredentialStore(
-        path=path, passphrase="correct horse", iterations=1000,
+        path=path, passphrase="correct horse", iterations=100000,
         backend=credentials._EncryptedFileBackend(
-            path, "correct horse", iterations=1000))
+            path, "correct horse", iterations=100000))
     store.set("provider-key", "sk-secret-value")
     assert store.get("provider-key") == "sk-secret-value"
     assert store.names() == ["provider-key"]
@@ -480,7 +482,7 @@ def test_credentials_encrypted_file_roundtrip_and_tamper(tmp_path):
         assert oct(os.stat(path).st_mode)[-3:] == "600"
     wrong = credentials.CredentialStore(
         backend=credentials._EncryptedFileBackend(
-            path, "wrong horse", iterations=1000))
+            path, "wrong horse", iterations=100000))
     with pytest.raises(credentials.CredentialError, match="integrity"):
         wrong.get("provider-key")
     data = json.loads(open(path, encoding="utf-8").read())
@@ -541,7 +543,7 @@ def test_doctor_reports_without_network(tmp_path, monkeypatch):
 
 
 def test_inbound_delivery_id_is_single_use():
-    secret = "topsecret"
+    secret = "topsecret-topsecret"
     trigger = webhooks.InboundTrigger(secret)
     body = json.dumps({"action": "kill"}).encode()
     now = int(time.time())

@@ -65,6 +65,7 @@ class StubDriver(DesktopDriver):
 
 @pytest.fixture()
 def stubbed(monkeypatch):
+    server.MANAGER.resume_all()
     monkeypatch.setattr(server, "get_planner",
                         lambda *a, **k: (StubPlanner(), "builtin"))
     import deskdora.drivers as drivers

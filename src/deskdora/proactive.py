@@ -6,10 +6,7 @@ a **proposal** - a persistent, inspectable record.  What happens
 next is governed by the autonomy policy, exactly like user-asked
 work:
 
-* category `files` is **free-run** → the proposal executes at once
-  (through the normal run path: audit log, kill switch, everything),
-  and the proposal records that it auto-executed.
-* otherwise → the proposal waits.  A human approves or dismisses it
+* the proposal always waits. A human approves or dismisses it
   in the UI (or from the phone companion).  Approval starts the same
   run a manual request would.
 
@@ -22,6 +19,7 @@ proposal is executed or dismissed, the folder must change materially
 not nag.
 """
 from __future__ import annotations
+import logging
 
 import json
 import os
@@ -29,6 +27,8 @@ import time
 import uuid
 
 from .planners import FILE_TYPE_GROUPS
+
+log=logging.getLogger(__name__)
 
 ORGANISABLE_EXTS = {ext for exts in FILE_TYPE_GROUPS.values()
                     for ext in exts}
@@ -69,8 +69,8 @@ class ProposalStore:
             self.items = []
             try:
                 os.replace(self.path, self.path + ".corrupt")
-            except OSError:
-                pass
+            except OSError as _exc:
+                log.warning('suppressed error in proactive: %s',_exc)
 
     def save(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -152,17 +152,6 @@ class ProactiveWatcher:
                 f"{count} loose files that could be organised by type",
                 count)
             made.append(proposal)
-            level = self.policy.level_for("files") if self.policy \
-                else "confirm"
-            if level == "free":
-                started, detail = self.runner(
-                    f"Organise folder {folder} by type")
-                if started:
-                    self.store.set_status(proposal["id"], "executed",
-                                          auto=True)
-                    proposal["detail"] += " (auto-executed)"
-                    self.store.save()
-                    self._handled[folder] = count
         return made
 
     def approve(self, proposal_id):

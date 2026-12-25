@@ -58,8 +58,8 @@ def test_validate_plan_accepts_well_typed_steps():
      "destructive"),
     ({"action": "click", "target": {"name_contains": ["x"]}},
      "destructive"),
-    ({"action": "key", "key": 123}, "safe"),
-    ({"action": "key", "key": ["Delete"]}, "safe"),
+    ({"action": "key", "key": 123}, "destructive"),
+    ({"action": "key", "key": ["Delete"]}, "destructive"),
     ("not-a-step", "destructive"),
     (["action", "click"], "destructive"),
 ])
@@ -80,7 +80,7 @@ def test_classify_step_well_typed_verdicts_unchanged():
         {"action": "key", "key": "Delete",
          "context": "files"}) == "destructive"
     assert classify_step(
-        {"action": "key", "key": "Return"}) == "safe"
+        {"action": "key", "key": "Return"}) == "destructive"
 
 
 def test_autonomy_evaluate_total_over_typed_target():

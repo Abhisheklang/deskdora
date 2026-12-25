@@ -35,7 +35,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .planners import PROVIDER_REGISTRY
+from .planners import PROVIDER_REGISTRY, _open_capped, _read_json_capped, PlanError
+import logging
+log=logging.getLogger(__name__)
 
 CACHE_TTL_SECONDS = 24 * 60 * 60
 CACHE_FILENAME = "model-catalog.json"
@@ -221,16 +223,15 @@ def fetch_live_models(provider, api_key="", base_url="", timeout=30,
     base = check_base_url(base_url or spec["base_url"], spec["label"])
     url, headers = _models_request(provider, spec, base, api_key)
     req = urllib.request.Request(url, headers=headers)
-    open_fn = opener or urllib.request.urlopen
+    open_fn=opener or _open_capped
     try:
-        with open_fn(req, timeout=timeout) as resp:
-            payload = json.load(resp)
+        with open_fn(req,timeout=timeout) as resp: payload=_read_json_capped(resp,spec["label"])
     except urllib.error.HTTPError as exc:
         raise CatalogError(
             f"{spec['label']} model list failed (HTTP {exc.code})")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise CatalogError(f"{spec['label']} model list unreachable: {exc}")
-    except ValueError:
+    except (ValueError,PlanError):
         raise CatalogError(f"{spec['label']} returned a model list "
                            "that is not JSON")
     records = parse_models_response(provider, spec["protocol"], payload)
@@ -321,8 +322,7 @@ class ModelCatalog:
         data[provider] = {"fetched_at": now, "models": records}
         try:
             self._save(data)
-        except OSError:
-            pass  # a cache we cannot write is not a failure to report
+        except OSError as exc: log.warning('catalog cache write failed: %s',exc)
         return {"models": records, "source": "live",
                 "fetched_at": now, "error": None}
 
@@ -334,8 +334,7 @@ class ModelCatalog:
             data.pop(provider, None)
         try:
             self._save(data)
-        except OSError:
-            pass
+        except OSError as exc: log.warning('catalog cache write failed: %s',exc)
 
 
 def filter_models(records, vision=None, tools=None, tested_only=False,

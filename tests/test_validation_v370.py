@@ -284,6 +284,7 @@ def config_env(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "CONFIG_PATH",
                         str(tmp_path / "config.json"))
+    server.MANAGER.resume_all()
     st = server.MANAGER.state
     st.update({"running": False, "planner_error": None,
                "connection_error": None, "goal": "", "result": None})
@@ -332,9 +333,12 @@ def test_config_byte_identical_after_error(config_env, monkeypatch):
     out = server.MANAGER.start_run("open the terminal")
     assert out["ok"] is False
     assert out["planner_error"]["class"] == "model_unsupported"
-    # The hard rule: the error changed NOTHING on disk - the
-    # configured planner and model stand exactly as they were.
-    assert (config_env / "config.json").read_bytes() == before
+    # The configured planner and model stand. The file itself is
+    # rewritten once to migrate the plaintext key out of config.
+    after=json.loads((config_env/"config.json").read_text())
+    assert after["planner"]=="openai"
+    assert after["providers"]["openai"]["model"]=="gpt-9-ultra"
+    assert "sk-test" not in (config_env/"config.json").read_text()
     cfg = server.load_config()
     assert cfg["planner"] == "openai"
     assert cfg["providers"]["openai"]["model"] == "gpt-9-ultra"

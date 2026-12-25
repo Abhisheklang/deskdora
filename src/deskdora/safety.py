@@ -1,19 +1,21 @@
 """Safety layer: kill switch, confirmation gate, action classification,
 and the application allow-list.
 
-Design rule: the agent may look at anything, but actions that delete,
-send, submit, or install must pass the confirmation gate first.  Who
-approves is a *policy* (a human at the UI, a human at the terminal, or an
-explicitly-configured auto-approver for unattended benchmark runs) - the
-gate itself is always exercised and always logged.
+Design rule: significant actions must pass the confirmation gate
+first, and a human decides. There is no auto-approve policy and no
+off switch in shipped paths.
 """
 from __future__ import annotations
+import logging
 
+import hashlib
 import os
 import re
 import threading
 import time
 import unicodedata
+
+log=logging.getLogger(__name__)
 
 # Element names / key actions that mark a step as destructive.
 # This list is the single source of truth for name-based danger:
@@ -29,7 +31,10 @@ DESTRUCTIVE_NAME_HINTS = (
     "send", "submit", "install", "purchase", "buy now", "pay now",
     "buy", "pay", "checkout", "check out", "place order", "payment",
     "donate", "subscribe now", "send money", "transfer money",
-    "confirm order", "uninstall", "format", "reset",
+    "confirm order", "uninstall", "format", "reset", "confirm",
+    "continue", "complete", "subscribe", "charge", "refund",
+    "transfer", "replace", "overwrite", "save", "apply", "approve",
+    "allow", "grant", "authorize", "authorise",
 )
 
 # Terminal emulators.  Input delivered to one of these is not
@@ -84,6 +89,17 @@ PASSWORD_MANAGER_APPS = (
     "keychainaccess", "applepasswords", "authy", "freeotp",
     "googleauthenticator", "microsoftauthenticator",
     "bitwardenauthenticator", "keeperpasswordmanager",
+    "googlepasswordmanager", "icloudkeychain", "orggnomeworldsecrets",
+    "gnomesecrets", "samsungpass", "strongbox", "keeweb", "macpass",
+    "vaultwarden", "psono", "padloc", "buttercup", "lesspass",
+    "stickypassword", "safeincloud", "msecure", "aegis", "andotp",
+    "2fas", "enteauth", "yubicoauthenticator", "keepersecurity",
+    "windowsecurity", "windowssecurity", "securityagent",
+    "loginwindow", "keepassxc", "keepassdx", "keepass2android",
+    "passwordstore", "gopass", "credhub", "hashicorpvault",
+    "delinea", "thycotic", "cyberark", "beyondtrust", "logmeonce",
+    "truekey", "mypasswords", "passwordboss", "splashid",
+    "secretserver", "vaultapp", "authenticatorpro", "totpauthenticator",
 )
 
 # System credential entry surfaces: unlocking, sudo prompts, keyring
@@ -92,14 +108,17 @@ PASSWORD_MANAGER_APPS = (
 SECURE_PROMPT_APPS = (
     "pinentry", "sshaskpass", "gcrprompter", "gcrprompt",
     "polkitagent", "polkitgnome", "credentialmanager",
-    "windowscredential", "credentialuibroker",
+    "windowscredential", "credentialuibroker", "securityagent",
+    "loginwindow", "windowssecurity", "consentexe", "sudoaskpass",
+    "gnomekeyringdaemon", "kwalletd", "secretservice",
 )
 
 # Short or generic names that only count as an exact app name, so a
 # document or folder called "pass" or "keeper" is not caught.
 _DENIED_APP_EXACT = {
     "pass", "keeper", "passwords", "passwordmanager", "keychain",
-    "vault", "authenticator",
+    "vault", "authenticator", "secrets", "credentials", "otp",
+    "totp", "2fa", "mfa",
 }
 
 SECURE_ROLES = {
@@ -122,9 +141,18 @@ def is_secure_role(role):
     lowered = str(role).strip().lower()
     if lowered in SECURE_ROLES:
         return True
-    squashed = re.sub(r"[^a-z]+", "", lowered)
-    return squashed in ("passwordtext", "securetextfield",
-                        "axsecuretextfield", "passwordfield")
+    squashed = re.sub(r"[^a-z0-9]+", "", lowered)
+    if squashed in ("passwordtext", "securetextfield",
+                    "axsecuretextfield", "passwordfield",
+                    "pinfield", "otpfield", "password", "pin",
+                    "otp", "totpfield", "passcodefield",
+                    "credentialfield", "secretfield",
+                    "onetimecode", "onetimecodefield",
+                    "ccnumber", "cccsc", "currentpassword",
+                    "newpassword"):
+        return True
+    return any(word in squashed for word in
+               ("password", "securetext", "passcode"))
 
 
 def denied_app_kind(name):
@@ -292,6 +320,43 @@ _SHELL_DENY_PATTERNS = (
      r"\bnetsh\s+advfirewall\s+set\s+allprofiles\s+state\s+off\b|"
      r"set-mppreference\b[^;|&]*-disablerealtimemonitoring",
      "switching off a defence"),
+    (r"\brm\s+-(?=[a-z]*r)[a-z]*\s+(?:-\S+\s+)*"
+     r"(?:~(?:/[^\s;|&]*)?|\$home(?:/[^\s;|&]*)?|\.\.(?:/[^\s;|&]*)?)"
+     r"(?:\s|;|$)", "recursive delete of home or parent data"),
+    (r"\bfind\s+(?:~|/|\$home|\.)(?:\s|/)[^;|&]*-delete\b",
+     "bulk delete with find"),
+    (r"\b(?:curl|wget)\b[^;|&]*(?:\s-o\s|\s--output\s|>)"
+     r"[^;|&]*(?:&&|;)\s*(?:sh|bash|zsh|python\d?|perl|ruby|node)\b",
+     "downloading code and running it sight unseen"),
+    (r"\b(?:python\d?|perl|ruby|node)\s+-[ce]\b[^;|&]*"
+     r"(?:urllib|requests|http|socket|os\.system|subprocess|exec|eval)",
+     "interpreter download or command execution"),
+    (r"\b(?:pip\d?|pipx|npm|npx|yarn|pnpm|gem|cargo)\s+"
+     r"(?:install|exec|dlx|add)\b", "installing or running package code"),
+    (r"(?:^|[\s/])(?:\.env(?:\.|\s|;|$)|\.netrc\b|\.kube/config|"
+     r"cookies\.sqlite|login\.keychain|keychain-2\.db|"
+     r"vault\.dat|credentials\.db|logins\.json)",
+     "reading stored credentials"),
+    (r"\bprintenv\b|\benv\s*(?:;|$|\|)|\bexport\s+-p\b",
+     "printing the process environment"),
+    (r"\bnft\s+flush\s+ruleset\b|\bpfctl\s+-d\b|"
+     r"\bspctl\s+--master-disable\b|\bcsrutil\s+disable\b|"
+     r"\bsetenforce\s+0\b|\bsystemctl\s+stop\s+"
+     r"(?:firewalld|ufw|apparmor|selinux)\b|"
+     r"\bservice\s+(?:firewalld|ufw)\s+stop\b",
+     "switching off a defence"),
+    (r"\b(?:useradd|adduser|new-localuser)\b|"
+     r"\bnet\s+user\s+\S+(?:\s+\S+)?\s+/add\b",
+     "creating or promoting an account"),
+    (r"\b(?:bash|sh|zsh|dash|fish)\s+-c\b|"
+     r"\b(?:python\d?|perl|ruby|node|php)\s+-[ce]\b|"
+     r"\bpowershell(?:\.exe)?\b[^;|&]*\s-(?:command|c)\b|"
+     r"\bcmd(?:\.exe)?\s+/c\b|\bosascript\s+-e\b|"
+     r"\bmshta\b|\brundll32\b|\bcertutil\b[^;|&]*-urlcache",
+     "interpreter or shell command execution"),
+    (r"\b(?:sshpass\s+-p|mysql\b[^;|&]*\s-p\S|"
+     r"curl\b[^;|&]*\s-u\s*\S+:\S+)",
+     "a credential on the command line"),
 )
 _SHELL_DENY_RES = tuple((re.compile(pattern), reason)
                         for pattern, reason in _SHELL_DENY_PATTERNS)
@@ -320,14 +385,23 @@ def is_shell_denied(text):
 
 _SECRET_ASSIGN_RE = re.compile(
     r"(?i)\b(password|passwd|passphrase|pin|token|secret|api[-_ ]?key|"
-    r"authorization)\b(\s*[:=]\s*|\s+)\S+")
+    r"authorization|otp|one[-_ ]?time[-_ ]?code|card)\b"
+    r"(\s*[:=]\s*|\s+)\S+")
 _BEARER_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{8,}")
-
-
 _KEY_SHAPE_RE = re.compile(
     r"\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|"
     r"github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|"
-    r"AKIA[0-9A-Z]{16})\b")
+    r"AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{20,}|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----)")
+_URL_CRED_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s]+@")
+_URL_QUERY_RE = re.compile(
+    r"(?i)([?&](?:token|key|secret|password|passwd|auth|session|"
+    r"code|otp|api_key|access_token)=)[^&#\s]+")
+_CARD_RE = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+# Command-line credentials: mysql -pSecret, sshpass -p secret, curl -u u:p
+_CMD_CRED_RE = re.compile(
+    r"(?i)(\bsshpass\s+-p\s*)\S+|(\bmysql\b[^;|&]*\s-p)\S+|"
+    r"(\bcurl\b[^;|&]*\s-u\s*)\S+:\S+")
 
 
 def scrub_secrets(text):
@@ -336,47 +410,209 @@ def scrub_secrets(text):
         return text
     scrubbed = _BEARER_RE.sub("Bearer <redacted>", text)
     scrubbed = _KEY_SHAPE_RE.sub("<redacted>", scrubbed)
+    scrubbed = _URL_CRED_RE.sub(r"\1<redacted>@", scrubbed)
+    scrubbed = _URL_QUERY_RE.sub(r"\1<redacted>", scrubbed)
+    scrubbed = _CMD_CRED_RE.sub(
+        lambda m: (m.group(1) or m.group(2) or m.group(3) or "")
+        + "<redacted>", scrubbed)
+    def _card(m):
+        digits = re.sub(r"\D", "", m.group(0))
+        return "<redacted>" if 13 <= len(digits) <= 19 else m.group(0)
+    scrubbed = _CARD_RE.sub(_card, scrubbed)
     return _SECRET_ASSIGN_RE.sub(r"\1=<redacted>", scrubbed)
+
+
+def _hash_tag(value):
+    return hashlib.sha256(
+        str(value).encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def scrub_url(url):
+    """Origin and path only. Userinfo, query and fragment never log."""
+    if not isinstance(url, str):
+        return url
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return f"<url {_hash_tag(url)}>"
+    if parts.scheme and parts.netloc:
+        host = parts.hostname or ""
+        port = f":{parts.port}" if parts.port else ""
+        return f"{parts.scheme}://{host}{port}{parts.path}"
+    return scrub_secrets(url.split("?")[0].split("#")[0])
 
 
 CLIPBOARD_MAX_CHARS = 20000
 
 
 def clean_clipboard_text(text, limit=CLIPBOARD_MAX_CHARS):
-    """Clipboard text as DeskDora may keep it: bounded and scrubbed.
+    """Bounded clipboard text for the immediate confirmed purpose.
 
-    The clipboard can hold a copied password or key. DeskDora reads
-    it only for a confirmed step, keeps at most ``limit`` characters,
-    and redacts credential-shaped values before the text reaches an
-    answer, a log or a planner. Returns (text, truncated)."""
+    Callers must keep the result in memory only: it is never stored
+    in answers, logs, status or exports (see agent clipboard
+    handling). Credential-shaped values are still redacted here as
+    a second line."""
     raw = "" if text is None else str(text)
     truncated = len(raw) > limit
     return scrub_secrets(raw[:limit]), truncated
 
 
+# Free-text keys whose values are content, not metadata. Default-deny:
+# a log keeps length and hash, never the content itself.
+_FREE_TEXT_KEYS = {
+    "text", "value", "arguments", "args", "command", "cmd", "url",
+    "answers", "content", "cells", "labels", "result", "output",
+    "pattern", "goal_text", "transcript", "history", "clipboard",
+    "mcp_result", "extracted",
+}
+# Readable but credential-scrubbed and bounded: the user's own goal,
+# answer and UI labels are the audit record, not typed secrets.
+_READABLE_KEYS = {
+    "goal", "answer", "detail", "details", "description",
+    "summary", "reason", "question", "message", "body", "error",
+    "title", "name", "target_name", "exact_name", "name_contains",
+    "label_contains", "text_contains", "label", "window",
+    "save_as",
+}
+# Keys safe to keep verbatim (identifiers of the action itself).
+_SAFE_KEYS = {
+    "action", "kind", "index", "ok", "approved", "status", "role",
+    "app", "element_app", "context", "context_app", "key", "button",
+    "direction", "seconds", "x", "y", "x1", "y1", "x2", "y2", "w",
+    "h", "count", "element", "server", "tool", "category",
+    "decision", "significant", "score", "level", "denied",
+    "requires_confirmation", "floor_applied", "skipped", "chars",
+    "truncated", "mode", "planner_mode", "source", "steps_executed",
+    "ts", "id", "type", "input_type", "nth", "amount", "duration",
+    "at_pointer", "sensitive", "focused", "editable", "bounds",
+    "center", "would_confirm", "confirmation_mandatory", "verb",
+    "target_app", "element_role", "element_id", "recovered",
+    "macro", "strategy", "event", "op", "step", "sha256",
+    "replan", "skipped_by_user", "is_error", "countdown_seconds",
+    "created_at", "expires_at", "step_hash", "plan_id", "plan_hash",
+    "generation", "run_id", "hovering", "paused", "running",
+    "tripped", "executed", "dry_run", "at_seconds", "index_offset",
+}
+
+
+def scrub_for_log(value, _key=None):
+    """Default-deny scrub for any record bound for a log, status
+    payload, export, webhook or MCP result. Known metadata keys
+    pass; free-text values become length plus hash; unknown string
+    values are scrubbed for credential shapes and truncated."""
+    if _key in _FREE_TEXT_KEYS and isinstance(value, (dict, list)):
+        import json as _json
+        raw = _json.dumps(value, default=str, sort_keys=True)
+        return f"<{len(raw)} chars #{_hash_tag(raw)}>"
+    if isinstance(value, dict):
+        return {k: scrub_for_log(v, _key=str(k).lower())
+                for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub_for_log(v, _key=_key) for v in value]
+    if isinstance(value, str):
+        key = (_key or "").lower()
+        if any(word in key for word in
+               ("password", "passwd", "token", "secret", "api_key",
+                "apikey", "credential", "authorization", "cookie",
+                "pin", "otp")):
+            return "<redacted>"
+        if key in _FREE_TEXT_KEYS:
+            if key == "url":
+                return scrub_url(value)
+            if key == "result" and len(value) <= 40 and \
+                    " " not in value.strip():
+                return scrub_secrets(value)
+            return f"<{len(value)} chars #{_hash_tag(value)}>"
+        if key in _READABLE_KEYS:
+            return scrub_secrets(value)[:500]
+        if key in _SAFE_KEYS:
+            return scrub_secrets(value)
+        # Unknown key: keep only short, credential-free strings.
+        scrubbed = scrub_secrets(value)
+        if len(scrubbed) > 80:
+            return f"<{len(value)} chars #{_hash_tag(value)}>"
+        return scrubbed
+    return value
+
+
 def scrub_step_for_log(step):
-    """A copy of a step safe to keep: typed text becomes a character
-    count, credential-shaped values are redacted, recursively."""
+    """A copy of a step safe to keep. Typed and free text becomes a
+    character count and hash, recursively, including nested MCP
+    arguments and set_value/say/ask/note payloads."""
     if isinstance(step, dict):
         out = {}
         for key, value in step.items():
             lowered = str(key).lower()
-            if any(word in lowered for word in
-                   ("password", "passwd", "token", "secret", "api_key",
-                    "apikey", "credential")):
-                out[key] = "<redacted>"
-            elif key == "text" and isinstance(value, str) \
-                    and step.get("action") in ("type", "type_element",
-                                               "build_sheet"):
+            if lowered == "text" and isinstance(value, str) and \
+                    step.get("action") in ("type", "type_element",
+                                           "build_sheet"):
                 out[key] = f"<{len(value)} chars typed>"
             else:
-                out[key] = scrub_step_for_log(value)
+                out[key] = scrub_for_log(value, _key=lowered)
         return out
-    if isinstance(step, (list, tuple)):
-        return [scrub_step_for_log(item) for item in step]
-    if isinstance(step, str):
-        return scrub_secrets(step)
-    return step
+    return scrub_for_log(step)
+
+
+# Web vaults and credential origins: operating one in the browser is
+# operating a password manager.
+VAULT_HOSTS = (
+    "vault.bitwarden.com", "vault.bitwarden.eu", "my.1password.com",
+    "my.1password.ca", "my.1password.eu", "lastpass.com",
+    "dashlane.com", "nordpass.com", "pass.proton.me",
+    "keeper.app", "keepersecurity.com", "enpass.io",
+    "roboform.com", "zoho.com", "passwords.google.com",
+    "icloud.com", "account.apple.com", "login.microsoftonline.com",
+    "authenticator", "vaultwarden", "keepass", "bitwarden",
+    "1password", "lastpass", "dashlane",
+)
+
+
+def url_denial_reason(url):
+    """Hard-deny reason for a browser URL, or None. Denied: web
+    vaults and credential pages. Local/file/data URLs are not
+    denied here; they classify destructive and confirm with the
+    full origin shown (see classify_step)."""
+    if not isinstance(url, str) or not url.strip():
+        return None
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return "DeskDora never opens an unreadable URL"
+    host = (parts.hostname or "").lower()
+    path = (parts.path or "").lower()
+    squashed = _normalize_app(host + path)
+    if any(v in host for v in VAULT_HOSTS):
+        return ("DeskDora never operates a password manager; open "
+                "it and enter the password yourself")
+    if any(word in squashed for word in
+           ("passwordmanager", "webvault", "vaultlogin",
+            "credentialmanager")) or path.rstrip("/").endswith(
+                ("/passwords", "/password-manager", "/vault")):
+        return ("DeskDora never operates a password manager; open "
+                "it and enter the password yourself")
+    if is_denied_app(host):
+        return app_denial_reason(host)
+    return None
+
+
+def url_is_local_or_file(url):
+    if not isinstance(url, str):
+        return False
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return True
+    if parts.scheme.lower() in ("file", "data", "blob", "about",
+                                "chrome", "view-source"):
+        return True
+    host = (parts.hostname or "").lower()
+    return host in ("localhost", "::1") or host.startswith("127.") \
+        or host.startswith("10.") or host.startswith("192.168.") \
+        or host == "169.254.169.254" or host.endswith(".local") \
+        or bool(re.match(r"172\.(1[6-9]|2\d|3[01])\.", host))
 
 
 def step_denial_reason(step):
@@ -394,7 +630,13 @@ def step_denial_reason(step):
         else {}
     # Secure field as the target, in any of the shapes planners emit.
     for role in (target.get("role"), step.get("role"),
-                 target.get("input_type"), step.get("input_type")):
+                 target.get("input_type"), step.get("input_type"),
+                 target.get("autocomplete"), step.get("autocomplete")):
+        if isinstance(role, str) and role.strip().lower() in (
+                "current-password", "new-password", "one-time-code",
+                "cc-number", "cc-csc"):
+            return ("DeskDora never reads or types into a password "
+                    "field; enter the password yourself")
         if is_secure_role(role):
             return ("DeskDora never reads or types into a password "
                     "field; enter the password yourself")
@@ -415,7 +657,28 @@ def step_denial_reason(step):
         reason = shell_denial_reason(step.get("command"))
         if reason:
             return f"refusing dangerous shell text: {reason}"
-    if action in ("type", "type_element", "build_sheet", "key") \
+    # Browser vault / credential origins, in any field that carries
+    # a URL or origin.
+    for value in (step.get("url"), step.get("origin"),
+                  step.get("href"), target.get("href")):
+        reason = url_denial_reason(value)
+        if reason:
+            return reason
+    # MCP arguments and browser URLs cannot smuggle shell text or
+    # credential reads past the denial layer.
+    if action in ("mcp_tool", "mcp_tool_call"):
+        import json as _json
+        blob = _json.dumps(step.get("arguments") or {}, default=str)
+        reason = shell_denial_reason(blob)
+        if reason:
+            return f"refusing dangerous shell text: {reason}"
+        reason = url_denial_reason(
+            (step.get("arguments") or {}).get("url")
+            if isinstance(step.get("arguments"), dict) else None)
+        if reason:
+            return reason
+    if action in ("type", "type_element", "build_sheet", "key",
+                  "set_value") \
             and step.get("context") == "terminal":
         reason = shell_denial_reason(step.get("text"))
         if reason:
@@ -459,7 +722,10 @@ def classify_step(step):
         return "destructive"
     if action in ("launch", "open", "open_app", "drag", "copy_region",
                   "read_clipboard", "hold_key", "hold_button",
-                  "shell", "run_command", "exec"):
+                  "shell", "run_command", "exec", "build_sheet",
+                  "set_value", "toggle", "browser_click",
+                  "browser_type", "browser_snapshot", "observe",
+                  "screenshot", "stream", "type_into_element"):
         # Launching runs a command; a drag can move or bin a file;
         # copying a screen region writes the clipboard; reading the
         # clipboard can surface a copied password; a held key or
@@ -478,25 +744,32 @@ def classify_step(step):
         # still let a provably read-only tool through its own gate,
         # but the plan step itself always confirms first.
         return "destructive"
-    if action in ("type", "key", "build_sheet") \
+    if action in ("type", "type_element", "key", "build_sheet",
+                  "set_value") \
             and step.get("context") == "terminal":
         # The step's input lands in a terminal (the agent supplies
         # the context from where focus actually is): typed text is
         # a shell command, Return executes it, and build_sheet
         # types and confirms cell by cell.  All of it confirms.
         return "destructive"
-    key_value = step.get("key")
+    key_value = step.get("key") or step.get("combo")
+    if action == "key" and not isinstance(key_value, str):
+        return "destructive"
     if action == "key" and isinstance(key_value, str):
         combo = "+".join(p.strip()
                          for p in key_value.lower().split("+"))
         if combo in COMMAND_SURFACE_KEYS:
             return "destructive"
-        if key_value.lower() in ("delete", "shift+delete"):
-            # A bare Delete keypress in a file manager deletes
-            # the selection.
-            if step.get("context") == "files":
-                return "destructive"
-            return "safe"
+        combo_lower = key_value.lower()
+        if combo_lower in ("delete", "shift+delete", "backspace",
+                           "return", "enter", "kp_enter"):
+            # Delete/Backspace removes the selection in any app,
+            # and Return submits, sends or runs whatever has
+            # focus. Both confirm in every context.
+            return "destructive"
+        if any(part in combo_lower for part in
+               ("delete", "backspace")):
+            return "destructive"
     if action in ("click_at", "right_click_at", "middle_click_at",
                   "multi_click_at"):
         # A coordinate click carries no element name at all, so
@@ -538,9 +811,21 @@ class KillSwitch:
     when trip() is called (the web UI's kill button does both)."""
 
     def __init__(self, stop_file=None):
-        self.stop_file = stop_file or os.environ.get(
-            "DESKDORA_STOP_FILE",
-            os.path.expanduser("~/.local/share/deskdora/STOP"))
+        default = os.path.expanduser("~/.local/share/deskdora/STOP")
+        candidate = stop_file or os.environ.get(
+            "DESKDORA_STOP_FILE", default)
+        # The override may only point inside a DeskDora state
+        # directory or a temp directory (tests). An arbitrary path
+        # would let trip/reset truncate or unlink a user file.
+        allowed_roots = [os.path.expanduser("~/.local/share/deskdora"),
+                         os.path.expanduser("~/.deskdora"),
+                         "/tmp", os.environ.get("TMPDIR") or "/tmp"]
+        real = os.path.realpath(os.path.expanduser(str(candidate)))
+        if not any(real == os.path.realpath(root) or
+                   real.startswith(os.path.realpath(root) + os.sep)
+                   for root in allowed_roots):
+            candidate = default
+        self.stop_file = candidate
         self._tripped = threading.Event()
 
     def trip(self):
@@ -549,15 +834,22 @@ class KillSwitch:
             os.makedirs(os.path.dirname(self.stop_file), exist_ok=True)
             with open(self.stop_file, "w") as fh:
                 fh.write("stop\n")
-        except OSError:
-            pass
+        except OSError as _exc:
+            log.warning('suppressed error in safety: %s',_exc)
 
     def reset(self):
-        self._tripped.clear()
+        # Explicit resume only. Clear the in-process event only
+        # when the stop file is actually gone, so state reporting
+        # never claims resumed while is_tripped() still trips.
         try:
             os.unlink(self.stop_file)
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as _exc:
+            log.warning('kill switch resume failed: %s', _exc)
+            return False
+        self._tripped.clear()
+        return True
 
     def is_tripped(self):
         return self._tripped.is_set() or os.path.exists(self.stop_file)
@@ -619,7 +911,7 @@ class ConfirmationGate:
         A hard-denied step (password manager, secure field, dangerous
         shell text) is refused before either of those: the policy is
         not consulted, an autonomy 'allow' cannot wave it through, and
-        approve_all cannot approve it.  Confirmation has no off
+        no auto-approve can approve it.  Confirmation has no off
         switch, and a deny is not a confirmation question at all.
         History keeps a scrubbed copy, so typed text and credential
         values never land in a record."""
@@ -627,18 +919,23 @@ class ConfirmationGate:
         if denial is not None:
             self.history.append({
                 "step": scrub_step_for_log(step),
-                "description": scrub_secrets(description),
+                "description": scrub_for_log(description, _key="description"),
                 "approved": False, "denied": denial,
             })
             return False
-        if requires_confirmation is None:
-            requires_confirmation = classify_step(step) == "destructive"
+        # The gate classifies for itself. A caller saying safe
+        # (autonomy miscategorisation, a stale verdict) cannot
+        # wave a destructive step through.
+        if classify_step(step) == "destructive":
+            requires_confirmation = True
+        elif requires_confirmation is None:
+            requires_confirmation = False
         if not requires_confirmation:
             return True
         approved = bool(self.policy(step, description))
         self.history.append({
             "step": scrub_step_for_log(step),
-            "description": scrub_secrets(description),
+            "description": scrub_for_log(description, _key="description"),
             "approved": approved,
         })
         return approved
@@ -648,15 +945,10 @@ def deny_all(step, description=""):
     return False
 
 
-def approve_all(step, description=""):
-    """Explicit auto-approve policy (benchmark runs).  Use is always
-    disclosed in the run log and benchmark report."""
-    return True
-
-
 def terminal_policy(input_fn=input, out=print):
     def policy(step, description=""):
-        out(f"\n[DeskDora] Confirmation needed: {description or step}")
+        shown = description or "one step of the task"
+        out(f"\n[DeskDora] Confirmation needed: {shown}")
         try:
             answer = input_fn("Allow this action? [y/N] ")
         except EOFError:
@@ -674,6 +966,9 @@ class AllowList:
         self.allowed = [a.lower() for a in (allowed or [])]
 
     def permits(self, command):
+        # Non-string or empty commands never permit.
+        if not isinstance(command, str) or not command.strip():
+            return False
         # The deny list sits under the allow list: a password manager
         # or dangerous shell text is refused even when the allow list
         # is empty (allow all) or names the app explicitly.
@@ -683,5 +978,9 @@ class AllowList:
             return False
         if not self.allowed:
             return True
-        base = command.strip().split()[0].split("/")[-1].lower()
+        parts = command.strip().split()
+        if not parts:
+            return False
+        base = parts[0].strip("'\"").replace("\\", "/") \
+            .split("/")[-1].lower()
         return base in self.allowed

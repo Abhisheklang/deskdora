@@ -14,6 +14,7 @@ import time
 from .agent import describe_step
 from .audit import read_log
 from .planners import PROVIDER_REGISTRY
+from .safety import scrub_secrets
 
 
 def _planner_display(mode):
@@ -89,7 +90,7 @@ def render_report(run_dir):
         rows.append(
             f"<tr><td>{i + 1}</td><td>{esc(describe_step(step))}</td>"
             f"<td class='st-{esc(status.split()[0])}'>{esc(status)}"
-            f"</td><td>{esc(detail)}</td><td>{esc(dur)}</td>"
+            f"</td><td>{esc(scrub_secrets(str(detail))[:500])}</td><td>{esc(dur)}</td>"
             f"<td class='shot'>{_img_tag(run_dir, (res or {}).get('screenshot'))}</td></tr>")
 
     ops_html = ""
@@ -130,13 +131,13 @@ td,th{{border-color:#bbb}}}}
 <h1>DeskDora run report</h1>
 <p class="meta">{esc(run_id)}</p>
 <table>
-<tr><th>Goal</th><td>{esc(start.get('goal', ''))}</td></tr>
+<tr><th>Goal</th><td>{esc(scrub_secrets(str(start.get('goal', ''))))}</td></tr>
 <tr><th>Planner</th><td>{esc(_planner_display(start.get('planner_mode', '')))}</td></tr>
 <tr><th>Started via</th><td>{esc(start.get('source', 'ui'))}</td></tr>
 <tr><th>Started</th><td>{esc(_fmt_ts(t0)) if t0 else '-'}</td></tr>
 <tr><th>Duration</th><td>{(t1 - t0):.1f}s</td></tr>
 <tr><th>Result</th><td>{esc(end.get('status', 'unknown'))}</td></tr>
-<tr><th>Answer / reason</th><td>{esc(end.get('answer') or end.get('reason') or '')}</td></tr>
+<tr><th>Answer / reason</th><td>{esc(scrub_secrets(str(end.get('answer') or end.get('reason') or ''))[:1000])}</td></tr>
 <tr><th>Steps executed</th><td>{esc(str(end.get('steps_executed', '')))}</td></tr>
 </table>
 <h2>Steps</h2>

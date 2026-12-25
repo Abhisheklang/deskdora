@@ -18,6 +18,8 @@ binding talks to a backend object (bind/unbind); the real
 backend wraps Keybinder and is imported lazily, only when used.
 """
 from __future__ import annotations
+import logging
+log=logging.getLogger(__name__)
 
 DEFAULT_COMBO = "Ctrl+Alt+D"
 
@@ -114,8 +116,8 @@ class KeybinderBackend:
             return
         try:
             self._kb.unbind(accel)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in hotkey: %s',_exc)
 
 
 class HotkeyBinding:

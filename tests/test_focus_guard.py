@@ -7,13 +7,18 @@ from deskdora.agent import Agent, StepFailure
 from deskdora.audit import RunLog
 from deskdora.drivers.base import DesktopDriver
 from deskdora.perception import Element, Observation
-from deskdora.safety import AllowList, ConfirmationGate, KillSwitch, approve_all
+from deskdora.safety import AllowList, ConfirmationGate, KillSwitch
 
 
 def el(app, window, focused=False, role="text", name="", label=""):
     return Element(idx=0, app=app, window=window, role=role, name=name,
                    label=label, x=10, y=10, w=100, h=20, focused=focused)
 
+
+
+def approve_all(step, description=""):
+    """Test-only human fake. Production has no approve-all."""
+    return True
 
 class FakeDriver(DesktopDriver):
     id = "fake"
@@ -144,17 +149,16 @@ def test_guard_same_app_title_change_is_fine(rig):
     assert agent.focus_window == "Documents"
 
 
-def test_guard_unverified_platform_still_types(rig):
-    # Wayland-like: no focused element, no active-window query.  The
-    # guard must not block, but must leave an 'unverified' trace.
+def test_guard_unverified_platform_refuses_typing(rig):
+    # Wayland-like: no focused element, no active-window query.
+    # Typing blind could land in a secure prompt: refuse.
     agent, driver, events = rig
     agent.focus_app, agent.focus_window = "thunar", "messy"
     driver.elements = [el("thunar", "messy", focused=False)]
     driver.active_title = ""
-    agent._exec_primitive({"action": "type", "text": "hello"})
-    assert driver.typed == ["hello"]
-    assert any(k == "focus_guard" and f.get("result") == "unverified"
-               for k, f in events)
+    with pytest.raises(StepFailure, match="cannot be verified"):
+        agent._exec_primitive({"action": "type", "text": "hello"})
+    assert driver.typed == []
 
 
 def test_guard_dialog_of_same_app_does_not_trip(rig):
@@ -260,5 +264,6 @@ def test_guard_initial_pin_ignores_furniture(rig):
         el("window.py", "DeskDora Control", focused=True,
            role="push button", name="Stop")]
     driver.active_title = "DeskDora Control"
-    agent._guard_focus()
+    with pytest.raises(StepFailure, match="cannot be verified"):
+        agent._guard_focus()
     assert agent.focus_app is None and agent.focus_window is None

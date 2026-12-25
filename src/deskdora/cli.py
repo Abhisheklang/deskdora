@@ -16,6 +16,7 @@ Every subcommand accepts --config <file.toml> and repeatable
 for keys; they never store key values.
 """
 from __future__ import annotations
+import logging
 
 import argparse
 import json
@@ -27,11 +28,13 @@ import time
 from .agent import Agent
 from .audit import RunLog
 from .planners import get_planner
-from .safety import (AllowList, ConfirmationGate, KillSwitch, approve_all,
+from .safety import (AllowList, ConfirmationGate, KillSwitch,
                      terminal_policy)
 from .protocol import (ProtocolError, load_toml_config,
                        read_timing_jsonl)
 from .tasks import base_known_apps, gate_tasks
+
+log=logging.getLogger(__name__)
 
 
 def default_runs_dir():
@@ -126,8 +129,8 @@ def mark_model_tested(provider_id, model, path=None):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as fh:
             json.dump(sorted(tested), fh)
-    except OSError:
-        pass
+    except OSError as _exc:
+        log.warning('suppressed error in cli: %s',_exc)
     return tested
 
 
@@ -182,8 +185,8 @@ def list_models(provider=None, vision=False, tools=False,
                                 exist_ok=True)
                     with open(cache_path, "w") as fh:
                         json.dump(cache, fh)
-                except OSError:
-                    pass
+                except OSError as _exc:
+                    log.warning('suppressed error in cli: %s',_exc)
             else:
                 source = "curated (refresh failed)"
         for model in models:
@@ -248,9 +251,16 @@ def ping_provider(spec, key_env=None, environ=None, pinger=None):
 
 
 def build_agent(goal, planner_mode="auto", model="qwen2.5:1.5b",
-                auto_approve=False, runs_dir=None, max_steps=400,
+                runs_dir=None, max_steps=400,
                 known_apps=None, on_event=None, allow_apps=None,
-                driver=None, memory=None, autonomy=None):
+                driver=None, memory=None, autonomy=None,
+                **_rejected):
+    if _rejected:
+        # auto_approve and friends are confirmation off switches.
+        # They do not exist in shipped paths.
+        raise TypeError(
+            "unsupported build_agent options: "
+            + ", ".join(sorted(_rejected)))
     apps = base_known_apps()
     if known_apps:
         apps.update(known_apps)
@@ -260,8 +270,8 @@ def build_agent(goal, planner_mode="auto", model="qwen2.5:1.5b",
         _cfg = _load_cfg()
         providers = _cfg.get("providers")
         customs = _cfg.get("custom_providers")
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in cli: %s',_exc)
     planner, mode_label = get_planner(planner_mode, model=model,
                                       known_apps=apps,
                                       memory=memory or default_memory(),
@@ -278,18 +288,14 @@ def build_agent(goal, planner_mode="auto", model="qwen2.5:1.5b",
         except Exception:
             autonomy = None
     kill = KillSwitch()
-    kill.reset()
-    if auto_approve:
-        print("[DeskDora] NOTE: auto-approve policy is ON, so actions "
-              "that usually ask will be confirmed automatically. This is disclosed "
-              "in the run log.", file=sys.stderr)
-        policy = approve_all
-    else:
-        policy = terminal_policy()
+    if kill.is_tripped():
+        raise RuntimeError(
+            "the kill switch is tripped; resume it explicitly "
+            "before starting a run")
+    policy = terminal_policy()
     gate = ConfirmationGate(policy)
-    log = RunLog(runs_dir or default_runs_dir(), goal, mode_label)
-    return Agent(planner, mode_label, gate, kill, AllowList(allow_apps),
-                 log, max_steps=max_steps, on_event=on_event, driver=driver,
+    run_log=RunLog(runs_dir or default_runs_dir(),goal,mode_label)
+    return Agent(planner,mode_label,gate,kill,AllowList(allow_apps),run_log, max_steps=max_steps, on_event=on_event, driver=driver,
                  autonomy=autonomy)
 
 
@@ -353,7 +359,7 @@ def cmd_run(args):
         os.environ["DESKDORA_NO_TAP"] = "1"
     memory = default_memory()
     agent = build_agent(goal, planner_mode=planner,
-                        model=model, auto_approve=args.yes,
+                        model=model,
                         runs_dir=args.runs_dir, max_steps=max_steps,
                         memory=memory)
     if getattr(args, "dry_run", False) and not getattr(
@@ -364,8 +370,10 @@ def cmd_run(args):
             print(f"DeskDora cannot plan here: {exc}",
                   file=sys.stderr)
             return 1
-        print(json.dumps({"dry_run": True, "goal": goal,
-                          "plan": plan}, indent=2, default=str))
+        from .safety import scrub_for_log
+        print(json.dumps(scrub_for_log(
+            {"dry_run": True, "goal": goal, "plan": plan}),
+            indent=2, default=str))
         print("dry run: no input was posted", file=sys.stderr)
         return 0
     try:
@@ -378,8 +386,8 @@ def cmd_run(args):
     try:
         from .memory import learn_from_log
         learn_from_log(memory, agent.log.dir, result.get("status", ""))
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in cli: %s',_exc)
     if not getattr(args, "quiet", False):
         print(json.dumps(result, indent=2, default=str))
         print(f"run log: {agent.log.dir}", file=sys.stderr)
@@ -395,8 +403,11 @@ def cmd_tasks(_args):
 def cmd_bench(args):
     from .benchmark import run_benchmark
     try:
-        return run_benchmark(planner_mode=args.planner, model=args.model,
-                             limit=args.limit)
+        return run_benchmark(
+            planner_mode=args.planner, model=args.model,
+            limit=args.limit,
+            isolated_desktop=bool(
+                getattr(args, "isolated_desktop", False)))
     except RuntimeError as exc:
         print(f"DeskDora cannot run here: {exc}", file=sys.stderr)
         return 1
@@ -416,7 +427,9 @@ def cmd_serve(args):
         if value:
             os.environ[env_name] = str(value)
     from .server import serve
-    serve(host=args.host or config.get("serve", "host", "127.0.0.1"),
+    # No explicit host: serve() decides (loopback, or the LAN
+    # address when phone companion local network access is on).
+    serve(host=args.host or config.get("serve", "host", None),
           port=args.port or config.get("serve", "port", 8765))
     return 0
 
@@ -590,8 +603,6 @@ def main(argv=None):
                        help="speech-to-text provider id")
     p_run.add_argument("--speech-language", default=None)
     p_run.add_argument("--model", default=None)
-    p_run.add_argument("--yes", action="store_true",
-                       help="auto-approve confirmations (disclosed in log)")
     p_run.add_argument("--dry-run", action="store_true",
                        help="plan only; post no input")
     p_run.add_argument("--live", action="store_true",
@@ -620,11 +631,22 @@ def main(argv=None):
                          choices=["auto", "builtin", "ollama"])
     p_bench.add_argument("--model", default="qwen2.5:1.5b")
     p_bench.add_argument("--limit", type=int, default=None)
+    p_bench.add_argument(
+        "--isolated-desktop", action="store_true",
+        help="this is a disposable desktop: benchmark cleanup "
+             "may close the apps it opened. Confirmations still "
+             "ask a human.")
     p_bench.set_defaults(fn=cmd_bench)
 
     p_serve = sub.add_parser("serve", help="start the web UI",
                              parents=[common])
-    p_serve.add_argument("--host", default=None)
+    p_serve.add_argument(
+        "--host", default=None,
+        help="bind address (default 127.0.0.1, or the LAN address "
+             "chosen in Settings > Phone companion when local "
+             "network access is on). Binding a LAN address serves "
+             "the phone companion over plain HTTP: trusted home "
+             "network only, never forward the port")
     p_serve.add_argument("--port", type=int, default=None)
     p_serve.add_argument("--provider", default=None)
     p_serve.add_argument("--decider", default=None)

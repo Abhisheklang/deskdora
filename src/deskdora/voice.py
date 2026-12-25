@@ -27,11 +27,14 @@ Nothing in here raises into the agent loop: a voice failure must
 never fail a desktop task.
 """
 from __future__ import annotations
+import logging
 
 import os
 import shutil
 import subprocess
 import threading
+
+log=logging.getLogger(__name__)
 
 
 class VoiceError(RuntimeError):
@@ -214,13 +217,13 @@ def get_transcriber(model_path=None):
         try:
             import vosk  # noqa: F401
             return VoskTranscriber(model_path)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in voice: %s',_exc)
     try:
         import pocketsphinx  # noqa: F401
         return PocketSphinxTranscriber()
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in voice: %s',_exc)
     return None
 
 
@@ -722,8 +725,8 @@ def list_microphones():
                                             f"Microphone {index}")})
         return {"microphones": devices, "available": bool(devices),
                 "note": "" if devices else "no input devices found"}
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in voice: %s',_exc)
     try:
         import pyaudio
         audio = pyaudio.PyAudio()

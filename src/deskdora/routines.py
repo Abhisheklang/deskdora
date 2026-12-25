@@ -9,6 +9,7 @@ An optional schedule uses a small five-field cron dialect; a local
 checker reports which routines are due.
 """
 from __future__ import annotations
+import logging
 
 import json
 import os
@@ -17,6 +18,8 @@ import time
 from datetime import datetime
 
 from .audit import read_log
+
+log=logging.getLogger(__name__)
 
 
 def default_data_dir():
@@ -92,8 +95,8 @@ class RoutineStore:
                 # template stores already have).
                 try:
                     os.replace(path, path + ".corrupt")
-                except OSError:
-                    pass
+                except OSError as _exc:
+                    log.warning('suppressed error in routines: %s',_exc)
                 continue
             out.append(data)
         return out

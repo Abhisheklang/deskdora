@@ -224,10 +224,10 @@ def test_clipboard_scrubbed_and_bounded(tmp_path):
     agent, _ = make_agent(tmp_path, driver)
     detail = agent._exec_primitive(
         {"action": "read_clipboard", "name": "clipboard"})
-    stored = agent.answers["clipboard"]
-    assert "supersecretvalue" not in stored
-    assert len(stored) <= 20000
-    assert "trimmed" in detail
+    # Clipboard content is memory-only, never in answers.
+    assert "clipboard" not in agent.answers
+    assert "supersecretvalue" not in detail
+    assert len(agent._clipboard_memory) <= 20000
 
 
 @pytest.fixture()

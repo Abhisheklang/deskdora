@@ -11,17 +11,19 @@ URL="http://127.0.0.1:8765"
 
 probe() {
   python3 - "$URL" <<'PYEOF' >/dev/null 2>&1
-import sys, urllib.request
+import sys,urllib.request,json
 try:
-    urllib.request.urlopen(sys.argv[1] + "/api/status", timeout=2)
-except Exception:
-    sys.exit(1)
+    with urllib.request.urlopen(sys.argv[1]+"/api/status",timeout=2) as r:
+        data=json.loads(r.read(65536))
+    if not isinstance(data,dict) or "state" not in data or "config" not in data: sys.exit(1)
+except Exception: sys.exit(1)
 PYEOF
 }
 
 if ! probe; then
   DATA="$HOME/.local/share/deskdora"
   mkdir -p "$DATA"
+  if [ -f "$DATA/server.log" ] && [ "$(wc -c < "$DATA/server.log")" -gt 5242880 ]; then mv "$DATA/server.log" "$DATA/server.log.1"; fi
   nohup /usr/bin/deskdora serve >>"$DATA/server.log" 2>&1 &
   i=0
   while [ $i -lt 40 ]; do

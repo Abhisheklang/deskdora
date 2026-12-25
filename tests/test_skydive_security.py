@@ -74,7 +74,7 @@ def test_ordinary_apps_not_denied(app):
 
 
 def test_gate_denies_password_manager_even_with_approve_all():
-    gate = safety.ConfirmationGate(safety.approve_all)
+    gate = safety.ConfirmationGate(lambda step, description='': True)
     step = {"action": "click", "element": 0,
             "target": {"name_contains": "Bank", "app_contains": "Bitwarden"}}
     assert gate.check(step, "click bank login",
@@ -84,7 +84,7 @@ def test_gate_denies_password_manager_even_with_approve_all():
 
 
 def test_gate_denies_secure_field_and_launch_of_manager():
-    gate = safety.ConfirmationGate(safety.approve_all)
+    gate = safety.ConfirmationGate(lambda step, description='': True)
     assert gate.check({"action": "type", "text": SECRET,
                        "target": {"role": "password text"}}) is False
     assert gate.check({"action": "launch",
@@ -116,7 +116,7 @@ def test_actions_refuse_denied_targets_before_input(monkeypatch):
 
 
 def test_gate_history_scrubs_typed_text_and_secrets():
-    gate = safety.ConfirmationGate(safety.approve_all)
+    gate = safety.ConfirmationGate(lambda step, description='': True)
     gate.check({"action": "type", "text": SECRET, "context": "terminal"},
                f"type password={SECRET}")
     assert SECRET not in str(gate.history)

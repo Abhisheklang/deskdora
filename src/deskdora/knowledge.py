@@ -12,6 +12,7 @@ provider the user configured themselves: with no provider set,
 the tool reports that plainly instead of guessing.
 """
 from __future__ import annotations
+import logging
 
 import hashlib
 import json
@@ -25,6 +26,8 @@ import urllib.parse
 import urllib.request
 import uuid
 from collections import Counter
+
+log=logging.getLogger(__name__)
 
 MAX_DOCUMENT_BYTES = 2_000_000
 MAX_CHUNK_CHARS = 900
@@ -127,11 +130,11 @@ HELP_DOCS = [
      "installing. Deleting, moving "
      "over an existing file, sending a message and anything that "
      "spends money always need a person to confirm. Money can "
-     "always ask first in Settings under Autonomy. Money "
-     "cannot be set to free-run."),
+     "always ask first in Settings under Autonomy. No "
+     "category can be set to run without asking."),
     ("Autonomy categories",
      "Settings under Autonomy sets files, apps, web, messages and "
-     "money to run, ask first, or not run. The per-app list in "
+     "money to ask first or not run. The per-app list in "
      "Settings names apps the agent should not use, whatever the "
      "category setting says."),
     ("Memory and places",
@@ -225,8 +228,8 @@ class KnowledgeStore:
         except (OSError, ValueError):
             try:
                 os.replace(self.path, self.path + ".corrupt")
-            except OSError:
-                pass
+            except OSError as _exc:
+                log.warning('suppressed error in knowledge: %s',_exc)
 
     def save(self):
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)

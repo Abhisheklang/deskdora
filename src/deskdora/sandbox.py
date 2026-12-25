@@ -15,6 +15,7 @@ restoring and takeover are explicit user actions gated by the
 server; nothing here starts on its own.
 """
 from __future__ import annotations
+import logging
 
 import hashlib
 import json
@@ -24,6 +25,8 @@ import shutil
 import signal
 import subprocess
 import time
+
+log=logging.getLogger(__name__)
 
 TOOL_PACKAGES = {
     "Xephyr": "xserver-xephyr",
@@ -224,8 +227,8 @@ class SandboxDesktop:
             try:
                 with open(log_path, "rb") as fh:
                     tail = fh.read()[-400:].decode("utf-8", "replace")
-            except OSError:
-                pass
+            except OSError as _exc:
+                log.warning('suppressed error in sandbox: %s',_exc)
             raise SandboxError(
                 f"sandbox server exited during startup. {tail}"
                 .strip())
@@ -257,8 +260,8 @@ class SandboxDesktop:
                 if vnc.poll() is None:
                     self._procs["vnc"] = vnc
                     session["vnc_pid"] = vnc.pid
-            except OSError:
-                pass
+            except OSError as _exc:
+                log.warning('suppressed error in sandbox: %s',_exc)
         log.close()
         self._save_session(session)
         return self.status()
@@ -274,8 +277,8 @@ class SandboxDesktop:
                 except (OSError, ValueError):
                     try:
                         os.kill(int(pid), signal.SIGTERM)
-                    except OSError:
-                        pass
+                    except OSError as _exc:
+                        log.warning('suppressed error in sandbox: %s',_exc)
                 stopped.append(pid)
         deadline = time.time() + 3.0
         while time.time() < deadline and any(
@@ -285,8 +288,8 @@ class SandboxDesktop:
             if _pid_alive(pid):
                 try:
                     os.killpg(os.getpgid(int(pid)), signal.SIGKILL)
-                except OSError:
-                    pass
+                except OSError as _exc:
+                    log.warning('suppressed error in sandbox: %s',_exc)
         self._procs.clear()
         self._save_session({"takeover": False,
                             "last_exit": "stopped by user"})

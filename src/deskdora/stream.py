@@ -222,6 +222,13 @@ class ScreenStream:
         return frame
 
     def _check_identity(self, raw):
+        from .safety import is_denied_app
+        if raw.app_id and is_denied_app(raw.app_id):
+            self.stats["errors"] += 1
+            self.last_error = "denied app captured; frame dropped"
+            raise PrivateCaptureError(
+                "capture came from a password manager or secure "
+                "prompt; frame dropped")
         if raw.app_id and raw.app_id.lower() in self.exclude_apps:
             self.stats["errors"] += 1
             self.last_error = f"excluded app captured: {raw.app_id}"

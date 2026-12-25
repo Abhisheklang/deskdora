@@ -16,6 +16,7 @@ Honesty rules:
   everything else is reported, not forced.
 """
 from __future__ import annotations
+import logging
 
 import hashlib
 import json
@@ -24,6 +25,8 @@ import shutil
 import time
 
 from .audit import read_log
+
+log=logging.getLogger(__name__)
 
 
 def journal_for_run(run_dir):
@@ -89,6 +92,6 @@ def undo_run(run_dir):
         with open(os.path.join(run_dir, "log.jsonl"), "a") as fh:
             fh.write(json.dumps({"ts": time.time(), "kind": "undo",
                                  **report}) + "\n")
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in filejournal: %s',_exc)
     return report

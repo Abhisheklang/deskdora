@@ -116,7 +116,8 @@ def test_classify_terminal_context_input_is_destructive():
                           "context": "terminal"}) == "destructive"
     # The same steps outside a terminal keep their old verdicts.
     assert classify_step({"action": "type", "text": "ls"}) == "safe"
-    assert classify_step({"action": "key", "key": "Return"}) == "safe"
+    assert classify_step({"action": "key", "key": "Return"}) == \
+        "destructive"
 
 
 def test_classify_command_surface_keys_are_destructive():
@@ -147,7 +148,7 @@ def test_evaluate_delete_key_in_files_context_confirms():
     assert decision == "confirm" and category == "files" and significant
     decision, _, _ = autonomy.evaluate(
         policy, {"action": "key", "key": "Delete"})
-    assert decision == "allow"
+    assert decision == "confirm"
 
 
 # ------------------------------------------- 2b. agent context wiring
@@ -170,8 +171,11 @@ class RecordingDriver(DesktopDriver):
         self.launched = []
         self._on_key = on_key
 
+    elements = []
+
     def observe(self):
-        return Observation(elements=[], windows=[], texts={})
+        return Observation(elements=list(self.elements),
+                           windows=[], texts={})
 
     def refind(self, element):
         return element
@@ -247,7 +251,8 @@ def test_agent_gates_type_after_terminal_launch(tmp_path):
             {"action": "done", "answer": "done"}]
     result = agent.execute_plan("goal", plan)
     assert result["status"] == "blocked"
-    assert [s["action"] for s in consulted] == ["launch", "type"]
+    # The shell text is hard-denied before any gate consultation.
+    assert [s["action"] for s in consulted] == ["launch"]
     assert driver.typed == [] and driver.keys == []
 
 
@@ -271,6 +276,10 @@ def test_agent_does_not_gate_type_in_an_ordinary_app(tmp_path):
     agent = _agent(tmp_path, driver, gate,
                    autonomy=autonomy.AutonomyPolicy({}))
     agent.focus_app = "Firefox"
+    from deskdora.perception import Element
+    driver.elements = [Element(idx=0, app="Firefox", window="Web",
+                               role="text", name="", x=0, y=0,
+                               w=10, h=10, focused=True)]
     plan = [{"action": "type", "text": "hello"},
             {"action": "done", "answer": "done"}]
     result = agent.execute_plan("goal", plan)

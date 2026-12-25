@@ -53,8 +53,10 @@ def test_verdict_probe_fifty_expired_sessions_gone(share_cfg):
     ok = client.post("/api/companion/auth",
                      headers={"x-companion-pin": "246810"})
     assert ok.status_code == 200
-    remaining_expired = [t for t, exp in sessions.items()
-                         if exp <= time.time()]
+    remaining_expired = [
+        t for t in sessions
+        if (server._session_record(t) or {}).get("expires", 0)
+        <= time.time()]
     assert remaining_expired == []
     assert len(sessions) == 1   # only the fresh login's session
 
@@ -66,8 +68,8 @@ def test_live_session_survives_read_and_prune(share_cfg):
     client.cookies.set("dd_companion_session", "live-tok")
     with client.stream("GET", "/api/screen.mjpg") as resp:
         assert resp.status_code == 200
-    assert sessions.get("live-tok", 0) > time.time()
+    assert server._session_record("live-tok")["expires"] > time.time()
     ok = client.post("/api/companion/auth",
                      headers={"x-companion-pin": "246810"})
     assert ok.status_code == 200
-    assert sessions.get("live-tok", 0) > time.time()
+    assert server._session_record("live-tok")["expires"] > time.time()

@@ -8,17 +8,24 @@ safety layer, wired end to end.
 """
 from __future__ import annotations
 
+import base64
+import copy
+import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
 import re
 import secrets
 import shutil
+import socket
 import tempfile
 import threading
 import time
 import uuid
+
+log = logging.getLogger(__name__)
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -42,7 +49,7 @@ from .backup import (BackupError, build_backup, parse_backup,
 from .gguf import (GgufError, check_model_file,
                    model_name_from_filename, validate_model_name)
 from .hotkey import parse_combo
-from .planners import (FastPlanner, PROVIDER_REGISTRY,
+from .planners import (FastPlanner, BestOfNPlanner, validate_base_url, PROVIDER_REGISTRY,
                        SUBSCRIPTION_REGISTRY,
                        OllamaPlanner, PlanError,
                        PullAggregator, get_planner,
@@ -57,7 +64,9 @@ from .queue import BusyError, TaskQueue
 from .report import render_report
 from .routines import (RoutineStore, describe_routine,
                        record_parameterized, render_goal)
-from .safety import AllowList, ConfirmationGate, KillSwitch, PauseGate
+from .safety import (AllowList, ConfirmationGate, KillSwitch,
+                     PauseGate, is_denied_app, scrub_for_log,
+                     scrub_secrets)
 from .scheduler import Scheduler
 from .tasks import base_known_apps
 
@@ -74,12 +83,22 @@ DEFAULT_CONFIG = {
     "sandbox_mode": True,       # informational flag shown in the UI
     "driver": "auto",           # auto | linux-x11 | linux-wayland | ...
     "voice_updates": False,     # spoken progress updates (offline TTS)
-    # Per-category autonomy (v3.0): files/apps/web/messages/money ->
-    # free | confirm | never.  Money can never be "free" (hard floor,
-    # enforced by autonomy.validate_policy).
+    # Per-category autonomy: files/apps/web/messages/money ->
+    # confirm | never. There is no free-run level; confirmation
+    # is mandatory (enforced by autonomy.validate_policy).
     "autonomy": dict(DEFAULT_POLICY),
     "watch_folders": [],        # folders the proactive watcher scans
-    "companion_pin": "",        # PIN for non-loopback mutating calls
+    # Companion PIN: only a salted PBKDF2 hash is stored
+    # (companion_pin_hash).  companion_pin stays as the legacy
+    # plaintext key so old config files migrate on load; it is
+    # never written back with a value (save_config hashes it).
+    "companion_pin": "",
+    "companion_pin_hash": "",
+    # Phone companion on the local network (opt-in): when enabled,
+    # serve() binds this LAN address instead of loopback only.
+    # Empty host means the first private LAN address found.
+    "companion_lan_enabled": False,
+    "companion_lan_host": "",
     # Companion screen share (v3.2): view-only live screen for
     # paired companions.  OFF by default; the app shows an indicator
     # while anyone is watching.  Never shown inside the app itself.
@@ -187,6 +206,9 @@ DEFAULT_CONFIG = {
     # Compact surface: tray or menu bar where the desktop has
     # one, a compact window where it does not.
     "compact_surface": True,
+    "reflect_enabled": False,
+    "best_of_n": 1,
+    "model_prices": {},
 }
 
 THEMES = ("light", "dark")
@@ -230,133 +252,286 @@ def planner_display(mode_label):
             if custom.get("id") == head:
                 name = custom.get("name", head)
                 return f"{name} · {model}" if model else name
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in server: %s',_exc)
     return f"{head} · {model}" if sep else mode_label
+
+
+# ---------------------------------------------------------------------
+# Companion PIN storage: salted PBKDF2 hash, never plaintext.
+# A PIN is low entropy by design, so the hash is deliberately slow
+# and salted; a leaked config file still does not hand over the PIN
+# itself.  Verification is constant-time on the derived digest.
+_PIN_HASH_ITERATIONS = 600_000
+
+
+def hash_companion_pin(pin):
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", str(pin).encode("utf-8"), salt,
+        _PIN_HASH_ITERATIONS)
+    return "pbkdf2_sha256${}${}${}".format(
+        _PIN_HASH_ITERATIONS,
+        base64.b64encode(salt).decode("ascii"),
+        base64.b64encode(digest).decode("ascii"))
+
+
+def pin_is_set(cfg):
+    return bool((cfg or {}).get("companion_pin_hash")
+                or (cfg or {}).get("companion_pin"))
+
+
+def verify_companion_pin(cfg, presented):
+    """True when `presented` matches the stored PIN.  Accepts the
+    hashed form and, for in-memory legacy configs (tests, a config
+    dict that has not been through save_config yet), the old
+    plaintext form, compared in constant time either way."""
+    if presented is None or presented == "":
+        return False
+    stored_hash = (cfg or {}).get("companion_pin_hash") or ""
+    if isinstance(stored_hash, dict):
+        # Earlier dict record form, still accepted on read.
+        try:
+            salt = bytes.fromhex(stored_hash["salt"])
+            iterations = int(stored_hash["iterations"])
+            if not 100_000 <= iterations <= 2_000_000:
+                return False
+            digest = hashlib.pbkdf2_hmac(
+                "sha256", str(presented).encode("utf-8"), salt,
+                iterations).hex()
+            return hmac.compare_digest(
+                digest, str(stored_hash.get("sha256") or ""))
+        except Exception:
+            return False
+    if stored_hash:
+        try:
+            scheme, iterations, salt_b64, digest_b64 = \
+                stored_hash.split("$", 3)
+            if scheme != "pbkdf2_sha256":
+                return False
+            salt = base64.b64decode(salt_b64)
+            expected = base64.b64decode(digest_b64)
+            if not 100_000 <= int(iterations) <= 2_000_000:
+                return False
+            digest = hashlib.pbkdf2_hmac(
+                "sha256", str(presented).encode("utf-8"), salt,
+                int(iterations))
+        except Exception:
+            return False
+        return hmac.compare_digest(digest, expected)
+    legacy = (cfg or {}).get("companion_pin") or ""
+    if not legacy:
+        return False
+    return hmac.compare_digest(str(presented), str(legacy))
+
+
+def _scrub_pin_for_storage(cfg):
+    """A copy of cfg that is safe to write to disk: any plaintext
+    companion PIN becomes its hash and the plaintext is dropped."""
+    out = dict(cfg or {})
+    plain = out.get("companion_pin") or ""
+    if plain:
+        out["companion_pin_hash"] = hash_companion_pin(plain)
+    out["companion_pin"] = ""
+    return out
+
+
+_config_error = ""
+_credential_stores = {}
+_migrating = False
+
+
+def _credential_store():
+    directory = os.path.dirname(os.path.abspath(CONFIG_PATH))
+    if directory not in _credential_stores:
+        from .credentials import CredentialStore
+        _credential_stores[directory] = CredentialStore(
+            path=os.path.join(directory, "credentials.enc.json"),
+            allow_machine_key=True)
+    return _credential_stores[directory]
+
+
+def _secret_slots(cfg):
+    slots = []
+    providers = cfg.get("providers")
+    if isinstance(providers, dict):
+        for pid, stored in providers.items():
+            if isinstance(stored, dict):
+                slots.append((stored, f"provider:{pid}"))
+    for custom in cfg.get("custom_providers") or []:
+        if isinstance(custom, dict):
+            slots.append((custom, "custom:{}".format(
+                custom.get("id") or custom.get("name") or "custom")))
+    voice_cfg = cfg.get("voice")
+    if isinstance(voice_cfg, dict) and isinstance(
+            voice_cfg.get("providers"), dict):
+        for pid, stored in voice_cfg["providers"].items():
+            if isinstance(stored, dict):
+                slots.append((stored, f"voice:{pid}"))
+    knowledge = cfg.get("knowledge")
+    if isinstance(knowledge, dict) and isinstance(
+            knowledge.get("web_search"), dict):
+        slots.append((knowledge["web_search"], "web_search"))
+    return slots
+
+
+def _extract_secrets(cfg):
+    """Return a copy safe to write to config.json. Provider keys go
+    to the credential store (OS keyring first, encrypted file
+    fallback); the PIN is stored only as a salted hash. A blank PIN
+    keeps the current hash; removal needs the explicit remove flag
+    handled by the config endpoint."""
+    out = copy.deepcopy(cfg or {})
+    store = None
+    for slot, name in _secret_slots(out):
+        key = slot.get("api_key")
+        if isinstance(key, str) and key:
+            if store is None:
+                store = _credential_store()
+            store.set(name, key)
+            slot["api_key"] = ""
+            slot["credential"] = name
+            slot["has_key"] = True
+            slot["key_last4"] = key[-4:]
+        elif "api_key" not in slot and slot.get("credential"):
+            if store is None:
+                store = _credential_store()
+            try:
+                store.delete(slot["credential"])
+            except Exception as exc:
+                log.warning("credential delete failed: %s", exc)
+            slot.pop("credential", None)
+            slot["has_key"] = False
+            slot["key_last4"] = ""
+        elif slot.get("credential"):
+            slot["has_key"] = True
+    pin = out.get("companion_pin") or ""
+    if isinstance(pin, str) and pin:
+        out["companion_pin_hash"] = hash_companion_pin(pin)
+    elif out.pop("companion_pin_remove", None) is True:
+        out["companion_pin_hash"] = ""
+    out["companion_pin"] = ""
+    return out
+
+
+def _rehydrate_secrets(cfg):
+    out = copy.deepcopy(cfg or {})
+    for slot, name in _secret_slots(out):
+        cred = slot.get("credential") or name
+        if slot.get("credential") and not slot.get("api_key"):
+            try:
+                value = _credential_store().get(cred)
+            except Exception as exc:
+                log.warning("credential read failed for %s: %s",
+                            cred, exc)
+                value = None
+            slot["api_key"] = value or ""
+            slot["has_key"] = bool(value)
+            slot["key_last4"] = (value or "")[-4:]
+    if out.get("companion_pin_hash"):
+        out["companion_pin"] = ""
+    return out
+
+
+def _pin_configured(cfg):
+    return pin_is_set(cfg)
+
+
+def _pin_matches(request, cfg_or_pin):
+    presented = request.headers.get("x-companion-pin")
+    if presented is None:
+        return False
+    if isinstance(cfg_or_pin, dict):
+        return verify_companion_pin(cfg_or_pin, presented)
+    pin = cfg_or_pin or ""
+    return bool(pin) and hmac.compare_digest(presented, pin)
 
 
 _config_cache = {"key": None, "data": None}
 
+def _has_plaintext_secrets(data):
+    if not isinstance(data,dict): return False
+    if data.get("companion_pin"): return True
+    return any(isinstance(slot.get("api_key"),str) and slot.get("api_key") for slot,_ in _secret_slots(data))
 
 def load_config():
-    cfg = dict(DEFAULT_CONFIG)
+    global _config_error,_migrating
+    cfg=copy.deepcopy(DEFAULT_CONFIG)
     try:
-        # Cache the parsed file on mtime+size: /api/status polls
-        # this every 2.5 s and used to re-read and re-parse the
-        # file on every poll (vibe CR3).  save_config replaces the
-        # file atomically, so a changed mtime always invalidates.
-        st = os.stat(CONFIG_PATH)
-        key = (st.st_mtime_ns, st.st_size)
-        if _config_cache["key"] == key:
-            cfg.update(_config_cache["data"])
-            return cfg
-        with open(CONFIG_PATH) as fh:
-            data = json.load(fh)
-        _config_cache["key"] = key
-        _config_cache["data"] = data
-        cfg.update(data)
-    except Exception:
-        pass
+        st=os.stat(CONFIG_PATH); key=(st.st_mtime_ns,st.st_size,CONFIG_PATH)
+        if _config_cache["key"]==key and isinstance(_config_cache["data"],dict):
+            cfg.update(copy.deepcopy(_config_cache["data"])); return _rehydrate_secrets(_sanitise_config(cfg))
+        with open(CONFIG_PATH) as fh: data=json.load(fh)
+        if not isinstance(data,dict): raise ValueError("config is not an object")
+        _config_cache["key"]=key; _config_cache["data"]=copy.deepcopy(data)
+        cfg.update(copy.deepcopy(data))
+        if _has_plaintext_secrets(data) and not _migrating:
+            _migrating=True
+            try: save_config(cfg); log.warning("migrated plaintext secrets out of config.json")
+            except Exception as exc: _config_error=f"secret migration failed: {exc}"; log.warning(_config_error)
+            finally: _migrating=False
+            cfg=copy.deepcopy(DEFAULT_CONFIG); cfg.update(copy.deepcopy(_config_cache["data"] or {}))
+        return _rehydrate_secrets(_sanitise_config(cfg))
+    except FileNotFoundError:
+        return _sanitise_config(cfg)
+    except Exception as exc:
+        log.warning("config unreadable, quarantining: %s",exc)
+        _config_error=f"config.json was unreadable and was quarantined: {exc}"
+        try:
+            if os.path.isfile(CONFIG_PATH): os.replace(CONFIG_PATH,CONFIG_PATH+f".corrupt-{int(time.time())}")
+        except OSError as q: log.warning("config quarantine failed: %s",q)
+        _config_cache["key"]=None; _config_cache["data"]=None
+        return _sanitise_config(cfg)
+
+
+def _sanitise_config(cfg):
+    # A stored free-run level from an older build migrates to
+    # confirm: confirmation is mandatory, there is no off switch.
+    autonomy = cfg.get("autonomy")
+    if isinstance(autonomy, dict):
+        cfg["autonomy"] = {
+            k: ("confirm" if v == "free" else v)
+            for k, v in autonomy.items()}
     return cfg
 
-
 def save_config(cfg):
-    """Persist config.json atomically (v3.4.4).
-
-    The pre-3.4.4 code truncated config.json in place: a failed
-    write (crash, full disk, write block) left an empty file, and
-    load_config's silent fallback then reset the user to defaults
-    - one bad write blanked their settings.  Write to a temp file
-    in the SAME directory as CONFIG_PATH, fsync, then os.replace()
-    onto the real path: on POSIX the replace is atomic, so
-    config.json always holds a complete old or new document,
-    never a partial one.  A temp file orphaned by a crash is
-    harmless - load_config only ever reads CONFIG_PATH.
-    """
-    os.makedirs(DATA_DIR, exist_ok=True)
-    config_dir = os.path.dirname(CONFIG_PATH) or "."
-    os.makedirs(config_dir, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(dir=config_dir,
-                                    prefix="config-", suffix=".tmp")
+    """Persist config atomically, with secrets extracted first."""
+    stored=_extract_secrets(cfg)
+    os.makedirs(DATA_DIR,exist_ok=True)
+    config_dir=os.path.dirname(CONFIG_PATH) or "."; os.makedirs(config_dir,exist_ok=True)
+    fd,tmp_path=tempfile.mkstemp(dir=config_dir,prefix="config-",suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as fh:
-            json.dump(cfg, fh, indent=2)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_path, CONFIG_PATH)
+        os.fchmod(fd,0o600)
+        with os.fdopen(fd,"w") as fh: json.dump(stored,fh,indent=2); fh.flush(); os.fsync(fh.fileno())
+        os.replace(tmp_path,CONFIG_PATH)
     except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
+        try: os.unlink(tmp_path)
+        except OSError: pass
         raise
+    _config_cache["key"]=None; _config_cache["data"]=copy.deepcopy(stored)
 
-
-# DeskDora's own API key (v3.1) - hash-only store next to the config.
-API_KEYS = ApiKeyStore(os.path.join(DATA_DIR, "api-key.json"))
-
+API_KEYS=ApiKeyStore(os.path.join(DATA_DIR,"api-key.json"))
 
 def public_config(cfg):
-    """Config as the API may show it: provider API keys are masked to
-    a last-4 + has_key flag.  The full keys never leave the config
-    file - not in API responses, logs, or run records.  The companion
-    PIN is masked the same way (has_pin flag only): the API cannot
-    tell the local Settings page from a stranger on the LAN, so the
-    PIN value itself never leaves in a response."""
-    out = json.loads(json.dumps(cfg))
-    pin = out.pop("companion_pin", "") or ""
-    out["has_pin"] = bool(pin)
-    for stored in (out.get("providers") or {}).values():
-        key = stored.pop("api_key", "") or ""
-        stored["has_key"] = bool(key)
-        stored["key_last4"] = key[-4:] if key else ""
-    for custom in out.get("custom_providers") or []:
-        key = custom.pop("api_key", "") or ""
-        custom["has_key"] = bool(key)
-        custom["key_last4"] = key[-4:] if key else ""
-    voice_cfg = out.get("voice") or {}
-    if isinstance(voice_cfg, dict):
-        for stored in (voice_cfg.get("providers") or {}).values():
-            if isinstance(stored, dict):
-                key = stored.pop("api_key", "") or ""
-                stored["has_key"] = bool(key)
-                stored["key_last4"] = key[-4:] if key else ""
-    web = ((out.get("knowledge") or {}).get("web_search") or {})
-    if isinstance(web, dict):
-        key = web.pop("api_key", "") or ""
-        web["has_key"] = bool(key)
-        web["key_last4"] = key[-4:] if key else ""
+    out=copy.deepcopy(cfg or {})
+    pin=out.pop("companion_pin","") or ""
+    pin_hash=out.pop("companion_pin_hash",None)
+    out["has_pin"]=bool(pin or pin_hash)
+    if _config_error: out["config_error"]=_config_error
+    for slot,_name in _secret_slots(out):
+        key=slot.pop("api_key","") or ""; slot.pop("credential",None)
+        slot["has_key"]=bool(key or slot.get("has_key")); slot["key_last4"]=key[-4:] if key else slot.get("key_last4","")
     return out
-
 
 def provider_state(cfg):
-    """Per-preset effective settings (model / base URL / key state),
-    keys masked."""
-    stored = cfg.get("providers") or {}
-    out = {}
-    for pid, spec in PROVIDER_REGISTRY.items():
-        s = stored.get(pid) or {}
-        key = s.get("api_key") or ""
-        out[pid] = {
-            "model": s.get("model") or spec["default_model"],
-            "base_url": s.get("base_url") or spec["base_url"],
-            "has_key": bool(key),
-            "key_last4": key[-4:] if key else "",
-        }
-    for pid, spec in SUBSCRIPTION_REGISTRY.items():
-        s = stored.get(pid) or {}
-        out[pid] = {
-            "model": s.get("model") or "",
-            "base_url": "",
-            "binary_path": s.get("binary_path") or "",
-            "has_key": False,
-            "key_last4": "",
-            "subscription": True,
-            "label": spec["label"],
-            "sign_in_hint": spec["sign_in_hint"],
-        }
+    stored=cfg.get("providers") or {}; out={}
+    for pid,spec in PROVIDER_REGISTRY.items():
+        s=stored.get(pid) or {}; key=s.get("api_key") or ""
+        out[pid]={"model":s.get("model") or spec["default_model"],"base_url":s.get("base_url") or spec["base_url"],"has_key":bool(key or s.get("has_key")),"key_last4":key[-4:] if key else s.get("key_last4","")}
+    for pid,spec in SUBSCRIPTION_REGISTRY.items():
+        s=stored.get(pid) or {}
+        out[pid]={"model":s.get("model") or "","base_url":"","binary_path":s.get("binary_path") or "","has_key":False,"key_last4":"","subscription":True,"label":spec["label"],"sign_in_hint":spec["sign_in_hint"]}
     return out
-
 
 def recipient_for_config(cfg, planner_mode=None):
     """Who planner data goes to for the configured planner, in
@@ -452,6 +627,17 @@ def grab_screen_frame(max_width=960):
     stack the app already ships).  Falls back to the raw PNG when
     GdkPixbuf is not importable in the service process."""
     from . import actions
+    # Denied windows are never streamed. The foreground title is
+    # the signal available here; a denied foreground refuses the
+    # frame instead of blanking after capture.
+    try:
+        title = actions.active_window_title() or ""
+    except Exception:
+        title = ""
+    if title and is_denied_app(title):
+        raise RuntimeError(
+            "screen sharing is paused while a password manager "
+            "or secure prompt is in front")
     fd, path = tempfile.mkstemp(suffix=".png")
     os.close(fd)
     try:
@@ -470,15 +656,28 @@ def grab_screen_frame(max_width=960):
             if ok:
                 return actions.strip_image_bytes(bytes(buf)), \
                     "image/jpeg"
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in server: %s',_exc)
         with open(path, "rb") as fh:
             return actions.strip_image_bytes(fh.read()), "image/png"
     finally:
         try:
             os.unlink(path)
-        except OSError:
-            pass
+        except OSError as _exc:
+            log.warning('suppressed error in server: %s',_exc)
+
+
+def _idempotency_ledger():
+    from .reflect import IdempotencyLedger
+    return IdempotencyLedger(os.path.join(DATA_DIR,"idempotency-ledger.json"))
+def _circuit_breaker():
+    from .planning import NoProgressBreaker
+    return NoProgressBreaker(max_repeats=5,max_failures=5)
+
+def _ledger_for_run(run_dir):
+    from .reflect import IdempotencyLedger
+    return IdempotencyLedger(
+        os.path.join(run_dir, "idempotency.json"))
 
 
 class RunManager:
@@ -558,6 +757,10 @@ class RunManager:
         self.templates = TemplateStore(
             os.path.join(DATA_DIR, "templates.json"))
         self.pending = None          # dict with an Event + verdict
+        self._confirmations = {}     # id -> record, queued by id
+        self._admission_lock = threading.Lock()
+        self._admitted = False       # atomic run admission
+        self._plan_claimed = False
         # Guide drawings live on the manager so the board survives
         # between runs and the UI overlay renders the same spec
         # the agent draws on.
@@ -571,7 +774,9 @@ class RunManager:
         self.scheduler = Scheduler(
             self.routines, self._run_routine,
             os.path.join(DATA_DIR, "scheduler-events.jsonl"))
-        self.proposals = ProposalStore(
+        from .planning import SteerQueue as _SteerQueue
+        self.steer_queue=_SteerQueue()
+        self.proposals=ProposalStore(
             os.path.join(DATA_DIR, "proposals.json"))
         self.watcher = ProactiveWatcher(
             self.proposals, self._run_goal,
@@ -642,25 +847,26 @@ class RunManager:
                 OutboundWebhooks.from_file(
                     os.path.join(DATA_DIR, "webhooks.json")).deliver(
                         event, payload)
-            except Exception:
-                pass
+            except Exception as exc: log.warning("webhook delivery failed: %s",exc)
         if cfg.get("feature_plugins", True):
             try:
                 from .plugins import PluginRegistry
                 PluginRegistry(
                     os.path.join(DATA_DIR, "plugins")).run_hooks(
                         event, payload)
-            except Exception:
-                pass
-
-    def _fire_event(self, event, payload):
-        threading.Thread(target=self._deliver_event,
-                         args=(event, payload), daemon=True,
-                         name=f"deskdora-{event}").start()
+            except Exception as exc: log.warning("plugin hook delivery failed: %s",exc)
+    _delivery_slots=threading.BoundedSemaphore(4)
+    def _fire_event(self,event,payload):
+        if not self._delivery_slots.acquire(blocking=False):
+            log.warning("event delivery queue full; dropping %s",event); return
+        def _run():
+            try: self._deliver_event(event,payload)
+            finally: self._delivery_slots.release()
+        threading.Thread(target=_run,daemon=True,name=f"deskdora-{event}").start()
 
     # -- confirmation policy: blocks the agent thread until the UI answers
     def ui_policy(self, step, description=""):
-        cid = uuid.uuid4().hex[:8]
+        cid = uuid.uuid4().hex
         event = threading.Event()
         cfg = load_config()
         countdown = cfg.get("confirmation_countdown", 60)
@@ -669,64 +875,128 @@ class RunManager:
         except (TypeError, ValueError):
             countdown = 60
         risk = score_step(step).to_dict()
+        summary = confirmation_summary(step)
         pill = ConfirmationPill(
-            confirmation_summary(step), detail=description or "",
+            summary, detail=description or "",
             countdown_seconds=countdown)
+        step_hash = hashlib.sha256(json.dumps(
+            step, sort_keys=True, default=str).encode()).hexdigest()
         record = {"id": cid, "step": step, "description": description,
-                  "summary": confirmation_summary(step),
+                  "summary": summary,
                   "created_at": time.time(), "event": event,
                   "approved": None, "pill": pill, "risk": risk,
-                  "countdown_seconds": countdown}
+                  "countdown_seconds": countdown,
+                  "step_hash": step_hash,
+                  "generation": self._run_generation,
+                  "expires_at": time.time() + countdown + 30,
+                  "hover_total": 0.0, "hover_since": None,
+                  "claimed": False}
         with self.lock:
-            self.pending = record
+            self._confirmations[cid] = record
+            if self.pending is None:
+                self.pending = record
+        # Webhook and notification carry category only: no typed
+        # text, no summary, no goal.
         self._fire_event("confirmation_needed", {
-            "goal": self.state.get("goal", ""),
-            "description": (description or "")[:300],
-            "summary": record["summary"]})
+            "action": str(step.get("action") or ""),
+            "risk_level": risk.get("level", ""),
+            "chars": len(str(step.get("text") or ""))})
         self.emit_tone("confirmation_waiting", load_config())
         notify.notify("confirmation_waiting", load_config(),
-                      body=(description or "DeskDora needs a "
-                            "confirmation to continue.")[:140])
+                      body="DeskDora needs a confirmation to "
+                           "continue.")
         if load_config().get("voice_updates"):
             voice.speak("DeskDora needs your confirmation to continue.")
-        # The pill countdown is the timeout: hovering pauses it,
-        # running out denies. Timeout means no, always.
+        # Absolute deadline: hover can pause the pill, never past
+        # countdown plus a capped hover allowance. Timeout is no.
+        deadline = time.time() + countdown + 30
         while not event.wait(timeout=0.25):
             render = pill.tick()
-            if render["state"] == "denied":
-                record["approved"] = False
-                record["decided_by"] = "timeout"
+            if render["state"] == "denied" or \
+                    time.time() > deadline:
+                with self.lock:
+                    if not record["claimed"]:
+                        record["claimed"] = True
+                        record["approved"] = False
+                        record["decided_by"] = "timeout"
                 break
             if self.kill.is_tripped():
-                record["approved"] = False
+                with self.lock:
+                    if not record["claimed"]:
+                        record["claimed"] = True
+                        record["approved"] = False
                 break
         with self.lock:
+            self._confirmations.pop(cid, None)
             if self.pending is record:
-                self.pending = None
+                self.pending = next(
+                    iter(self._confirmations.values()), None)
         return bool(record["approved"])
 
-    def answer_confirmation(self, cid, approved):
+    def answer_confirmation(self, cid, approved, step_hash=None,
+                            credential=None):
+        # Approval authority: an API key that can start runs
+        # cannot approve them. The desktop surface and the paired
+        # phone companion are the human approvers.
+        if credential == "api_key" and approved:
+            raise HTTPException(
+                403, "an API key cannot approve confirmations; "
+                     "approve on the desktop or phone companion")
         with self.lock:
-            record = self.pending
-        if not record or record["id"] != cid:
-            raise HTTPException(404, "no such pending confirmation")
-        pill = record.get("pill")
-        if pill is not None:
-            render = pill.approve() if approved else pill.deny()
-            if render["state"] == "denied" and approved:
-                approved = False  # timed out first; timeout is no
-        record["approved"] = approved
-        record["event"].set()
-        return {"ok": True, "approved": bool(approved)}
+            record = self._confirmations.get(cid)
+            if record is None and self.pending and \
+                    self.pending["id"] == cid:
+                record = self.pending
+            if record is None:
+                raise HTTPException(
+                    404, "no such pending confirmation")
+            if record["claimed"]:
+                raise HTTPException(
+                    409, "confirmation already decided")
+            if step_hash is not None and \
+                    step_hash != record["step_hash"]:
+                raise HTTPException(
+                    409, "confirmation does not match the step "
+                         "that was shown")
+            if time.time() > record["expires_at"]:
+                record["claimed"] = True
+                record["approved"] = False
+                record["event"].set()
+                raise HTTPException(
+                    409, "confirmation expired; timeout is no")
+            # First answer wins, claimed atomically.
+            record["claimed"] = True
+            pill = record.get("pill")
+            if pill is not None:
+                render = pill.approve() if approved else pill.deny()
+                if render["state"] == "denied" and approved:
+                    approved = False
+            record["approved"] = bool(approved)
+            record["event"].set()
+            return {"ok": True, "approved": bool(approved)}
 
     def confirmation_hover(self, cid, hovering):
         with self.lock:
-            record = self.pending
-        if not record or record["id"] != cid:
-            raise HTTPException(404, "no such pending confirmation")
-        pill = record.get("pill")
+            record = self._confirmations.get(cid) or (
+                self.pending if self.pending and
+                self.pending["id"] == cid else None)
+            if record is None:
+                raise HTTPException(
+                    404, "no such pending confirmation")
+            # Cap total hover pause at 30 seconds.
+            now = time.time()
+            if hovering and record["hover_since"] is None:
+                if record["hover_total"] >= 30:
+                    return {"ok": True, "hover_capped": True}
+                record["hover_since"] = now
+            elif not hovering and record["hover_since"] is not None:
+                record["hover_total"] += now - record["hover_since"]
+                record["hover_since"] = None
+            pill = record.get("pill")
         if pill is None:
             return {"ok": True}
+        if hovering and record["hover_total"] >= 30:
+            return {"ok": True, "hover_capped": True}
         render = pill.hover_start() if hovering else pill.hover_end()
         return {"ok": True, "pill": render}
 
@@ -734,6 +1004,45 @@ class RunManager:
                   source="ui", dry_run=None,
                   allow_vision_fallback=False, run_mode=None,
                   bound_app=None):
+        # Atomic admission: check-and-set under one lock, before
+        # any validation or preflight. A second concurrent start
+        # gets 409 and never reaches kill reset or a worker.
+        with self._admission_lock:
+            if self._admitted or self.state["running"]:
+                raise HTTPException(
+                    409, "a run is already in progress")
+            if self.kill.is_tripped():
+                raise HTTPException(
+                    409, "the kill switch is tripped; resume it "
+                         "explicitly before starting a run")
+            self._admitted = True
+        try:
+            result = self._start_run_inner(
+                goal, planner_mode=planner_mode,
+                routine_name=routine_name, source=source,
+                dry_run=dry_run,
+                allow_vision_fallback=allow_vision_fallback,
+                run_mode=run_mode, bound_app=bound_app)
+        except BaseException:
+            with self.lock:
+                running = self.state["running"]
+            if not running:
+                with self._admission_lock:
+                    self._admitted = False
+            raise
+        # Early-return payloads (disclosure/planner/connection)
+        # never started a worker: release admission.
+        with self.lock:
+            running = self.state["running"]
+        if not running:
+            with self._admission_lock:
+                self._admitted = False
+        return result
+
+    def _start_run_inner(self, goal, planner_mode=None,
+                         routine_name=None, source="ui",
+                         dry_run=None, allow_vision_fallback=False,
+                         run_mode=None, bound_app=None):
         cfg = load_config()
         mode = planner_mode or cfg["planner"]
         run_mode = str(run_mode or cfg.get("mode") or "drive").lower()
@@ -841,7 +1150,8 @@ class RunManager:
             cancel_event = threading.Event()
             self._run_cancel = cancel_event
             self._kill_tripped_at = None
-        self.kill.reset()
+        # Kill is never reset by starting. Admission already
+        # refused while tripped; explicit resume clears it.
         self.pause_gate.clear()
         # Sound tones: dispatched to the window's tone queue,
         # never blocking (see emit_tone).
@@ -856,8 +1166,9 @@ class RunManager:
             if generation != self._run_generation:
                 return  # fenced zombie from a force-cleared run
             with self.lock:
-                self.state["last_event"] = {"ts": time.time(),
-                                            "kind": kind, **fields}
+                self.state["last_event"] = {
+                    "ts": time.time(), "kind": kind,
+                    **scrub_for_log(fields)}
                 if kind == "plan":
                     steps = fields.get("steps") or []
                     # The trailing "done" marker is not a step the
@@ -901,7 +1212,12 @@ class RunManager:
                     mode, model=cfg["model"], known_apps=base_known_apps(),
                     memory=self.memory, providers=cfg.get("providers"),
                     customs=cfg.get("custom_providers"))
-                fast = bool(cfg.get("fast_mode"))
+                try:
+                    _bon=int(cfg.get("best_of_n") or 1)
+                except (TypeError,ValueError): _bon=1
+                if _bon>1:
+                    planner=BestOfNPlanner(planner,n=min(_bon,5)); mode_label=f"best{_bon}:"+mode_label
+                fast=bool(cfg.get("fast_mode"))
                 if fast:
                     planner = FastPlanner(
                         planner, known_apps=base_known_apps(),
@@ -942,7 +1258,11 @@ class RunManager:
                     denied_apps=denied,
                     recovery_enabled=bool(
                         cfg.get("self_recovery", True)) and not fast,
-                    reflect_enabled=False,
+                    reflect_enabled=bool(cfg.get('reflect_enabled',False)),
+                    budget=_build_budget(cfg),
+                    idempotency_ledger=_idempotency_ledger(),
+                    circuit_breaker=_circuit_breaker(),
+                    steer_queue=self.steer_queue,
                     cancel_event=cancel_event,
                     mcp_manager=mcp_manager,
                     plugin_registry=plugin_registry,
@@ -979,11 +1299,11 @@ class RunManager:
                 if mcp_manager is not None:
                     try:
                         mcp_manager.close_all()
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        log.warning('suppressed error in server: %s',_exc)
                 if generation == self._run_generation:
                     self._fire_event("run_finished", {
-                        "goal": goal, "source": source,
+                        "source": source,
                         "status": result.get("status", ""),
                         "steps_executed": result.get(
                             "steps_executed", 0)})
@@ -1005,15 +1325,12 @@ class RunManager:
                     if result.get("status") == "success":
                         notify.notify(
                             "run_completed", cfg,
-                            body=(goal[:80] + " - "
-                                  + (result.get("answer")
-                                     or ""))[:140])
+                            body="The run finished.")
                     elif result.get("status") == "failed":
                         notify.notify(
                             "run_failed", cfg,
-                            body=(goal[:80] + " - "
-                                  + (result.get("reason")
-                                     or ""))[:140])
+                            body="The run did not finish. Open "
+                                 "DeskDora for the reason.")
                     # Resident memory learns from finished runs
                     # (success only, inside learn_from_log) and
                     # habits count routine runs.
@@ -1023,8 +1340,8 @@ class RunManager:
                         if routine_name:
                             self.memory.note_routine(routine_name)
                             self.memory.save()
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        log.warning('suppressed error in server: %s',_exc)
                     if cfg.get("voice_updates"):
                         summary = result.get("answer") \
                             or result.get("reason") or ""
@@ -1045,7 +1362,14 @@ class RunManager:
                 with self.lock:
                     if generation == self._run_generation:
                         self.state["running"] = False
-                        self.state["result"] = result
+                        safe_result = dict(result)
+                        if isinstance(safe_result.get("answers"),
+                                      dict):
+                            safe_result["answers"] = {
+                                k: scrub_secrets(str(v))[:4000]
+                                for k, v in
+                                safe_result["answers"].items()}
+                        self.state["result"] = safe_result
                         if result.get("status") == "success":
                             # The completion moment (v3.7.2): a
                             # successful finish is its own state,
@@ -1070,13 +1394,14 @@ class RunManager:
                             }
                         if self._run_cancel is cancel_event:
                             self._run_cancel = None
+                        with self._admission_lock:
+                            self._admitted = False
 
         self.thread = threading.Thread(target=_work, daemon=True)
         self.thread.start()
         self.emit_tone("run_started", load_config())
-        self._fire_event("run_started", {"goal": goal,
-                                         "source": source,
-                                         "planner": mode})
+        self._fire_event("run_started", {
+            "source": source, "planner": mode})
         return {"ok": True, "goal": goal}
 
     def _task_step(self, action, text, step):
@@ -1115,12 +1440,19 @@ class RunManager:
                     "reason": f"planning failed: {exc}",
                     "steps_executed": 0}
         self._plan_decision = None
+        self._plan_claimed = False
         self._plan_event.clear()
+        plan_id = uuid.uuid4().hex
+        plan_hash = hashlib.sha256(json.dumps(
+            plan, sort_keys=True, default=str).encode()).hexdigest()
+        self._plan_id = plan_id
+        self._plan_hash = plan_hash
         with self.lock:
             self.state["pending_plan"] = {
                 "goal": goal, "planner": agent.planner_mode,
                 "steps": [describe_step(s) for s in plan],
-                "count": len(plan)}
+                "count": len(plan), "plan_id": plan_id,
+                "plan_hash": plan_hash}
         deadline = time.time() + 600  # fail closed, like confirmations
         while not self._plan_event.wait(timeout=0.25):
             if self.kill.is_tripped() or time.time() > deadline:
@@ -1138,20 +1470,66 @@ class RunManager:
         return agent.execute_plan(goal, plan,
                                   skip=decision["skip"])
 
-    def approve_plan(self, approved, skip=()):
+    def approve_plan(self, approved, skip=(), plan_id=None,
+                     plan_hash=None, credential=None):
+        if credential == "api_key" and approved:
+            raise HTTPException(
+                403, "an API key cannot approve a plan; approve "
+                     "on the desktop or phone companion")
         with self.lock:
             pending = self.state.get("pending_plan")
-        if not pending:
-            raise HTTPException(404, "no plan is waiting for approval")
-        self._plan_decision = {"approved": bool(approved),
-                               "skip": {int(i) for i in skip}}
+            if not pending:
+                raise HTTPException(
+                    404, "no plan is waiting for approval")
+            if self._plan_claimed:
+                raise HTTPException(409, "plan already decided")
+            if plan_id is not None and \
+                    plan_id != pending.get("plan_id"):
+                raise HTTPException(
+                    409, "plan approval does not match the plan "
+                         "that was shown")
+            if plan_hash is not None and \
+                    plan_hash != pending.get("plan_hash"):
+                raise HTTPException(
+                    409, "plan approval does not match the plan "
+                         "that was shown")
+            self._plan_claimed = True
+            self._plan_decision = {
+                "approved": bool(approved),
+                "skip": {int(i) for i in skip}}
         self._plan_event.set()
         return {"ok": True}
 
+    def _release_held_input(self):
+        agent = self.agent
+        if agent is not None:
+            try:
+                agent._release_held()
+            except Exception:
+                pass
+            for attr in ("browser_session", "mcp_manager"):
+                session = getattr(agent, attr, None)
+                if session is not None:
+                    for method in ("close", "close_all"):
+                        fn = getattr(session, method, None)
+                        if callable(fn):
+                            try:
+                                fn()
+                            except Exception:
+                                pass
+                            break
+        else:
+            try:
+                from .drivers import get_driver
+                get_driver().release_all()
+            except Exception:
+                pass
+
     def trip_kill(self):
         self.kill.trip()
+        # Release held input immediately, before anything else.
+        self._release_held_input()
         self._fire_event("kill_tripped", {
-            "goal": self.state.get("goal", ""),
             "running": bool(self.state.get("running"))})
         # The kill switch also fences the queue: nothing new starts
         # until the user explicitly resumes it.
@@ -1232,7 +1610,11 @@ class RunManager:
             self.pending = None
         if cancel is not None:
             cancel.set()
+        self._release_held_input()
+        with self._admission_lock:
+            self._admitted = False
         if pending is not None:
+            pending["claimed"] = True
             pending["approved"] = False
             pending["event"].set()
         # Wake a dry-run plan wait so that worker can unwind too.
@@ -1258,8 +1640,12 @@ class RunManager:
         continues the QUEUE with its next item - a killed run is
         never resumed mid-action; it restarts cleanly or not at all."""
         self.pause_gate.clear()
+        # Explicit resume is the only path that clears a tripped
+        # kill switch. Starting a run never does.
+        self.kill.reset()
         self.queue.resume()
-        return {"ok": True, "paused": False}
+        return {"ok": True, "paused": False,
+                "kill_tripped": self.kill.is_tripped()}
 
     def reset_state(self):
         """Clear a finished/stopped run back to idle.
@@ -1413,6 +1799,9 @@ app = FastAPI(title="DeskDora", version=__version__, lifespan=_lifespan,
 async def _no_store(request, call_next):
     # The UI is a local app shell: after an upgrade the window must never
     # be served a stale cached page (WebKitGTK happily caches the old UI).
+    # The security-headers middleware below is registered last, so it
+    # wraps this one and the guard, and sets no-store on guard
+    # refusals too.
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -1420,12 +1809,16 @@ async def _no_store(request, call_next):
 
 _LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
-# Companion PIN brute-force throttle (BugHunter C5): in-memory, per
-# client IP.  After 10 failed PIN guesses within 5 minutes the IP
-# is refused (429) for a 5 minute cooldown.  Only actual guesses
+# Companion PIN brute-force throttle: in-memory, per client IP.
+# After 10 failed PIN guesses within 5 minutes the IP is refused
+# (429) for a 5 minute cooldown.  Every path that accepts a PIN
+# goes through _pin_auth_result below, which checks the throttle
+# BEFORE comparing, so a lockout refuses correct guesses too and
+# no endpoint is an unthrottled PIN oracle.  Only actual guesses
 # (a PIN header was presented and did not match) count; requests
 # with no credential at all do not.  A successful PIN auth clears
-# the IP's failure history.
+# the IP's failure history.  API-key and valid-session auth may
+# bypass the PIN throttle; a presented PIN may not.
 _PIN_MAX_FAILURES = 10
 _PIN_WINDOW_SECONDS = 300.0
 _PIN_COOLDOWN_SECONDS = 300.0
@@ -1464,117 +1857,402 @@ def _pin_clear(client):
         _pin_locked_until.pop(client, None)
 
 
-def _pin_matches(request, pin):
-    """Constant-time PIN check for the x-companion-pin header."""
-    presented = request.headers.get("x-companion-pin")
-    if not pin or presented is None:
+def _client_host(request):
+    return request.client.host if request.client else ""
+
+
+def _is_private_client(client):
+    """PIN and session auth are local-network credentials: only
+    loopback, private and link-local client addresses may use
+    them.  A public client address is refused even with the
+    correct PIN, so a forwarded port does not turn the PIN into
+    an internet-facing password."""
+    if client in _LOCAL_HOSTS:
+        return True
+    try:
+        addr = ipaddress.ip_address(client)
+    except ValueError:
         return False
-    return hmac.compare_digest(presented, pin)
+    return bool(addr.is_private or addr.is_loopback
+                or addr.is_link_local)
+
+
+def _pin_auth_result(request, cfg=None):
+    """The one central PIN check, used by the guard, /api/status,
+    the screen stream and /api/companion/auth.
+
+    Returns "ok", "throttled", "bad", "none" (no PIN presented),
+    "public" (non-private client) or "off" (companion switched
+    off).  The throttle is checked before any comparison, a
+    failure is recorded exactly once here, and success clears
+    the failure history."""
+    presented = request.headers.get("x-companion-pin")
+    if presented is None:
+        return "none"
+    cfg = load_config() if cfg is None else cfg
+    if not cfg.get("feature_companion", True):
+        return "off"
+    client = _client_host(request)
+    if not _is_private_client(client):
+        return "public"
+    if _pin_throttled(client):
+        return "throttled"
+    if verify_companion_pin(cfg, presented):
+        _pin_clear(client)
+        return "ok"
+    _pin_record_failure(client)
+    return "bad"
 
 
 def _api_key_ok(request):
     """DeskDora API-key authentication.  Refused entirely when API
     access is switched off in Settings > Features - the key stops
-    working everywhere, not just in one place."""
+    working everywhere, not just in one place.  The API key is a
+    full-scope owner credential (see README); the companion PIN
+    and session are scoped to the allow-list below."""
     if not load_config().get("feature_api", True):
         return False
     return API_KEYS.verify(presented_key(request.headers))
 
 
+# ---------------------------------------------------------------------
+# Companion sessions: short-lived, capped, idle-expiring, recorded
+# with the client that paired so Settings can list and disconnect
+# them.  A session is a read-only companion credential (the screen
+# stream <img> cannot send the PIN header); mutations still need
+# the PIN header itself.
+_SESSION_ABSOLUTE_SECONDS = 4 * 3600
+_SESSION_IDLE_SECONDS = 30 * 60
+_SESSION_MAX_TOTAL = 5
+_SESSION_MAX_PER_CLIENT = 2
+_session_lock = threading.Lock()
+
+
+def _session_record(token):
+    """Normalise a stored session (dict, or a legacy float expiry
+    from older code/tests) to a record dict, or None."""
+    raw = MANAGER.companion_sessions.get(token)
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        return {"expires": float(raw), "created": 0.0,
+                "last_seen": float(raw), "client": "",
+                "user_agent": ""}
+    if isinstance(raw, dict):
+        return raw
+    return None
+
+
+def _prune_companion_sessions(now=None):
+    now = time.time() if now is None else now
+    with _session_lock:
+        dead = []
+        for tok in list(MANAGER.companion_sessions):
+            rec = _session_record(tok)
+            if rec is None or rec.get("expires", 0) <= now or \
+                    now - rec.get("last_seen", now) > \
+                    _SESSION_IDLE_SECONDS:
+                dead.append(tok)
+        for tok in dead:
+            MANAGER.companion_sessions.pop(tok, None)
+
+
+def _clear_companion_sessions():
+    with _session_lock:
+        MANAGER.companion_sessions.clear()
+
+
+def _create_companion_session(request):
+    _prune_companion_sessions()
+    client = _client_host(request)
+    now = time.time()
+    with _session_lock:
+        # Cap sessions per pairing client and in total; the
+        # oldest sessions are disconnected first.
+        mine = sorted(
+            (tok for tok in MANAGER.companion_sessions
+             if (_session_record(tok) or {}).get("client") == client),
+            key=lambda tok: (_session_record(tok) or {}).get(
+                "created", 0))
+        while len(mine) >= _SESSION_MAX_PER_CLIENT:
+            MANAGER.companion_sessions.pop(mine.pop(0), None)
+        while len(MANAGER.companion_sessions) >= _SESSION_MAX_TOTAL:
+            oldest = min(
+                MANAGER.companion_sessions,
+                key=lambda tok: (_session_record(tok) or {}).get(
+                    "created", 0))
+            MANAGER.companion_sessions.pop(oldest, None)
+        token = secrets.token_urlsafe(24)
+        MANAGER.companion_sessions[token] = {
+            "expires": now + _SESSION_ABSOLUTE_SECONDS,
+            "created": now, "last_seen": now, "client": client,
+            "user_agent": (request.headers.get("user-agent")
+                           or "")[:160],
+        }
+    return token
+
+
+def _session_ok(request, cfg=None):
+    cfg = load_config() if cfg is None else cfg
+    if not cfg.get("feature_companion", True):
+        return False
+    if not _is_private_client(_client_host(request)):
+        return False
+    token = request.cookies.get("dd_companion_session")
+    if not token:
+        return False
+    now = time.time()
+    with _session_lock:
+        rec = _session_record(token)
+        if rec is None or rec.get("expires", 0) <= now or \
+                now - rec.get("last_seen", now) > \
+                _SESSION_IDLE_SECONDS:
+            MANAGER.companion_sessions.pop(token, None)
+            return False
+        if isinstance(MANAGER.companion_sessions.get(token), dict):
+            MANAGER.companion_sessions[token]["last_seen"] = now
+    return True
+
+
+def _authenticate(request, cfg=None):
+    """Classify a caller: "local", "api", "companion" (PIN),
+    "session", "none", "throttled", "public" or "off".
+    A presented PIN is always judged by the central PIN check
+    first, so it can never ride past the throttle on a session
+    or API key presented alongside it."""
+    cfg = load_config() if cfg is None else cfg
+    pin_result = _pin_auth_result(request, cfg)
+    if pin_result == "ok":
+        return "companion"
+    if pin_result in ("throttled", "public", "off"):
+        return pin_result
+    if pin_result == "bad":
+        return "none"
+    client = _client_host(request)
+    if _api_key_ok(request):
+        return "api"
+    # The screen stream and companion auth are paired-only even
+    # from loopback, so a session cookie outranks loopback there.
+    # Everywhere else loopback is the owner at their own desktop
+    # and a stray companion cookie must not shrink their scope.
+    if request.url.path in ("/api/screen.mjpg",
+                            "/api/companion/auth") \
+            and _session_ok(request, cfg):
+        return "session"
+    if client in _LOCAL_HOSTS:
+        return "local"
+    if _session_ok(request, cfg):
+        return "session"
+    return "none"
+
+
+# The companion scope: exactly what the phone companion page uses
+# and what the README promises.  Settings, providers, disclosure,
+# backup, access keys, sandbox control and deletes are NOT here;
+# they need loopback or the API key.
+_COMPANION_GET = (
+    r"/api/status", r"/api/runs", r"/api/runs/[^/]+",
+    r"/api/queue", r"/api/mcp", r"/api/proposals",
+    r"/api/providers", r"/api/knowledge/search",
+    r"/api/sandbox/status", r"/api/cost-caps", r"/api/mcp/client",
+    r"/api/screen\.mjpg",
+)
+_COMPANION_POST = (
+    r"/api/run", r"/api/queue", r"/api/kill", r"/api/pause",
+    r"/api/resume", r"/api/reset", r"/api/completion/dismiss",
+    r"/api/confirmations/[^/]+", r"/api/runs/approve-plan",
+    r"/api/queue/pause", r"/api/queue/resume",
+    r"/api/proposals/[^/]+/(approve|dismiss)",
+    r"/api/sandbox/takeover", r"/api/companion/auth",
+    r"/api/companion/logout",
+)
+_COMPANION_DELETE = (r"/api/queue/[^/]+",)
+
+
+def _companion_scope_ok(method, path):
+    patterns = {"GET": _COMPANION_GET, "POST": _COMPANION_POST,
+                "DELETE": _COMPANION_DELETE}.get(method, ())
+    return any(re.fullmatch(pat, path) for pat in patterns)
+
+
+def _host_allowed(request, cfg):
+    """Host allow-list (DNS-rebinding defence).  Loopback names,
+    private/loopback IP literals (the LAN address the phone
+    typed), single-label machine names and .local names are
+    allowed; any other fully-qualified domain is refused, so a
+    web page whose domain rebinds to this machine still arrives
+    with a foreign Host and is turned away.  Operators behind a
+    named reverse proxy can add hosts with
+    DESKDORA_ALLOWED_HOSTS (comma separated)."""
+    host = (request.headers.get("host") or "").strip().lower()
+    if not host:
+        return False
+    if host.startswith("["):
+        name = host[1:].split("]", 1)[0]
+    else:
+        name = host.rsplit(":", 1)[0] if host.count(":") == 1 \
+            else host
+    if name in _LOCAL_HOSTS:
+        return True
+    extra = {h.strip().lower() for h in os.environ.get(
+        "DESKDORA_ALLOWED_HOSTS", "").split(",") if h.strip()}
+    if name in extra:
+        return True
+    lan_host = str(cfg.get("companion_lan_host") or "").strip().lower()
+    if lan_host and name == lan_host:
+        return True
+    try:
+        addr = ipaddress.ip_address(name)
+        return bool(addr.is_private or addr.is_loopback
+                    or addr.is_link_local)
+    except ValueError:
+        pass
+    if name.endswith(".local") and re.fullmatch(
+            r"[a-z0-9][a-z0-9.-]*", name):
+        return True
+    return bool(re.fullmatch(r"[a-z0-9][a-z0-9-]*", name))
+
+
+def _cross_site(request):
+    """True when a browser labels this request cross-site or it
+    carries a foreign Origin.  Requests with no Origin (desktop
+    shell, curl, local processes) are not cross-site."""
+    origin = request.headers.get("origin")
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        return True
+    if origin == "null":
+        return True
+    if origin:
+        from urllib.parse import urlparse
+        return urlparse(origin).netloc != \
+            request.headers.get("host", "")
+    return False
+
+
+def _guard_refusal(detail, status_code):
+    return JSONResponse({"detail": detail}, status_code=status_code)
+
+
 @app.middleware("http")
 async def _companion_guard(request, call_next):
-    # Features panel: with the companion switched off, its page and
-    # its dedicated endpoints refuse - for local clients too.  The
-    # shared /api/* surface the desktop app itself uses stays up.
-    if request.url.path in ("/companion.html", "/api/companion/auth",
-                            "/api/screen.mjpg") \
-            and not load_config().get("feature_companion", True):
-        return JSONResponse(
-            {"detail": "companion is switched off in Settings"},
-            status_code=403)
-    # Remote-control safety rule: any call that does NOT come from
-    # this machine itself must authenticate - with the companion PIN
-    # (the phone companion) or with DeskDora's API key (programmatic
-    # clients, v3.1).  Loopback - the owner at their own desktop - is
-    # never challenged.  With neither credential configured,
-    # non-loopback access is refused outright: serving the app on a
-    # LAN must not silently hand strangers the confirm/kill/run
-    # buttons, the run history, desktop screenshots, the memory
-    # snapshot or the settings backup.
-    #
-    # Reads: only a minimal status payload (GET /api/status, with
-    # the config scrubbed by public_config) stays open to
-    # non-loopback clients.  Every other GET under /api/ requires
-    # the same authentication as the screen stream (API key, PIN
-    # header, or a valid companion session cookie) - BugHunter C4.
-    # CSRF / drive-by defence (vibe S4): a web page the user
-    # visits must not be able to fire state-changing requests at
-    # the loopback or LAN server.  Browsers always send Origin on
-    # cross-origin POSTs, so a state-changing /api/ request whose
-    # Origin does not match this server's own host, or that the
-    # browser itself labels cross-site, is refused.  Requests with
-    # no Origin (the desktop shell, curl, local processes, the
-    # companion app) are unaffected: the loopback trust choice for
-    # local processes stands, but a browser page is not a local
-    # process.  An opaque origin (Origin: null, sent by sandboxed
-    # iframes and file:// pages) is cross-origin by definition -
-    # it can never be this server's own page - so it is refused
-    # like any other foreign origin (DD-A6).
-    if request.method in ("POST", "DELETE", "PUT", "PATCH") \
-            and request.url.path.startswith("/api/"):
-        origin = request.headers.get("origin")
-        fetch_site = request.headers.get("sec-fetch-site")
-        refused = fetch_site == "cross-site" or origin == "null"
-        if not refused and origin:
-            from urllib.parse import urlparse
-            refused = urlparse(origin).netloc != \
-                request.headers.get("host", "")
-        if refused:
-            return JSONResponse(
-                {"detail": "cross-origin state-changing requests "
-                           "are refused"},
-                status_code=403)
-    if request.method == "GET" \
-            and request.url.path.startswith("/api/") \
-            and request.url.path != "/api/status":
-        client = request.client.host if request.client else ""
-        if client not in _LOCAL_HOSTS and not _screen_auth_ok(request):
-            if request.headers.get("x-companion-pin") is not None:
-                _pin_record_failure(client)
-            if _pin_throttled(client):
-                return JSONResponse(
-                    {"detail": "too many failed companion PIN "
-                               "attempts - try again later"},
-                    status_code=429)
-            return JSONResponse(
-                {"detail": "companion authentication required for "
-                           "non-local reads"},
-                status_code=401)
-    if request.method in ("POST", "DELETE") \
-            and request.url.path.startswith("/api/") \
-            and request.url.path != "/api/webhooks/inbound":
+    cfg = load_config()
+    path = request.url.path
+    # DNS rebinding: validate Host on every request, static
+    # files included, before anything trusts loopback.
+    if not _host_allowed(request, cfg):
+        return _guard_refusal("host not allowed", 403)
+    # CSRF / drive-by defence: state-changing requests, and the
+    # two GETs with side effects (MCP discover connects to
+    # configured servers; catalog refresh fetches provider models
+    # with the stored key), refuse cross-site browser origins.
+    state_changing = request.method in ("POST", "DELETE", "PUT",
+                                        "PATCH")
+    side_effect_get = request.method == "GET" and (
+        (path == "/api/mcp/client"
+         and request.query_params.get("discover") in ("true", "1"))
+        or path.startswith("/api/catalog/"))
+    if path.startswith("/api/") and path != "/api/webhooks/inbound" \
+            and (state_changing or side_effect_get) \
+            and _cross_site(request):
+        return _guard_refusal(
+            "cross-origin state-changing requests are refused", 403)
+    companion_on = bool(cfg.get("feature_companion", True))
+    if path in ("/companion.html", "/api/companion/auth",
+                "/api/screen.mjpg") and not companion_on:
+        return _guard_refusal(
+            "companion is switched off in Settings", 403)
+    if not path.startswith("/api/"):
+        # The desktop shell is not public to the LAN: only
+        # loopback or the API key may load it.  The companion
+        # page and its fonts/logo stay reachable so the phone
+        # can pair.
+        if path in ("/", "/index.html"):
+            kind = _authenticate(request, cfg)
+            request.state.auth_kind = kind
+            if kind not in ("local", "api"):
+                return _guard_refusal(
+                    "the desktop app is only served on this "
+                    "computer; phones use /companion.html", 403)
+        return await call_next(request)
+    if path == "/api/webhooks/inbound":
         # The inbound webhook carries its own HMAC signature
         # check in the handler; the companion PIN is not its
         # credential and must not block signed deliveries.
-        client = request.client.host if request.client else ""
-        if client not in _LOCAL_HOSTS:
-            if _api_key_ok(request):
-                return await call_next(request)
-            if _pin_throttled(client):
-                return JSONResponse(
-                    {"detail": "too many failed companion PIN "
-                               "attempts - try again later"},
-                    status_code=429)
-            pin = load_config().get("companion_pin", "")
-            if not _pin_matches(request, pin):
-                if request.headers.get("x-companion-pin") is not None:
-                    _pin_record_failure(client)
-                return JSONResponse(
-                    {"detail": "companion PIN or API key required for "
-                               "non-local control"},
-                    status_code=401)
-            _pin_clear(client)
-    return await call_next(request)
+        request.state.auth_kind = "webhook"
+        return await call_next(request)
+    kind = _authenticate(request, cfg)
+    request.state.auth_kind = kind
+    if kind == "throttled":
+        return _guard_refusal(
+            "too many failed companion PIN attempts - "
+            "try again later", 429)
+    if kind == "public":
+        return _guard_refusal(
+            "companion PIN access is only accepted from the "
+            "local network", 403)
+    if kind == "off":
+        return _guard_refusal(
+            "companion is switched off in Settings", 403)
+    if kind in ("local", "api"):
+        return await call_next(request)
+    if kind == "companion":
+        if _companion_scope_ok(request.method, path):
+            # MCP client discover connects to servers; that is a
+            # desktop action, not a companion read.
+            if path == "/api/mcp/client" and \
+                    request.query_params.get("discover") in \
+                    ("true", "1"):
+                return _guard_refusal(
+                    "MCP discover is a desktop action", 403)
+            return await call_next(request)
+        return _guard_refusal(
+            "the companion PIN does not allow this; use the "
+            "desktop app or the API key", 403)
+    if kind == "session":
+        # Sessions are read-only companion credentials, plus
+        # logging themselves out.
+        if (request.method == "GET"
+                and _companion_scope_ok("GET", path)
+                and not (path == "/api/mcp/client" and
+                         request.query_params.get("discover")
+                         in ("true", "1"))) or \
+                path == "/api/companion/logout":
+            return await call_next(request)
+        return _guard_refusal(
+            "companion session is read-only; unlock with the "
+            "PIN for controls", 403)
+    # Unauthenticated: /api/status answers with its minimal
+    # payload (the companion login screen), the screen stream
+    # and companion auth answer 401 in their handlers; every
+    # other API path is refused here.
+    if path in ("/api/status", "/api/screen.mjpg",
+                "/api/companion/auth"):
+        return await call_next(request)
+    return _guard_refusal(
+        "companion authentication required for non-local access",
+        401)
+
+
+@app.middleware("http")
+async def _security_headers(request, call_next):
+    # Registered last, so outermost: these headers land on every
+    # response, including guard refusals.  Inline script/style
+    # are part of both single-file pages, so the CSP allows
+    # those while still pinning every other source to this
+    # origin and refusing framing outright.
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: "
+        "blob:; font-src 'self'; connect-src 'self'; "
+        "media-src 'self' blob:; object-src 'none'; "
+        "base-uri 'none'; frame-ancestors 'none'; "
+        "form-action 'self'")
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 class RunRequest(BaseModel):
@@ -1593,6 +2271,8 @@ class SoundRequest(BaseModel):
 class ApprovePlanRequest(BaseModel):
     approved: bool
     skip: list[int] = []
+    plan_id: str | None = None
+    plan_hash: str | None = None
 
 
 class AskRequest(BaseModel):
@@ -1609,6 +2289,7 @@ class RoutineRunRequest(BaseModel):
 
 class ConfirmRequest(BaseModel):
     approved: bool
+    step_hash: str | None = None
 
 
 class RoutineRequest(BaseModel):
@@ -1691,8 +2372,8 @@ def _platform_name():
 @app.get("/api/status")
 def status(request: Request):
     cfg = load_config()
-    client = request.client.host if request.client else ""
-    if client not in _LOCAL_HOSTS and not _screen_auth_ok(request):
+    kind = getattr(request.state, "auth_kind", "none")
+    if kind not in ("local", "api", "companion", "session"):
         # Unauthenticated remote callers get the minimal payload
         # the companion login screen needs - and nothing else.
         # The full payload carries the run's goal, its result
@@ -1700,11 +2381,9 @@ def status(request: Request):
         # the clipboard), the pending plan and the pending
         # confirmation; the guard's exemption for this endpoint
         # was written when the payload was only flags, and it
-        # grew.  A presented-but-wrong PIN counts toward the
-        # brute-force throttle exactly as on the guarded reads,
-        # so this endpoint is not a PIN oracle either.
-        if request.headers.get("x-companion-pin") is not None:
-            _pin_record_failure(client)
+        # grew.  The guard's central PIN check has already
+        # judged any presented PIN (throttle first, failure
+        # recorded once), so this endpoint is not a PIN oracle.
         return {
             "state": {"running": bool(MANAGER.state["running"]),
                       "goal": "", "planner_mode": "",
@@ -1713,7 +2392,7 @@ def status(request: Request):
                       "completion": None, "tone_events": []},
             "last_event": None,
             "config": {
-                "has_pin": bool(cfg.get("companion_pin")),
+                "has_pin": pin_is_set(cfg),
                 "feature_companion": bool(
                     cfg.get("feature_companion", True))},
             "ollama_available": False,
@@ -1728,10 +2407,15 @@ def status(request: Request):
     if MANAGER.pending:
         p = MANAGER.pending
         pill = p.get("pill")
-        pending = {"id": p["id"], "step": p["step"],
+        pending = {"id": p["id"],
+                   "step": scrub_for_log(p["step"]),
+                   "action": str(p["step"].get("action") or ""),
                    "description": p["description"],
                    "summary": p.get("summary")
                    or confirmation_summary(p["step"]),
+                   "step_hash": p.get("step_hash"),
+                   "expires_at": p.get("expires_at"),
+                   "generation": p.get("generation"),
                    "risk": p.get("risk"),
                    "countdown_seconds": p.get("countdown_seconds"),
                    "pill": pill.tick() if pill is not None else None}
@@ -1776,13 +2460,39 @@ def status(request: Request):
         background_available=bool(
             agent.background_capability.get("available"))
         if agent is not None else True)
+    payload["authenticated"] = True
+    if kind in ("companion", "session"):
+        # The phone gets the run state it renders, not the whole
+        # settings document: config shrinks to the fields the
+        # companion page reads, and desktop-only sections go.
+        payload["config"] = {
+            "has_pin": pin_is_set(cfg),
+            "feature_companion": bool(
+                cfg.get("feature_companion", True)),
+            "theme": theme_of(cfg),
+            "planner": cfg.get("planner", "auto"),
+        }
+        for key in ("guide", "compact", "tasks", "disclosure",
+                    "permission", "recipient"):
+            payload.pop(key, None)
     return payload
 
 
 @app.post("/api/run")
 def run(req: RunRequest, request: Request):
-    source = request.headers.get("x-deskdora-client", "api")
-    if source not in ("ui", "mcp", "api", "companion"):
+    # The source badge follows the credential, not a caller-
+    # asserted header: a companion PIN/session run is a companion
+    # run, the desktop UI badge needs loopback, and only the
+    # remaining header values (mcp/api) are taken as asserted.
+    kind = getattr(request.state, "auth_kind", "none")
+    asserted = request.headers.get("x-deskdora-client", "api")
+    if kind in ("companion", "session"):
+        source = "companion"
+    elif asserted == "ui" and kind == "local":
+        source = "ui"
+    elif asserted in ("mcp", "api"):
+        source = asserted
+    else:
         source = "api"
     # Features panel: with the MCP server switched off, runs that
     # arrive through it are refused at the service - the MCP process
@@ -1842,8 +2552,13 @@ async def webhooks_inbound(request: Request):
         return JSONResponse(
             {"error": "webhooks are switched off in Settings"},
             status_code=403)
-    body = await request.body()
-    source = request.client.host if request.client else "unknown"
+    chunks=[]; total=0
+    async for chunk in request.stream():
+        total+=len(chunk)
+        if total>65536: return JSONResponse({"error":"body too large"},status_code=413)
+        chunks.append(chunk)
+    body=b"".join(chunks)
+    source=request.client.host if request.client else "unknown"
     status, payload = _get_inbound_trigger().handle(
         dict(request.headers), body, source=source)
     if status != 202:
@@ -1871,6 +2586,14 @@ async def webhooks_inbound(request: Request):
                         status_code=202)
 
 
+class SteerRequest(BaseModel):
+    text: str
+    kind: str = "steer"
+@app.post("/api/steer")
+def steer(req: SteerRequest):
+    try: item=MANAGER.steer_queue.push(req.text,kind=req.kind)
+    except Exception as exc: raise HTTPException(400,str(exc))
+    return {"ok":True,"item":item}
 @app.post("/api/pause")
 def pause():
     """Freeze: active run pauses at its next step boundary; the
@@ -1899,8 +2622,18 @@ def completion_dismiss():
 
 
 @app.post("/api/confirmations/{cid}")
-def confirm(cid: str, req: ConfirmRequest):
-    return MANAGER.answer_confirmation(cid, req.approved)
+def confirm(cid: str, req: ConfirmRequest, request: Request):
+    if req.approved and request.headers.get(
+            "x-deskdora-client") == "mcp":
+        raise HTTPException(
+            403, "MCP clients cannot approve confirmations; "
+                 "a person approves in the app or on the "
+                 "companion")
+    credential = "api_key" if presented_key(
+        request.headers) else None
+    return MANAGER.answer_confirmation(
+        cid, req.approved, step_hash=req.step_hash,
+        credential=credential)
 
 
 def _safe_run_dir(run_id: str) -> str:
@@ -2000,8 +2733,17 @@ def sound_test(req: SoundRequest):
 
 
 @app.post("/api/runs/approve-plan")
-def approve_plan(req: ApprovePlanRequest):
-    return MANAGER.approve_plan(req.approved, req.skip)
+def approve_plan(req: ApprovePlanRequest, request: Request):
+    if req.approved and request.headers.get(
+            "x-deskdora-client") == "mcp":
+        raise HTTPException(
+            403, "MCP clients cannot approve a plan; a person "
+                 "approves in the app or on the companion")
+    credential = "api_key" if presented_key(
+        request.headers) else None
+    return MANAGER.approve_plan(
+        req.approved, req.skip, plan_id=req.plan_id,
+        plan_hash=req.plan_hash, credential=credential)
 
 
 @app.post("/api/runs/{run_id}/undo")
@@ -2277,58 +3019,170 @@ def mcp_info():
 def _screen_auth_ok(request):
     """Screen share is paired-only: DeskDora API key, companion PIN
     header, or a companion session cookie (from /api/companion/auth).
-    Loopback is NOT exempt - a live screen is not a read endpoint."""
-    if _api_key_ok(request):
-        return True
-    pin = load_config().get("companion_pin", "")
-    if _pin_matches(request, pin):
-        _pin_clear(request.client.host if request.client else "")
-        return True
-    token = request.cookies.get("dd_companion_session")
-    if not token:
-        return False
-    if MANAGER.companion_sessions.get(token, 0) > time.time():
-        return True
-    # Expired (or unknown) token: drop the row instead of leaving
-    # it behind forever (CR5).
-    MANAGER.companion_sessions.pop(token, None)
-    return False
-
-
-def _prune_companion_sessions():
-    """Drop every expired companion session (CR5).  Called on each
-    new login, so the table can only ever hold live sessions plus
-    whatever expired since the last login."""
-    now = time.time()
-    expired = [tok for tok, expiry
-               in MANAGER.companion_sessions.items() if expiry <= now]
-    for tok in expired:
-        MANAGER.companion_sessions.pop(tok, None)
+    Loopback is NOT exempt - a live screen is not a read endpoint.
+    The guard has already run the central PIN check, so this only
+    reads the classification it recorded; it never re-judges a PIN
+    (which would double-count failures)."""
+    return getattr(request.state, "auth_kind", "none") in (
+        "api", "companion", "session")
 
 
 @app.post("/api/companion/auth")
 def companion_auth(request: Request):
     """Exchange the companion PIN for a session cookie, so the
     companion page can load the screen stream (an <img> cannot send
-    the PIN header)."""
-    client = request.client.host if request.client else ""
-    if _pin_throttled(client):
-        raise HTTPException(429, "too many failed companion PIN "
-                                 "attempts - try again later")
-    pin = load_config().get("companion_pin", "")
-    if not _pin_matches(request, pin):
-        if request.headers.get("x-companion-pin") is not None:
-            _pin_record_failure(client)
+    the PIN header).  The guard's central PIN check has already
+    applied the throttle and recorded any failure."""
+    if getattr(request.state, "auth_kind", "none") != "companion":
         raise HTTPException(401, "companion PIN required")
-    _pin_clear(client)
-    _prune_companion_sessions()
-    token = secrets.token_urlsafe(24)
-    MANAGER.companion_sessions[token] = time.time() + 12 * 3600
+    token = _create_companion_session(request)
     MANAGER.emit_tone("companion_connected", load_config())
     resp = JSONResponse({"ok": True})
-    resp.set_cookie("dd_companion_session", token, max_age=12 * 3600,
-                    httponly=True, samesite="lax")
+    resp.set_cookie("dd_companion_session", token,
+                    max_age=_SESSION_ABSOLUTE_SECONDS,
+                    httponly=True, samesite="lax", path="/")
     return resp
+
+
+@app.post("/api/companion/logout")
+def companion_logout(request: Request):
+    """Disconnect this phone: drop its session and cookie."""
+    token = request.cookies.get("dd_companion_session")
+    if token:
+        with _session_lock:
+            MANAGER.companion_sessions.pop(token, None)
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie("dd_companion_session", path="/")
+    return resp
+
+
+@app.get("/api/companion/sessions")
+def companion_sessions_list():
+    """Paired phones, for Settings.  Loopback/API-key only (not
+    in the companion scope).  Tokens are never listed."""
+    _prune_companion_sessions()
+    rows = []
+    for tok in list(MANAGER.companion_sessions):
+        rec = _session_record(tok) or {}
+        rows.append({
+            "client": rec.get("client", ""),
+            "user_agent": rec.get("user_agent", ""),
+            "created": rec.get("created", 0),
+            "expires": rec.get("expires", 0),
+            "last_seen": rec.get("last_seen", 0),
+        })
+    rows.sort(key=lambda r: r["created"])
+    return {"sessions": rows, "count": len(rows)}
+
+
+@app.post("/api/companion/disconnect")
+def companion_disconnect():
+    """Disconnect every paired phone at once.  Loopback/API-key
+    only; the PIN itself is unchanged."""
+    _prune_companion_sessions()
+    count = len(MANAGER.companion_sessions)
+    _clear_companion_sessions()
+    return {"ok": True, "disconnected": count}
+
+
+@app.post("/api/companion/pin/remove")
+def companion_pin_remove():
+    """Remove the companion PIN entirely (distinct from leaving
+    the Settings field blank, which keeps it) and disconnect
+    every paired phone.  Loopback/API-key only."""
+    cfg = load_config()
+    cfg["companion_pin"] = ""
+    cfg["companion_pin_hash"] = ""
+    save_config(cfg)
+    _clear_companion_sessions()
+    return {"ok": True, "has_pin": False}
+
+
+def _lan_addresses():
+    """This machine's private IPv4 addresses, best effort."""
+    found = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None,
+                                       socket.AF_INET):
+            addr = info[4][0]
+            if _is_private_client(addr) and \
+                    not ipaddress.ip_address(addr).is_loopback \
+                    and addr not in found:
+                found.append(addr)
+    except OSError:
+        pass
+    if not found:
+        # UDP-connect trick: no packet is sent, the kernel just
+        # picks the outbound interface address.
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                sock.connect(("192.168.1.1", 80))
+                addr = sock.getsockname()[0]
+            finally:
+                sock.close()
+            if _is_private_client(addr) and \
+                    not ipaddress.ip_address(addr).is_loopback:
+                found.append(addr)
+        except OSError:
+            pass
+    return found
+
+
+# What serve() actually bound, for the Settings bind-state line.
+_SERVE_BIND = {"host": None, "port": None}
+
+
+def _companion_lan_url(cfg):
+    host = str(cfg.get("companion_lan_host") or "").strip()
+    if not host:
+        addresses = _lan_addresses()
+        host = addresses[0] if addresses else ""
+    if not host:
+        return "", ""
+    port = _SERVE_BIND.get("port") or 8765
+    return host, f"http://{host}:{port}/companion.html"
+
+
+@app.get("/api/companion/lan-info")
+def companion_lan_info():
+    """Phone companion address, QR code and bind state for
+    Settings.  Loopback/API-key only."""
+    cfg = load_config()
+    host, url = _companion_lan_url(cfg)
+    qr_svg = ""
+    if url:
+        try:
+            import segno
+            import io
+            buf = io.BytesIO()
+            segno.make(url, error="m").save(
+                buf, kind="svg", scale=4, border=2)
+            qr_svg = buf.getvalue().decode("utf-8")
+        except Exception:
+            qr_svg = ""
+    bound_host = _SERVE_BIND.get("host")
+    return {
+        "enabled": bool(cfg.get("companion_lan_enabled")),
+        "configured_host": str(cfg.get("companion_lan_host") or ""),
+        "lan_host": host,
+        "url": url,
+        "qr_svg": qr_svg,
+        "bound_host": bound_host,
+        "bound_port": _SERVE_BIND.get("port"),
+        "serving_lan": bool(bound_host) and bound_host not in (
+            "127.0.0.1", "::1", "localhost"),
+        "has_pin": pin_is_set(cfg),
+        "feature_companion": bool(cfg.get("feature_companion", True)),
+        "warning": ("Phone companion traffic on the local network "
+                    "is not encrypted. Use it only on a trusted "
+                    "home network, never on shared or public "
+                    "Wi-Fi, and never forward the port."),
+    }
+
+
+_SCREEN_MAX_VIEWERS = 3
+_screen_viewer_lock = threading.Lock()
 
 
 @app.get("/api/screen.mjpg")
@@ -2337,18 +3191,32 @@ def screen_stream(request: Request):
 
     Monitoring-grade: ~3 fps when capture is fast, backing off when
     it is not.  Serves nothing while sharing is off, and stops at
-    the next frame the moment it is toggled off."""
+    the next frame the moment it is toggled off.  At most
+    _SCREEN_MAX_VIEWERS concurrent viewers, so one paired client
+    cannot multiply capture loops at will."""
     if not _screen_auth_ok(request):
         raise HTTPException(401, "companion authentication required")
-    if not load_config().get("screen_share"):
+    cfg = load_config()
+    if not cfg.get("screen_share"):
         raise HTTPException(403, "screen sharing is off")
+    with _screen_viewer_lock:
+        if MANAGER.screen_viewers >= _SCREEN_MAX_VIEWERS:
+            raise HTTPException(
+                429, "too many screen viewers; close another "
+                     "companion view first")
+        MANAGER.screen_viewers += 1
+    session_token = request.cookies.get("dd_companion_session")
 
     def frames():
-        MANAGER.screen_viewers += 1
         started = time.time()
         try:
             while time.time() - started < 900:
-                if not load_config().get("screen_share"):
+                cfg_now = load_config()
+                if not cfg_now.get("screen_share") or not \
+                        cfg_now.get("feature_companion", True):
+                    break
+                if session_token and _session_record(
+                        session_token) is None:
                     break
                 t0 = time.time()
                 try:
@@ -2356,6 +3224,15 @@ def screen_stream(request: Request):
                 except Exception:
                     time.sleep(0.5)
                     continue
+                # Re-check after capture: a frame grabbed across
+                # the toggle-off moment is not yielded.
+                cfg_now = load_config()
+                if not cfg_now.get("screen_share") or not \
+                        cfg_now.get("feature_companion", True):
+                    break
+                if session_token and _session_record(
+                        session_token) is None:
+                    break
                 yield (b"--frame\r\nContent-Type: " + ctype.encode()
                        + b"\r\nContent-Length: "
                        + str(len(data)).encode() + b"\r\n\r\n"
@@ -2363,7 +3240,9 @@ def screen_stream(request: Request):
                 took = time.time() - t0
                 time.sleep(max(0.05, max(0.34, took * 1.25) - took))
         finally:
-            MANAGER.screen_viewers -= 1
+            with _screen_viewer_lock:
+                MANAGER.screen_viewers = max(
+                    0, MANAGER.screen_viewers - 1)
 
     return StreamingResponse(
         frames(), media_type="multipart/x-mixed-replace; boundary=frame")
@@ -2577,19 +3456,71 @@ def config_get():
 
 
 @app.post("/api/config")
-def config_post(cfg: dict):
+def config_post(cfg: dict, request: Request = None):
+    if "autonomy" in cfg:
+        try:
+            validate_policy(cfg.get("autonomy") or {})
+        except PolicyError as exc:
+            raise HTTPException(400, str(exc))
+        # Loosening never to confirm needs a human surface, not
+        # an API key that can also start runs.
+        if request is not None and presented_key(request.headers):
+            current = load_config().get("autonomy") or {}
+            for category, level in (cfg.get("autonomy")
+                                    or {}).items():
+                if current.get(category) == "never" and \
+                        level == "confirm":
+                    raise HTTPException(
+                        403, "an API key cannot loosen autonomy; "
+                             "change it on the desktop")
     if "theme" in cfg and cfg["theme"] not in THEMES:
         raise HTTPException(400, "theme must be 'light' or 'dark'")
     if "companion_pin" in cfg:
         # A blank PIN field means "keep the current PIN" (the field
-        # is write-only since C1); a PIN that is actually being set
-        # must be at least 6 characters (BugHunter C5).
+        # is write-only); removing the PIN is the explicit
+        # companion_pin_remove action below.  A PIN that is
+        # actually being set must be at least 8 characters: a
+        # short passphrase is stronger than digits, and the phone
+        # field accepts the same characters as this one.  PINs
+        # set before this rule keep working until changed.
         new_pin = cfg["companion_pin"]
         if not isinstance(new_pin, str):
             raise HTTPException(400, "companion_pin must be text")
-        if new_pin.strip() and len(new_pin.strip()) < 6:
+        if new_pin.strip() and len(new_pin.strip()) < 8:
             raise HTTPException(
-                400, "companion PIN must be at least 6 characters")
+                400, "companion PIN must be at least 8 characters")
+        if len(new_pin.strip()) > 64:
+            raise HTTPException(
+                400, "companion PIN must be at most 64 characters")
+    if "companion_pin_remove" in cfg and not isinstance(
+            cfg["companion_pin_remove"], bool):
+        raise HTTPException(
+            400, "companion_pin_remove must be true or false")
+    if "companion_lan_enabled" in cfg and not isinstance(
+            cfg["companion_lan_enabled"], bool):
+        raise HTTPException(
+            400, "companion_lan_enabled must be true or false")
+    if "companion_lan_host" in cfg:
+        lan_host = cfg["companion_lan_host"]
+        if not isinstance(lan_host, str):
+            raise HTTPException(
+                400, "companion_lan_host must be text")
+        lan_host = lan_host.strip()
+        if lan_host and not _is_private_client(lan_host) and \
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*",
+                                 lan_host):
+            raise HTTPException(
+                400, "companion LAN host must be a local network "
+                     "address or name")
+        if lan_host:
+            try:
+                addr = ipaddress.ip_address(lan_host)
+            except ValueError:
+                addr = None
+            if addr is not None and not _is_private_client(lan_host):
+                raise HTTPException(
+                    400, "companion LAN host must be a private "
+                         "local network address, not a public one")
     if "user_name" in cfg and not isinstance(cfg["user_name"], str):
         raise HTTPException(400, "user_name must be text")
     if "setup_complete" in cfg \
@@ -2674,7 +3605,9 @@ def config_post(cfg: dict):
                     400, f"cost_caps.{field} must be a number "
                          "of zero or more")
     merged = load_config()
+    _prev_cfg = dict(merged)
     current_pin = merged.get("companion_pin", "")
+    current_pin_hash = merged.get("companion_pin_hash", "")
     # Captured before the blanket copy below overwrites them: the
     # field-wise merges further down need the stored values.
     _prev_knowledge = json.loads(json.dumps(
@@ -2684,12 +3617,29 @@ def config_post(cfg: dict):
     for key in DEFAULT_CONFIG:
         if key in cfg:
             merged[key] = cfg[key]
-    if "companion_pin" in cfg \
-            and not str(cfg.get("companion_pin") or "").strip():
+    # The stored PIN hash is never client-writable: a config save
+    # cannot plant a hash for a PIN the caller chose elsewhere.
+    merged["companion_pin_hash"] = current_pin_hash
+    if cfg.get("companion_pin_remove") is True:
+        merged["companion_pin"] = ""
+        merged["companion_pin_hash"] = ""
+    elif "companion_pin" in cfg and \
+            str(cfg.get("companion_pin") or "").strip():
+        # New PIN: save_config stores only its hash.
+        merged["companion_pin"] = \
+            str(cfg["companion_pin"]).strip()
+        merged["companion_pin_hash"] = ""
+    else:
         # The PIN field is write-only (public_config never returns
         # it), so a blank field on save means "keep the current
-        # PIN", exactly like the provider API key fields.
+        # PIN", exactly like the provider API key fields.  A
+        # legacy plaintext PIN is carried through once so
+        # save_config migrates it to a hash.
         merged["companion_pin"] = current_pin
+    if merged.get("companion_lan_enabled") and not pin_is_set(merged):
+        raise HTTPException(
+            400, "set a companion PIN before turning on local "
+                 "network access for the phone companion")
     if "user_name" in cfg:
         # Stored trimmed and length-capped; blank is a legitimate
         # value (the wizard's name step is optional).
@@ -2796,6 +3746,19 @@ def config_post(cfg: dict):
                 current[field] = cfg["cost_caps"][field]
         merged["cost_caps"] = current
     save_config(merged)
+    # Revocation: changing or removing the PIN, switching the
+    # companion off, or switching screen share off disconnects
+    # every paired phone immediately.
+    pin_changed = cfg.get("companion_pin_remove") is True or (
+        "companion_pin" in cfg
+        and str(cfg.get("companion_pin") or "").strip())
+    companion_turned_off = _prev_cfg.get(
+        "feature_companion", True) and not merged.get(
+            "feature_companion", True)
+    share_turned_off = _prev_cfg.get("screen_share") and not \
+        merged.get("screen_share")
+    if pin_changed or companion_turned_off or share_turned_off:
+        _clear_companion_sessions()
     return public_config(merged)
 
 
@@ -2884,8 +3847,8 @@ def _rollback_apply(state, routines, templates):
         except BaseException:
             try:
                 os.unlink(tmp_path)
-            except OSError:
-                pass
+            except OSError as _exc:
+                log.warning('suppressed error in server: %s',_exc)
             raise
         _config_cache["key"] = None
         _config_cache["data"] = None
@@ -2895,13 +3858,78 @@ def _rollback_apply(state, routines, templates):
                     and fname not in routine_files:
                 try:
                     os.unlink(os.path.join(routines.root, fname))
-                except OSError:
-                    pass
+                except OSError as _exc:
+                    log.warning('suppressed error in server: %s',_exc)
     for fname, blob in routine_files.items():
         with open(os.path.join(routines.root, fname), "wb") as fh:
             fh.write(blob)
     templates.replace_all(prev_templates)
 
+
+def _validate_imported_config(raw):
+    if not isinstance(raw,dict): raise HTTPException(400,"backup config is damaged")
+    allowed=set(DEFAULT_CONFIG)|{"providers","custom_providers"}
+    cfg=copy.deepcopy(DEFAULT_CONFIG)
+    for key,value in raw.items():
+        if key in allowed: cfg[key]=copy.deepcopy(value)
+    cfg["disclosure_consent"]=None; cfg.pop("companion_pin",None); cfg.pop("companion_pin_hash",None)
+    if cfg.get("theme") not in THEMES: raise HTTPException(400,"theme must be 'light' or 'dark'")
+    if cfg.get("mode") not in ("guide","drive","background"): raise HTTPException(400,"mode is invalid in backup")
+    for field in ("autonomy","sounds","hotkey","knowledge","sandbox","voice","catalog","cost_caps","notifications","model_prices"):
+        if field in cfg and not isinstance(cfg[field],dict): raise HTTPException(400,f"{field} must be an object in backup")
+    for field in ("allow_apps","watch_folders","app_deny_list"):
+        if field in cfg and (not isinstance(cfg[field],list) or not all(isinstance(x,str) for x in cfg[field])): raise HTTPException(400,f"{field} must be a list of text in backup")
+    caps=cfg.get("cost_caps") or {}
+    for field in ("per_run_usd","per_day_usd","per_run_tokens","per_run_calls"):
+        v=caps.get(field,0)
+        if not isinstance(v,(int,float)) or isinstance(v,bool) or v<0: raise HTTPException(400,f"cost_caps.{field} is invalid in backup")
+    providers=cfg.get("providers") or {}
+    if not isinstance(providers,dict): raise HTTPException(400,"providers must be an object in backup")
+    clean_providers={}
+    for pid,stored in providers.items():
+        if pid not in PROVIDER_REGISTRY and pid not in SUBSCRIPTION_REGISTRY: continue
+        if not isinstance(stored,dict): raise HTTPException(400,"provider settings are damaged in backup")
+        entry={}
+        for field in ("model","binary_path"):
+            if isinstance(stored.get(field),str): entry[field]=stored[field][:500]
+        if stored.get("base_url"):
+            try: entry["base_url"]=validate_base_url(str(stored["base_url"]),pid)
+            except PlanError as exc: raise HTTPException(400,str(exc))
+        clean_providers[pid]=entry
+    cfg["providers"]=clean_providers
+    customs=cfg.get("custom_providers") or []
+    if not isinstance(customs,list): raise HTTPException(400,"custom_providers must be a list in backup")
+    clean_customs=[]
+    for custom in customs:
+        if not isinstance(custom,dict): raise HTTPException(400,"custom provider is damaged in backup")
+        try: entry=validate_custom_provider({**custom,"api_key":""})
+        except ValueError as exc: raise HTTPException(400,str(exc))
+        entry.pop("api_key",None)
+        if isinstance(custom.get("id"),str): entry["id"]=custom["id"][:100]
+        clean_customs.append(entry)
+    cfg["custom_providers"]=clean_customs
+    # Voice and web-search endpoints get the same URL rule.
+    voice_cfg=cfg.get("voice") or {}
+    if isinstance(voice_cfg.get("providers"),dict):
+        for pid,stored in voice_cfg["providers"].items():
+            if isinstance(stored,dict):
+                stored.pop("api_key",None); stored.pop("credential",None)
+                if stored.get("base_url"):
+                    try: stored["base_url"]=validate_base_url(str(stored["base_url"]),pid)
+                    except PlanError as exc: raise HTTPException(400,str(exc))
+    web=((cfg.get("knowledge") or {}).get("web_search") or {})
+    if isinstance(web,dict):
+        web.pop("api_key",None); web.pop("credential",None)
+        if web.get("endpoint"):
+            try: web["endpoint"]=validate_base_url(str(web["endpoint"]),"web search")
+            except PlanError as exc: raise HTTPException(400,str(exc))
+    if isinstance(cfg.get("sounds"),dict): cfg["sounds"]=sounds.sounds_config(cfg)
+    if isinstance(cfg.get("hotkey"),dict):
+        try: parse_combo(cfg["hotkey"].get("combo") or "")
+        except (ValueError,AttributeError) as exc: raise HTTPException(400,f"hotkey: {exc}")
+    try: cfg["autonomy"]=validate_policy(cfg.get("autonomy"))
+    except PolicyError as exc: raise HTTPException(400,str(exc))
+    return cfg
 
 def _apply_backup(doc):
     """Snapshot current state, then apply the backup.  Returns
@@ -2920,27 +3948,21 @@ def _apply_backup(doc):
     with open(pre_path, "w") as fh:
         json.dump(_current_backup_doc(), fh, indent=2)
     try:
-        # Config: the backup's config over the defaults, through
-        # the same validators the settings endpoint applies.
-        new_config = json.loads(json.dumps(DEFAULT_CONFIG))
-        new_config.update(doc["config"])
-        if "theme" in new_config and new_config["theme"] not in THEMES:
-            raise HTTPException(400, "theme must be 'light' or 'dark'")
-        if isinstance(new_config.get("sounds"), dict):
-            new_config["sounds"] = sounds.sounds_config(new_config)
-        if "hotkey" in new_config:
-            try:
-                parse_combo((new_config["hotkey"] or {}).get("combo")
-                            or "")
-            except (ValueError, AttributeError) as exc:
-                raise HTTPException(400, f"hotkey: {exc}")
-        if "autonomy" in new_config:
-            try:
-                new_config["autonomy"] = validate_policy(
-                    new_config["autonomy"])
-            except PolicyError as exc:
-                raise HTTPException(400, str(exc))
+        new_config=_validate_imported_config(doc["config"])
+        # Import clears secrets: delete stored credentials so a
+        # re-entered key cannot be paired with a planted endpoint
+        # by leftover state, and the PIN hash does not carry over.
+        try:
+            store=_credential_store()
+            for slot,name in _secret_slots(load_config()):
+                try: store.delete(slot.get("credential") or name)
+                except Exception as exc: log.warning("credential clear on import failed: %s",exc)
+        except Exception as exc: log.warning("credential store unavailable on import: %s",exc)
         save_config(new_config)
+        # A backup never carries the PIN, so paired phones are
+        # disconnected rather than left holding a session for a
+        # PIN that no longer exists.
+        _clear_companion_sessions()
         # Routines: replace the set with the backup's definitions.
         for existing in routines.list():
             routines.delete(existing["name"])
@@ -3084,13 +4106,24 @@ def _resolve_planner_for(pid, cfg):
 
 
 @app.get("/api/providers")
-def providers_get():
+def providers_get(request: Request):
     cfg = load_config()
     registry = [{"id": pid,
                  **{k: v for k, v in spec.items() if k != "env_base"}}
                 for pid, spec in PROVIDER_REGISTRY.items()]
     registry += [{"id": pid, **spec}
                  for pid, spec in SUBSCRIPTION_REGISTRY.items()]
+    if getattr(request.state, "auth_kind", "none") in (
+            "companion", "session"):
+        # The companion only needs to know which planners are
+        # local and which are cloud; provider state, base URLs
+        # and custom providers stay on the desktop.
+        return {"registry": [
+                    {"id": r["id"], "label": r.get("label", r["id"]),
+                     "local": bool(r.get("local"))}
+                    for r in registry],
+                "state": {}, "customs": [],
+                "planner": cfg.get("planner", "auto")}
     return {"registry": registry, "state": provider_state(cfg),
             "customs": [_custom_public(c)
                         for c in cfg.get("custom_providers") or []],
@@ -3131,7 +4164,7 @@ def providers_save(pid: str, req: ProviderSaveRequest):
         if req.api_key.strip():
             stored["api_key"] = req.api_key.strip()
         else:
-            stored.pop("api_key", None)
+            stored.pop("api_key",None); stored.pop("credential",None); stored["has_key"]=False; stored["key_last4"]=""
     if req.model is not None:
         if req.model.strip():
             stored["model"] = req.model.strip()
@@ -3140,10 +4173,9 @@ def providers_save(pid: str, req: ProviderSaveRequest):
     if req.base_url is not None:
         base = req.base_url.strip().rstrip("/")
         if base:
-            if not base.startswith(("http://", "https://")):
-                raise HTTPException(
-                    400, "base_url must start with http:// or https://")
-            stored["base_url"] = base
+            try: base=validate_base_url(base,pid)
+            except PlanError as exc: raise HTTPException(400,str(exc))
+            stored["base_url"]=base
         else:
             stored.pop("base_url", None)
     providers[pid] = stored
@@ -3368,6 +4400,19 @@ def subscriptions_get(refresh: bool = False):
     return {"providers": out}
 
 
+@app.post("/api/catalog/{pid}")
+def catalog_refresh(pid: str, refresh: bool = True,
+                    vision: bool | None = None,
+                    tools: bool | None = None,
+                    tested_only: bool = False, q: str = ""):
+    """Fetch provider models (a side effect: it calls the
+    provider with the stored key), so it is a POST.  The GET
+    below stays for cached/curated reads and refuses cross-site
+    browser origins in the guard."""
+    return catalog_get(pid, refresh=refresh, vision=vision,
+                       tools=tools, tested_only=tested_only, q=q)
+
+
 @app.get("/api/catalog/{pid}")
 def catalog_get(pid: str, refresh: bool = False,
                 vision: bool | None = None,
@@ -3468,12 +4513,10 @@ def voice_settings_save(req: VoiceSettingsRequest):
             stored["model"] = req.model.strip()
         if req.base_url is not None:
             base = req.base_url.strip().rstrip("/")
-            if base and not base.startswith(
-                    ("http://", "https://")):
-                raise HTTPException(
-                    400, "base_url must start with http:// "
-                         "or https://")
-            stored["base_url"] = base
+            if base:
+                try: base=validate_base_url(base,pid)
+                except PlanError as exc: raise HTTPException(400,str(exc))
+            stored["base_url"]=base
         providers[pid] = stored
     voice_cfg["providers"] = providers
     cfg["voice"] = voice_cfg
@@ -4052,10 +5095,12 @@ def benchmark_fixture_run(confirm: bool = False):
 
 
 @app.get("/api/mcp/client")
-def mcp_client_status(discover: bool = False):
+def mcp_client_status(request: Request, discover: bool = False):
     """Configured MCP servers DeskDora can call.  Listing never
     connects; discover=true connects to enabled servers and
-    lists their tools, with per-server errors kept."""
+    lists their tools, with per-server errors kept.  The
+    companion may list but never discover (the guard refuses),
+    and never sees the config file path."""
     try:
         from .mcp_client import McpClientManager, McpError
     except Exception as exc:
@@ -4071,10 +5116,23 @@ def mcp_client_status(discover: bool = False):
                                             "mcp-servers.json")}
     servers = manager.discover() if discover \
         else manager.list_servers()
-    return {"available": True, "servers": servers,
-            "config_path": os.path.join(DATA_DIR,
-                                        "mcp-servers.json"),
-            "error": ""}
+    out = {"available": True, "servers": servers,
+           "config_path": os.path.join(DATA_DIR,
+                                       "mcp-servers.json"),
+           "error": ""}
+    if getattr(request.state, "auth_kind", "none") in (
+            "companion", "session"):
+        out.pop("config_path", None)
+    return out
+
+
+@app.post("/api/mcp/client/discover")
+def mcp_client_discover(request: Request):
+    """Connect to configured MCP servers and list their tools.
+    A POST, because it has side effects: the old discover=true
+    GET could be fired cross-site by an <img> tag.  Desktop/API
+    scope only (not in the companion allow-list)."""
+    return mcp_client_status(request, discover=True)
 
 
 def _replay_for_run(run_id):
@@ -4126,46 +5184,44 @@ def demo_replay_detail(run_id: str):
     return _replay_for_run(run_id)
 
 
-def _cost_caps_status():
-    cfg = load_config()
-    caps = dict(cfg.get("cost_caps") or {})
-    usage = {"calls": 0, "tokens": 0, "cost_usd": 0.0,
-             "source": "budget events in run logs"}
-    today = time.strftime("%Y%m%d")
-    day_cost = 0.0
-    for run in list_runs(RUNS_DIR, include_events=True, limit=200):
-        # Budget events carry cumulative per-run totals, so only
-        # the last one per run counts, never the sum of events.
-        totals = {}
+def _today_cost_usd():
+    today=time.strftime("%Y%m%d"); day=0.0; usage={"calls":0,"tokens":0,"cost_usd":0.0,"source":"budget events in run logs"}
+    for run in list_runs(RUNS_DIR,include_events=True,limit=500):
+        totals={}
         for ev in run.get("events") or []:
-            if ev.get("kind") == "budget":
-                totals = ev.get("totals") or totals
-        if not totals:
-            continue
-        usage["calls"] += int(totals.get("calls") or 0)
-        usage["tokens"] += int(totals.get("tokens") or 0)
-        cost = float(totals.get("cost_usd") or 0.0)
-        usage["cost_usd"] = round(usage["cost_usd"] + cost, 6)
-        if run["id"].startswith(today):
-            day_cost += cost
-    budget_note = ""
-    try:
-        from .planning import TokenBudget
-        budget = TokenBudget(
-            max_tokens=int(caps.get("per_run_tokens") or 0) or None,
-            max_cost_usd=float(caps.get("per_run_usd") or 0) or None,
-            max_calls=int(caps.get("per_run_calls") or 0) or None)
-        budget_note = ("Caps are enforced by the planning budget "
-                       "before a paid call that would cross them.")
-        caps_snapshot = budget.snapshot()["caps"]
-    except Exception as exc:
-        caps_snapshot = {}
-        budget_note = f"Planning budget unavailable: {exc}"
-    return {"caps": caps, "enforced_caps": caps_snapshot,
-            "usage": usage,
-            "today_cost_usd": round(day_cost, 6),
-            "note": budget_note}
+            if ev.get("kind")=="budget": totals=ev.get("totals") or totals
+        if not totals: continue
+        usage["calls"]+=int(totals.get("calls") or 0); usage["tokens"]+=int(totals.get("tokens") or 0)
+        cost=float(totals.get("cost_usd") or 0.0); usage["cost_usd"]=round(usage["cost_usd"]+cost,6)
+        if run["id"].startswith(today): day+=cost
+    return round(day,6),usage
 
+def _build_budget(cfg):
+    from .planning import TokenBudget
+    caps=cfg.get("cost_caps") if isinstance(cfg.get("cost_caps"),dict) else {}
+    def num(field):
+        v=caps.get(field) or 0
+        return float(v) if isinstance(v,(int,float)) and not isinstance(v,bool) and v>0 else None
+    prices=cfg.get("model_prices") if isinstance(cfg.get("model_prices"),dict) else {}
+    clean={}
+    for model,price in prices.items():
+        if isinstance(price,dict):
+            try: clean[str(model)]={"input_per_1k":float(price.get("input_per_1k") or 0),"output_per_1k":float(price.get("output_per_1k") or 0)}
+            except (TypeError,ValueError): log.warning("ignoring bad model price for %s",model)
+    today,_=_today_cost_usd()
+    return TokenBudget(max_tokens=int(num("per_run_tokens")) if num("per_run_tokens") else None,
+        max_cost_usd=num("per_run_usd"),max_calls=int(num("per_run_calls")) if num("per_run_calls") else None,
+        prices=clean,max_day_cost_usd=num("per_day_usd"),prior_day_cost_usd=today)
+
+def _cost_caps_status():
+    cfg=load_config(); caps=dict(cfg.get("cost_caps") or {})
+    day_cost,usage=_today_cost_usd()
+    try:
+        budget=_build_budget(cfg); snapshot=budget.snapshot()["caps"]
+        note="Caps are enforced by the planning budget before a paid call that would cross them. A USD cap with no known model price refuses the paid call."
+    except Exception as exc:
+        snapshot={}; note=f"Planning budget unavailable: {exc}"; log.warning(note)
+    return {"caps":caps,"enforced_caps":snapshot,"usage":usage,"today_cost_usd":day_cost,"note":note}
 
 @app.get("/api/cost-caps")
 def cost_caps_get():
@@ -4204,8 +5260,8 @@ class ConversationStore:
                 raw = json.load(fh)
             if isinstance(raw, dict):
                 self.data = raw
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as _exc:
+            log.warning('suppressed error in server: %s',_exc)
 
     def meta(self, run_id):
         entry = self.data.get(run_id) or {}
@@ -4292,11 +5348,11 @@ def render_transcript(events, fmt="md", run_id=""):
     end = next((e for e in reversed(events)
                 if e.get("kind") == "run_end"), {})
     if fmt == "json":
-        return json.dumps(
+        return json.dumps(scrub_for_log(
             {"run_id": run_id, "goal": start.get("goal", ""),
              "planner_mode": start.get("planner_mode", ""),
              "status": end.get("status", ""),
-             "events": events}, indent=2, default=str)
+             "events": events}), indent=2, default=str)
     lines = []
     if fmt == "md":
         lines += [f"# DeskDora transcript {run_id}", "",
@@ -4329,7 +5385,7 @@ def render_transcript(events, fmt="md", run_id=""):
             lines.append(
                 f"Result: {ev.get('status', '')}"
                 + (f" - {tail}" if tail else ""))
-    return "\n".join(lines) + "\n"
+    return scrub_secrets("\n".join(lines)) + "\n"
 
 
 @app.get("/api/conversations/{run_id}/transcript")
@@ -4352,7 +5408,10 @@ def conversation_transcript(run_id: str, format: str = "md"):
                  f'attachment; filename="{name}-transcript.{fmt}"'})
 
 
-app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+if os.path.isdir(STATIC_DIR):
+    app.mount("/",StaticFiles(directory=STATIC_DIR,html=True),name="static")
+else:
+    log.warning("static UI directory missing at %s; API only",STATIC_DIR)
 
 
 def _watcher_tick():
@@ -4375,8 +5434,53 @@ def _watcher_loop():
         time.sleep(45)
 
 
-def serve(host="127.0.0.1", port=8765):
+def serve(host=None, port=8765):
     import uvicorn
     os.makedirs(RUNS_DIR, exist_ok=True)
+    cfg = load_config()
+    # Phone companion on the local network is opt-in in
+    # Settings.  When it is on and no explicit host was given
+    # (host=None, which is how the launcher and a plain
+    # `deskdora serve` arrive), bind the chosen LAN address (or
+    # the first private LAN address found) so the installed app
+    # actually serves the phone, instead of loopback only.  An
+    # explicit host always wins.
+    if host is None:
+        host = "127.0.0.1"
+        if cfg.get("companion_lan_enabled"):
+            lan_host, _url = _companion_lan_url(cfg)
+            if lan_host:
+                host = lan_host
+            else:
+                logging.getLogger(__name__).warning(
+                    "companion LAN access is on but no private "
+                    "LAN address was found; serving on %s only",
+                    host)
+    if host not in ("127.0.0.1", "::1", "localhost"):
+        # Cleartext warning, every start: companion traffic is
+        # plain HTTP on the local network.
+        print(
+            "WARNING: DeskDora is serving on " + str(host) +
+            " for the phone companion. Traffic on the local "
+            "network is not encrypted. Use this only on a "
+            "trusted home network, never on shared or public "
+            "Wi-Fi, and never forward this port to the internet.",
+            flush=True)
+        if host in ("0.0.0.0", "::"):
+            print(
+                "WARNING: binding every interface exposes "
+                "DeskDora on public and VPN interfaces too. "
+                "Prefer the specific LAN address from Settings "
+                "> Phone companion.", flush=True)
+        if not pin_is_set(cfg):
+            print(
+                "WARNING: no companion PIN is set, so the phone "
+                "companion stays locked until one is set in "
+                "Settings.", flush=True)
+    _SERVE_BIND["host"] = host
+    _SERVE_BIND["port"] = port
     start_background()
-    uvicorn.run(app, host=host, port=port, log_level="info")
+    # proxy_headers=False: forwarded headers must never rewrite
+    # the client address the guard trusts.
+    uvicorn.run(app, host=host, port=port, log_level="info",
+                proxy_headers=False)

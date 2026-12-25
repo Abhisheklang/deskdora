@@ -29,6 +29,8 @@ from datetime import datetime
 
 from .routines import cron_matches
 
+log=logging.getLogger(__name__)
+
 
 def folder_signature(path):
     """A comparable snapshot of a folder's top level, or None when
@@ -75,8 +77,8 @@ class Scheduler:
                             exist_ok=True)
                 with open(self.events_path, "a") as fh:
                     fh.write(json.dumps(event) + "\n")
-            except OSError:
-                pass
+            except OSError as _exc:
+                log.warning('suppressed error in scheduler: %s',_exc)
         return event
 
     def events(self, limit=50):

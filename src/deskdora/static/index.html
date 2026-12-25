@@ -628,7 +628,7 @@ input[type=text],textarea{font-family:var(--ui)}
 
 /* ---------- responsive ---------- */
 /* gap D: knowledge, sandbox, conversations */
-.gap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+.gap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:18px}
 .gap-card{border:1px solid var(--line);border-radius:6px;padding:16px;background:var(--panel);min-width:0}
 .gap-card h3{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;margin:0 0 10px;color:var(--text2)}
 .hit{border-top:1px solid var(--line-soft);padding:11px 0}
@@ -698,6 +698,25 @@ input[type=text],textarea{font-family:var(--ui)}
   border:1px solid var(--line);border-radius:4px;color:var(--text);
   padding:11px 14px;font-size:14px;width:100%}
 .frow2 input[type=password]:focus{outline:none;border-color:var(--lime-ink)}
+/* Volume slider in the app's own style, not the OS default:
+   custom track and thumb in both engines. */
+input[type=range]{-webkit-appearance:none;appearance:none;height:28px;
+  background:transparent;cursor:pointer;width:100%}
+input[type=range]::-webkit-slider-runnable-track{height:4px;
+  background:var(--panel3);border:1px solid var(--line);border-radius:99px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;
+  appearance:none;width:20px;height:20px;margin-top:-9px;border-radius:50%;
+  background:var(--lime);border:2px solid var(--void);
+  box-shadow:0 0 0 1px var(--line)}
+input[type=range]::-moz-range-track{height:4px;background:var(--panel3);
+  border:1px solid var(--line);border-radius:99px}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;
+  background:var(--lime);border:2px solid var(--void)}
+input[type=range]:focus-visible{outline:2px solid var(--lime-ink);
+  outline-offset:2px;border-radius:99px}
+.lan-qr svg{width:148px;height:148px;background:#fff;padding:6px;
+  border:1px solid var(--line);border-radius:6px}
+.lan-url{font-family:var(--mono);font-size:14px;overflow-wrap:anywhere}
 .m-question{overflow-wrap:anywhere}
 .switch{display:inline-block;vertical-align:middle}
 #askInput{flex:1;min-width:0;background:var(--panel);color:var(--text);
@@ -747,6 +766,7 @@ input[type=text],textarea{font-family:var(--ui)}
   .wiz-btn{min-height:44px}
   .gap-input{min-width:0}
   .fromrun input{min-width:0;flex:1 1 100%}
+  #draftGoal,#placePath{min-width:0 !important;flex:1 1 100%}
 }
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.001s !important;
@@ -1320,19 +1340,19 @@ input[type=text],textarea{font-family:var(--ui)}
     </div>
 
     <div style="margin-top:38px">
-      <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">AUTONOMY</span><span class="rule"></span><span class="sec-note">WHAT THE AGENT MAY DO WITHOUT ASKING</span></div>
+      <div class="sec-head"><span class="sec-no">03</span><span class="sec-name">AUTONOMY</span><span class="rule"></span><span class="sec-note">CONFIRMATION IS MANDATORY</span></div>
       <div class="form-rows" id="autonomyRows">
         <div class="frow2"><span class="mono-lab">Files</span>
-          <span><div class="dd" id="cfgAut-files" data-dd aria-label="Files autonomy"><span data-dd-option data-value="free">Free-run</span><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
+          <span><div class="dd" id="cfgAut-files" data-dd aria-label="Files autonomy"><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
           <span class="hint">Deleting, moving and renaming files.</span></div>
         <div class="frow2"><span class="mono-lab">Apps</span>
-          <span><div class="dd" id="cfgAut-apps" data-dd aria-label="Apps autonomy"><span data-dd-option data-value="free">Free-run</span><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
+          <span><div class="dd" id="cfgAut-apps" data-dd aria-label="Apps autonomy"><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
           <span class="hint">Installing or removing software.</span></div>
         <div class="frow2"><span class="mono-lab">Web</span>
-          <span><div class="dd" id="cfgAut-web" data-dd aria-label="Web autonomy"><span data-dd-option data-value="free">Free-run</span><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
+          <span><div class="dd" id="cfgAut-web" data-dd aria-label="Web autonomy"><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
           <span class="hint">Acting inside a browser.</span></div>
         <div class="frow2"><span class="mono-lab">Messages</span>
-          <span><div class="dd" id="cfgAut-messages" data-dd aria-label="Messages autonomy"><span data-dd-option data-value="free">Free-run</span><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
+          <span><div class="dd" id="cfgAut-messages" data-dd aria-label="Messages autonomy"><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
           <span class="hint">Sending, submitting, posting.</span></div>
         <div class="frow2"><span class="mono-lab">Money</span>
           <span><div class="dd" id="cfgAut-money" data-dd aria-label="Money autonomy"><span data-dd-option data-value="confirm">Confirm first</span><span data-dd-option data-value="never">Never</span></div></span>
@@ -1368,8 +1388,29 @@ input[type=text],textarea{font-family:var(--ui)}
           <textarea id="cfgWatch" placeholder="One folder per line - DeskDora proposes an organise when one fills with loose files"></textarea>
           <span class="hint">Proposals appear on the Run screen.</span></div>
         <div class="frow2"><span class="mono-lab">Companion PIN</span>
-          <input type="text" id="cfgPin" placeholder="PIN for phone control over the local network" autocomplete="off">
-          <span class="hint">Open <span class="mono">/companion.html</span> on your phone - this PIN unlocks its controls.</span></div>
+          <span style="display:flex;gap:8px;align-items:stretch">
+            <input type="password" id="cfgPin" placeholder="Companion PIN for the phone companion" autocomplete="new-password" style="flex:1;min-width:0">
+            <button class="pill-btn ghosty" id="cfgPinShow" type="button" aria-pressed="false">SHOW</button>
+          </span>
+          <span class="hint">At least 8 characters; a short passphrase is stronger than digits, and the phone accepts the same characters. Only a hash is stored. Blank keeps the current PIN.</span></div>
+        <div class="frow2"><span class="mono-lab">Paired phones</span>
+          <span><span class="set-note" id="pairedPhones">Loading paired phones.</span><br>
+          <button class="pill-btn ghosty" id="disconnectPhonesBtn" type="button">DISCONNECT PAIRED PHONES</button>
+          <button class="pill-btn ghosty" id="pinRemoveBtn" type="button">REMOVE PIN</button>
+          <span class="shot-lab" id="pinActionMsg" style="margin-left:12px"></span></span>
+          <span class="hint">Disconnecting ends every phone session at once. Removing the PIN also disconnects them, and the phone companion stays locked until a new PIN is set.</span></div>
+        <div class="frow2"><span class="mono-lab">Phone companion on local network</span>
+          <span><label class="switch"><input type="checkbox" id="cfgLanEnabled"><i></i></label>
+          <span class="shot-lab" id="lanBindState" style="margin-left:12px">OFF</span></span>
+          <span class="hint">Lets your phone reach the companion over your local network. Traffic is not encrypted: use it only on a trusted home network, never on shared or public Wi-Fi, and never forward the port.</span></div>
+        <div class="frow2"><span class="mono-lab">Local network address</span>
+          <input type="text" id="cfgLanHost" placeholder="Blank picks this computer's local network address" autocomplete="off">
+          <span class="hint">The specific address DeskDora binds when local network access is on. A private address such as 192.168.1.20, never a public one.</span></div>
+        <div class="frow2"><span class="mono-lab">Open on your phone</span>
+          <span><span class="lan-url" id="lanUrl">Turn on local network access and save settings to get the phone address.</span>
+          <div class="lan-qr" id="lanQr" style="margin-top:10px"></div>
+          <span class="hint" id="lanRestartNote"></span></span>
+          <span class="hint">Scan the code or type the address on your phone, then enter the companion PIN. The phone controls this desktop; this desktop never controls the phone.</span></div>
         <div class="frow2"><span class="mono-lab">Edge light</span>
           <div class="dd" id="cfgEdge" data-dd aria-label="Edge light"><span data-dd-option data-value="off">Off</span><span data-dd-option data-value="single">Single line</span><span data-dd-option data-value="double">Double lines</span><span data-dd-option data-value="flow">Flowing gradient</span></div>
           <span class="hint">A border of light around the screen while the agent works. Click-through - it never takes a click or the focus.</span></div>
@@ -1457,7 +1498,7 @@ input[type=text],textarea{font-family:var(--ui)}
           <span class="hint">Same setting as Proactive &amp; Companion above.</span></div>
         <div class="frow2"><span class="mono-lab">Companion</span>
           <label class="switch"><input type="checkbox" id="featCompanion"><i></i></label>
-          <span class="hint">The phone companion page and phone control. Off refuses them all.</span></div>
+          <span class="hint">The phone companion page and phone companion access. Off refuses them all and disconnects paired phones.</span></div>
         <div class="frow2"><span class="mono-lab">Screen share</span>
           <label class="switch"><input type="checkbox" id="featShare"><i></i></label>
           <span class="hint">Same setting as Access above.</span></div>
@@ -1878,6 +1919,10 @@ input[type=text],textarea{font-family:var(--ui)}
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+/* Numbers interpolated into HTML go through num(): a crafted run
+   log or backup carrying a string where a count belongs renders
+   as 0, never as markup. */
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 /* ================= custom dropdown (pickers rule) =================
    No native select popup anywhere in the app: every dropdown is
    this component, in the app's own design system, with one menu
@@ -2281,7 +2326,7 @@ function eventRow(ev) {
            " action - " + describeStep(ev.step), res:"NEVER"}
       : {cls:"quiet", pill:"POLICY",
          text:"Auto-approved by policy (" + (ev.category || "") +
-           " is free-run) - " + describeStep(ev.step), res:"FREE"};
+           ") - " + describeStep(ev.step), res:"CONFIRM"};
     case "focus_guard": return {cls:"quiet", pill:"FOCUS",
       text:"Focus guard: " + (ev.result || "") +
         (ev.window ? " - " + ev.window : ""), res:""};
@@ -2627,6 +2672,7 @@ async function pollStatus() {
     }
     // Dry-run plan card (v3.3)
     const pp = st.state.pending_plan;
+    if (pp) { $("#planCard").dataset.planId = pp.plan_id || ""; $("#planCard").dataset.planHash = pp.plan_hash || ""; }
     if (pp && S.planShown !== pp.goal + "|" + pp.count) {
       S.planShown = pp.goal + "|" + pp.count;
       renderPlanCard(pp);
@@ -2725,6 +2771,7 @@ async function pollStatus() {
       const p = st.pending_confirmation;
       modal.classList.add("open");
       modal.dataset.cid = p.id;
+      modal.dataset.stepHash = p.step_hash || "";
       $("#confirmQ").textContent =
         "Allow DeskDora to " + lowFirst(describeStep(p.step)) + "?";
       // One sentence only: the server sends a one-sentence summary
@@ -2830,9 +2877,10 @@ $("#confirmYes").addEventListener("click", () => answerConfirm(true));
 $("#confirmNo").addEventListener("click", () => answerConfirm(false));
 async function answerConfirm(approved) {
   const cid = $("#confirmModal").dataset.cid;
+  const step_hash = $("#confirmModal").dataset.stepHash || "";
   await fetch("/api/confirmations/" + cid, { method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ approved }) });
+    body: JSON.stringify({ approved, step_hash }) });
   $("#confirmModal").classList.remove("open");
 }
 
@@ -3048,7 +3096,7 @@ async function loadDemoReplay(id) {
       return;
     }
     box.innerHTML =
-      `<div class="hit-pass">${d.steps.length} recorded steps, ${d.model_calls} model calls to replay.` +
+      `<div class="hit-pass">${d.steps.length} recorded steps, ${num(d.model_calls)} model calls to replay.` +
       (d.variables.length ? ` Variables: ${esc(d.variables.join(", "))}.` : "") +
       ` ${esc(d.note || "")}</div>` +
       d.steps.map(st => `<div class="hit"><div class="hit-title">${st.index + 1}. ${esc(st.description)}</div>` +
@@ -3063,7 +3111,7 @@ async function loadDemoReplay(id) {
 function renderPlanCard(pp) {
   $("#planCard").hidden = false;
   $("#planMeta").textContent =
-    `${pp.count} steps · planned by ${pp.planner} · untick any step to skip it`;
+    `${num(pp.count)} steps · planned by ${pp.planner} · untick any step to skip it`;
   $("#planSteps").innerHTML = pp.steps.map((s, i) => `
     <label style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer">
       <input type="checkbox" class="plan-step" data-idx="${i}" checked style="accent-color:var(--lime);margin-top:3px">
@@ -3076,7 +3124,7 @@ async function decidePlan(approved) {
     .filter(c => !c.checked).map(c => Number(c.dataset.idx));
   await fetch("/api/runs/approve-plan", { method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ approved, skip }) });
+    body: JSON.stringify({ approved, skip, plan_id: $("#planCard").dataset.planId || "", plan_hash: $("#planCard").dataset.planHash || "" }) });
   $("#planCard").hidden = true;
   pollStatus();
 }
@@ -3773,20 +3821,20 @@ async function loadMemory() {
   apps.forEach(([cmd, e], i) => {
     rows += `<div class="rrow"><span class="rr-idx">A-${pad2(i + 1)}</span>
       <div><div class="rr-goal mono" style="font-size:12.5px">${esc(cmd)}</div>
-      <div class="rr-meta">LAUNCHED ${e.count}&times;</div></div>
+      <div class="rr-meta">LAUNCHED ${num(e.count)}&times;</div></div>
       <div class="rr-actions"><button class="pill-btn ghosty"
         data-act="forgetEntry" data-arg="apps" data-arg2="${esc(cmd)}">FORGET</button></div></div>`;
   });
   goals.forEach(([goal, count], i) => {
     rows += `<div class="rrow"><span class="rr-idx">G-${pad2(i + 1)}</span>
       <div><div class="rr-goal">${esc(goal)}</div>
-      <div class="rr-meta">SUCCEEDED ${count}&times;</div></div>
+      <div class="rr-meta">SUCCEEDED ${num(count)}&times;</div></div>
       <div class="rr-actions"></div></div>`;
   });
   routines.forEach(([name, e], i) => {
     rows += `<div class="rrow"><span class="rr-idx">R-${pad2(i + 1)}</span>
       <div><div class="rr-goal">${esc(name)}</div>
-      <div class="rr-meta">ROUTINE RAN ${e.count}&times;</div></div>
+      <div class="rr-meta">ROUTINE RAN ${num(e.count)}&times;</div></div>
       <div class="rr-actions"></div></div>`;
   });
   $("#habitList").innerHTML = rows ||
@@ -3824,7 +3872,7 @@ $("#memoryClear").addEventListener("click", async () => {
 function citationText(hit) {
   const c = hit.citation || {};
   if (c.document_id)
-    return `${c.title || hit.title} · ${c.source || ""} · lines ${c.line_start}-${c.line_end}`;
+    return `${c.title || hit.title} · ${c.source || ""} · lines ${num(c.line_start)}-${num(c.line_end)}`;
   if (c.help_section) return `DeskDora help · ${c.help_section}`;
   if (c.episode_id) return `Past run${c.run_id ? " · " + c.run_id : ""}`;
   if (c.element_key) return `Element documentation · ${c.element_key}`;
@@ -3834,7 +3882,7 @@ function renderHits(hits) {
   $("#knowledgeResults").innerHTML = hits.length ? hits.map(h =>
     `<div class="hit"><div class="hit-title">${esc(h.title || "")} <span class="tagchip">${esc((h.kind || "").toUpperCase())}</span></div>` +
     `<div class="hit-pass">${esc(h.passage || "")}</div>` +
-    `<div class="hit-cite">${esc(citationText(h))} · score ${h.score} · ${esc(h.method || "")}</div></div>`).join("")
+    `<div class="hit-cite">${esc(citationText(h))} · score ${num(h.score)} · ${esc(h.method || "")}</div></div>`).join("")
     : "<div class='tl-empty'>No matches in local memory, documents or help.</div>";
 }
 async function loadKnowledge() {
@@ -3854,7 +3902,7 @@ async function loadKnowledge() {
     const docs = await (await fetch("/api/knowledge/documents")).json();
     $("#documentList").innerHTML = docs.length ? docs.map(d =>
       `<div class="hit"><div class="hit-title">${esc(d.title)}</div>` +
-      `<div class="hit-cite">${esc(d.source)} · ${d.chunk_count} passages</div>` +
+      `<div class="hit-cite">${esc(d.source)} · ${num(d.chunk_count)} passages</div>` +
       `<button class="mini-btn" data-act="removeDocument" data-arg="${esc(d.id)}" style="margin-top:7px">REMOVE FROM INDEX</button></div>`).join("")
       : "<div class='hit-pass'>No documents indexed yet. Add a file or folder path below.</div>";
     const nar = await (await fetch("/api/knowledge/narrative?days=7")).json();
@@ -3867,7 +3915,7 @@ async function loadKnowledge() {
     $("#elementList").innerHTML = els.length ? els.slice(0, 8).map(e =>
       `<div class="hit"><div class="hit-title">${esc(e.app)} · ${esc(e.role)} · ${esc(e.name)}</div>` +
       `<div class="hit-pass">${esc(e.description || "")}</div>` +
-      `<div class="hit-cite">Seen ${e.seen} time(s)</div></div>`).join("")
+      `<div class="hit-cite">Seen ${num(e.seen)} time(s)</div></div>`).join("")
       : "<div class='hit-pass'>No element documentation yet. Observed controls are recorded here as DeskDora works.</div>";
   } catch (e) {
     $("#knowledgeStatus").textContent = "Knowledge search could not be reached.";
@@ -3960,7 +4008,7 @@ async function loadBenchmark() {
         <div class="b-cap ${r.verdict === "PASS" ? "" : "fail"}"><i data-w="${r.verdict === "PASS" ? 100 : 6}"></i></div>
         <div class="b-detail">${esc(r.assertion_detail || "")}</div>
       </div>
-      <div class="b-nums">${r.steps ?? "-"} STEPS<br>${r.seconds ?? "-"} S</div>
+      <div class="b-nums">${num(r.steps)} STEPS<br>${num(r.seconds)} S</div>
       <span class="pill st-${r.verdict === "PASS" ? "pass" : "fail"}">${esc(r.verdict)}</span>
     </div>`).join("");
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -4001,7 +4049,7 @@ $("#fixtureRunBtn").addEventListener("click", async () => {
       `<div class="brow"><span class="b-idx">F-${pad2(i + 1)}</span>` +
       `<div><div class="b-title">${esc(r.title)}</div>` +
       `<div class="b-detail">${esc(r.error || "all checks scored")}</div></div>` +
-      `<div class="b-nums">${r.checks_passed}/${r.checks_total} CHECKS<br>${r.seconds} S</div>` +
+      `<div class="b-nums">${num(r.checks_passed)}/${num(r.checks_total)} CHECKS<br>${num(r.seconds)} S</div>` +
       `<span class="pill st-${r.verdict === "PASS" ? "pass" : "fail"}">${esc(r.verdict)}</span></div>`).join("");
 });
 
@@ -4035,7 +4083,11 @@ async function loadConfig() {
   $("#cfgPin").value = "";
   $("#cfgPin").placeholder = cfg.has_pin
     ? "PIN is set - leave blank to keep it"
-    : "PIN for phone control over the local network";
+    : "Companion PIN, at least 8 characters";
+  $("#cfgLanEnabled").checked = !!cfg.companion_lan_enabled;
+  $("#cfgLanHost").value = cfg.companion_lan_host || "";
+  loadLanInfo();
+  loadPairedPhones();
   $("#cfgEdge").value = cfg.edge_light || "single";
   applyTheme(cfg.theme);
   // Features panel (same keys as their home sections)
@@ -4093,6 +4145,18 @@ async function loadConfig() {
   loadCostCaps();
 }
 async function saveConfig(msgEl) {
+  const pinValue = $("#cfgPin").value.trim();
+  if (pinValue && pinValue.length < 8) {
+    msgEl.textContent = "REFUSED - companion PIN must be at least 8 characters";
+    $("#cfgPin").focus();
+    return;
+  }
+  if ($("#cfgLanEnabled").checked && !pinValue &&
+      $("#cfgPin").placeholder.indexOf("PIN is set") !== 0) {
+    msgEl.textContent = "REFUSED - set a companion PIN before turning on local network access";
+    $("#cfgPin").focus();
+    return;
+  }
   const autonomy = {};
   AUT_CATS.forEach(c => { autonomy[c] = $("#cfgAut-" + c).value; });
   const body = { planner: $("#cfgPlanner").value, model: $("#cfgModel").value,
@@ -4107,7 +4171,9 @@ async function saveConfig(msgEl) {
     sounds: collectSounds(),
     hotkey: { enabled: $("#hkEnabled").checked,
               combo: $("#hkCombo").value.trim() },
-    companion_pin: $("#cfgPin").value.trim(),
+    companion_pin: pinValue,
+    companion_lan_enabled: $("#cfgLanEnabled").checked,
+    companion_lan_host: $("#cfgLanHost").value.trim(),
     feature_knowledge: $("#featKnowledge").checked,
     feature_sandbox: $("#featSandbox").checked,
     knowledge: { embedding_model_dir: $("#cfgEmbedDir").value.trim(),
@@ -4123,12 +4189,84 @@ async function saveConfig(msgEl) {
       per_run_calls: Number($("#cfgCapCalls").value) || 0 } };
   const res = await fetch("/api/config", { method: "POST",
     headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
-  msgEl.textContent = res.ok ? "SAVED" :
-    "REFUSED - " + (await res.text()).slice(0, 80);
+  if (res.ok) {
+    msgEl.textContent = "SAVED";
+    $("#cfgPin").value = "";
+    loadConfig();
+  } else {
+    const data = await res.json().catch(() => ({}));
+    msgEl.textContent = "REFUSED - " + (data.detail || res.status);
+  }
   pollStatus();
 }
 $("#cfgSave").addEventListener("click", () => saveConfig($("#cfgMsg")));
 $("#cfgSave2").addEventListener("click", () => saveConfig($("#cfgMsg2")));
+
+/* ================= phone companion: LAN, PIN, paired phones ================= */
+async function loadLanInfo() {
+  try {
+    const d = await (await fetch("/api/companion/lan-info")).json();
+    $("#lanBindState").textContent = d.serving_lan
+      ? "SERVING ON " + String(d.bound_host).toUpperCase()
+      : d.enabled ? "ON, RESTART DESKDORA TO BIND THE LAN ADDRESS"
+      : "OFF, THIS COMPUTER ONLY";
+    $("#lanUrl").textContent = d.url ||
+      "No local network address was found on this computer.";
+    // qr_svg is generated by the server from the URL above.
+    $("#lanQr").innerHTML = d.qr_svg || "";
+    $("#lanRestartNote").textContent = d.enabled && !d.serving_lan
+      ? "Saved. Restart DeskDora (quit and reopen the app, or stop the service and run deskdora serve) so it binds the local network address, then open the address on your phone."
+      : d.serving_lan
+        ? "DeskDora is serving the phone companion on the local network now."
+        : "";
+  } catch (e) {
+    $("#lanUrl").textContent = "Phone companion address could not be reached.";
+  }
+}
+async function loadPairedPhones() {
+  try {
+    const d = await (await fetch("/api/companion/sessions")).json();
+    $("#pairedPhones").textContent = d.count
+      ? d.count + (d.count === 1 ? " phone paired" : " phones paired") +
+        ": " + d.sessions.map(s => s.client || "unknown address").join(", ")
+      : "No phones paired right now.";
+  } catch (e) {
+    $("#pairedPhones").textContent = "Paired phones could not be reached.";
+  }
+}
+$("#cfgPinShow").addEventListener("click", () => {
+  const field = $("#cfgPin");
+  const show = field.type === "password";
+  field.type = show ? "text" : "password";
+  $("#cfgPinShow").textContent = show ? "HIDE" : "SHOW";
+  $("#cfgPinShow").setAttribute("aria-pressed", String(show));
+});
+async function companionAction(path, doneText) {
+  const res = await fetch(path, { method: "POST" });
+  const data = await res.json().catch(() => ({}));
+  $("#pinActionMsg").textContent = res.ok ? doneText
+    : "REFUSED - " + (data.detail || res.status);
+  loadPairedPhones();
+  loadLanInfo();
+}
+let pinRemoveArmed = false;
+$("#pinRemoveBtn").addEventListener("click", async () => {
+  if (!pinRemoveArmed) {
+    pinRemoveArmed = true;
+    $("#pinRemoveBtn").textContent = "REMOVE PIN - SURE?";
+    setTimeout(() => {
+      pinRemoveArmed = false;
+      $("#pinRemoveBtn").textContent = "REMOVE PIN";
+    }, 4000);
+    return;
+  }
+  pinRemoveArmed = false;
+  $("#pinRemoveBtn").textContent = "REMOVE PIN";
+  await companionAction("/api/companion/pin/remove", "PIN REMOVED");
+  loadConfig();
+});
+$("#disconnectPhonesBtn").addEventListener("click", () =>
+  companionAction("/api/companion/disconnect", "PHONES DISCONNECTED"));
 
 /* ================= sandbox, MCP client, cost caps ================= */
 let sandboxTakeover = false;
@@ -4157,7 +4295,7 @@ async function loadSandbox() {
     $("#sandboxStopBtn").disabled = !st.running;
     $("#checkpointList").innerHTML = st.checkpoints.length
       ? st.checkpoints.map(c =>
-          `<span class="tagchip">${esc(c.name)} · ${c.file_count ?? "?"} files</span>` +
+          `<span class="tagchip">${esc(c.name)} · ${num(c.file_count)} files</span>` +
           `<button class="mini-btn" data-act="restoreCheckpoint" data-arg="${esc(c.name)}">RESTORE</button> ` +
           `<button class="mini-btn" data-act="deleteCheckpoint" data-arg="${esc(c.name)}">DELETE</button>`
         ).join("<br>")
@@ -4199,8 +4337,9 @@ async function deleteCheckpoint(name) {
 }
 async function loadMcpClient(discover) {
   try {
-    const d = await (await fetch("/api/mcp/client" +
-      (discover ? "?discover=true" : ""))).json();
+    const d = await (await fetch(
+      discover ? "/api/mcp/client/discover" : "/api/mcp/client",
+      discover ? { method: "POST" } : undefined)).json();
     if (!d.available) {
       $("#mcpClientState").textContent = d.error || "MCP tools are not available yet.";
       return;
@@ -5542,7 +5681,8 @@ $("#catLoad").addEventListener("click", async () => {
   $("#catMsg").textContent = "LOADING";
   try {
     const data = await (await fetch(
-      "/api/catalog/" + pid + "?" + params)).json();
+      "/api/catalog/" + encodeURIComponent(pid) + "?" + params,
+      { method: "POST" })).json();
     $("#catMsg").textContent = (data.models || []).length +
       " MODELS · SOURCE " + String(data.source || "").toUpperCase() +
       (data.error ? " · " + data.error : "");

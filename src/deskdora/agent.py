@@ -11,13 +11,18 @@ import os
 import re
 import threading
 import time
+import logging
+import contextlib
+import json as _json
 
 from .drivers import get_driver
 from .drivers.base import DesktopDriver as _BaseDriver, DriverError
 from .planners import PlanError, extract_pattern_problem, validate_plan
 from .autonomy import FILE_APPS
 from .autonomy import evaluate as autonomy_evaluate
-from .safety import clean_clipboard_text, is_terminal_app
+from .safety import (clean_clipboard_text, is_denied_app,
+                     is_secure_role, is_terminal_app, scrub_for_log,
+                     scrub_secrets, scrub_url, step_denial_reason)
 from .guide import GuideBoard, GuideError
 from .modes import (ActionRequest, ModeGate, StopController,
                     TakeoverMonitor, background_capability)
@@ -26,11 +31,30 @@ from .risk import score_step
 from .planning import (AskUserQueue, CircuitOpen, ManagerWorkerRunner,
                        compact_history, estimate_tokens)
 from .reflect import (LedgerConflict, fingerprint, is_write_step,
+
                       snapshot_observation, verify_step, write_key)
+
+log=logging.getLogger(__name__)
 
 
 class StepFailure(Exception):
-    pass
+    recoverable = True
+    pre_action = False
+
+    def __init__(self, message, not_performed=False):
+        super().__init__(message)
+        # True when the failure happened before any desktop
+        # action ran (resolve/refind/denied), so an idempotency
+        # entry may be released for a recovery attempt.
+        self.not_performed = not_performed or self.pre_action
+
+
+class PostActionFailure(StepFailure):
+    recoverable = False
+
+
+class PreActionFailure(StepFailure):
+    pre_action = True
 
 
 # Extract-step safety bounds (EXTRACT-REGEX): the pattern comes
@@ -94,7 +118,7 @@ def describe_step(step):
     if "element" in step:
         tdesc = f"element {step['element']}"
     if action == "launch":
-        return f"Open {step.get('command', '')}"
+        return f"Open {scrub_secrets(str(step.get('command', '')))}"
     if action == "wait":
         return f"Wait {step.get('seconds', 1)}s"
     if action == "key":
@@ -106,13 +130,12 @@ def describe_step(step):
         return f"Click at {step.get('x')},{step.get('y')}"
     if action == "type":
         text = str(step.get("text", ""))
-        if len(text) > 42:
-            text = text[:42] + "…"
-        return f"Type '{text}'" + (f" into {tdesc}" if tdesc else "")
+        return (f"Type {len(text)} chars"
+                + (f" into {tdesc}" if tdesc else ""))
     if action == "scroll":
         return f"Scroll {step.get('direction', 'down')}"
     if action == "extract":
-        return f"Read text matching {step.get('pattern', '')!r}"
+        return "Read a value from the screen"
     if action == "read_clipboard":
         return "Read the clipboard"
     if action == "build_sheet":
@@ -121,7 +144,7 @@ def describe_step(step):
         return (f"Call MCP tool {step.get('tool', '')} on "
                 f"{step.get('server', '')}")
     if action == "browser_goto":
-        return f"Open {step.get('url', '')} in the browser"
+        return f"Open {scrub_url(str(step.get('url', '')))} in the browser"
     if action in ("right_click", "middle_click", "right_click_at",
                   "middle_click_at", "multi_click_at", "move",
                   "drag", "open", "click_element", "press_element",
@@ -133,13 +156,16 @@ def describe_step(step):
                   "release_all", "task_add", "task_activate",
                   "task_done"):
         words = action.replace("_", " ")
-        detail = (step.get("name") or step.get("text")
-                  or step.get("shape") or tdesc or "")
-        return (f"{words.capitalize()} {detail}".strip())
+        detail = (step.get("name") or step.get("shape")
+                  or tdesc or "")
+        if action in ("type_element", "set_value", "say", "ask",
+                      "note"):
+            detail = f"{len(str(step.get('text') or ''))} chars"
+        return (f"{words.capitalize()} {scrub_secrets(str(detail))}".strip())
     if action == "done":
         return "Finish"
     if action == "fail":
-        return f"Give up: {step.get('reason', '')}"
+        return f"Give up: {scrub_secrets(str(step.get('reason', '')))[:120]}"
     return action
 
 
@@ -226,7 +252,9 @@ def confirmation_summary(step):
                 "Read a value from the screen and keep it for a "
                 "later step.")
     elif action == "read_clipboard":
-        text = "Read what is currently on the clipboard."
+        text = ("Read what is currently on the clipboard. It "
+                "stays in memory for this run and is not stored "
+                "in answers or logs.")
     elif action == "build_sheet":
         save_as = str(step.get("save_as") or "")
         text = ("Build a spreadsheet from the copied table and save "
@@ -245,6 +273,11 @@ def confirmation_summary(step):
         text += f", where {rendered}." if rendered else "."
     elif action == "browser_goto":
         text = f"Open {step.get('url', '')} in the browser."
+        from .safety import url_is_local_or_file
+        if url_is_local_or_file(str(step.get("url") or "")):
+            text += (" This is a local file or local network "
+                     "address. Check the full address before "
+                     "you confirm.")
     elif action == "open":
         text = f"Open {step.get('name') or step.get('command') or 'an app'}."
     elif action in ("right_click", "middle_click", "click_element",
@@ -304,7 +337,8 @@ def confirmation_summary(step):
                 "task_done": "Finish task"}[action]
         text = f"{verb}: {step.get('text', '')}."
     elif action == "copy_region":
-        text = "Copy a region of the screen to the clipboard."
+        text = ("Copy a region of the screen to the clipboard, "
+                "replacing what is on the clipboard now.")
     elif action == "done":
         text = "Finish the task and report the result."
     elif action == "fail":
@@ -431,7 +465,10 @@ class Agent:
         # step; the gate and autonomy policy still decide that.
         self.demonstration_recorder = demonstration_recorder
         self.reflect_enabled = bool(reflect_enabled)
-        self.idempotency_ledger = idempotency_ledger
+        if idempotency_ledger is None:
+            from .reflect import IdempotencyLedger as _Ledger
+            idempotency_ledger=_Ledger()
+        self.idempotency_ledger=idempotency_ledger
         self.budget = budget
         self.steer_queue = steer_queue
         self.circuit_breaker = circuit_breaker
@@ -451,7 +488,11 @@ class Agent:
         self.browser_session = browser_session
         self._browser_owned = False
         self.vision_enabled = bool(vision_enabled)
-        self._preapproved = set()
+        self._preapproved = {}   # key -> (expiry, step_index)
+        self._clipboard_memory = None
+        self._clipboard_at = 0.0
+        self._step_index = 0
+        self._run_generation = 0
         # Modes and live-run controls. Guide never acts, background
         # only uses element actions in the bound app, drive is the
         # ordinary pointer and keyboard path. The mode gate is
@@ -486,8 +527,13 @@ class Agent:
 
     # -- helpers ---------------------------------------------------------
     def _emit(self, kind, **fields):
-        self.log.event(kind, **fields)
-        self.on_event(kind, **fields)
+        # Choke point: log and live event consumers both get the
+        # scrubbed form. Typed text, MCP arguments, cells and
+        # clipboard content never leave here raw.
+        scrubbed = scrub_for_log(fields)
+        if self.log is not None:
+            self.log.event(kind, **scrubbed)
+        self.on_event(kind, **scrubbed)
 
     def _is_cancelled(self):
         """True when this run has been force-cleared by the server
@@ -501,7 +547,41 @@ class Agent:
         if self.kill.is_tripped() or self._is_cancelled():
             raise StepFailure("stopped by user")
 
+    def _foreground_denied(self):
+        """Denied app/window in the foreground, or None. Checked
+        before screenshots, OCR, coordinate input and untargeted
+        typing. Unknown focus is reported by callers that need
+        certainty."""
+        try:
+            title = self.d.active_window_title()
+        except Exception:
+            title = None
+        if title and (is_denied_app(title)
+                      or any(d in title.lower()
+                             for d in self.denied_apps)):
+            return title
+        try:
+            obs = self.d.observe()
+        except Exception:
+            return None
+        focused = self._focused_element(obs)
+        if focused is not None:
+            if is_denied_app(getattr(focused, "app", "")) or \
+                    is_denied_app(getattr(focused, "window", "")) or \
+                    is_secure_role(getattr(focused, "role", "")):
+                return getattr(focused, "app", "") or \
+                    getattr(focused, "window", "")
+        if title:
+            owner = self._window_owner(obs, title)
+            if owner and is_denied_app(owner):
+                return owner
+        return None
+
     def _shot(self, tag):
+        if self._foreground_denied():
+            self._emit("screenshot_refused",
+                       reason="denied app in foreground")
+            return None
         return self.log.screenshot(tag)
 
     def _driver_platform(self):
@@ -571,16 +651,10 @@ class Agent:
         if risk.denied:
             raise StepFailure(
                 "refused: " + "; ".join(risk.reasons))
-        # The floor that overrides a free-run autonomy category is
-        # the risky-target floor (Delete, Send, Submit, Pay and
-        # friends as the named target). Other scored risk is
-        # reported and left to the autonomy policy the user set,
-        # so a category they deliberately freed still runs.
-        risky_target = risk.floor_applied and any(
-            "risky target name" in reason
-            for reason in risk.reasons)
+        # Risk at or above the threshold confirms. The score is
+        # not advisory and no autonomy level overrides it.
         needs = decision["status"] == "needs_confirmation" \
-            or risky_target
+            or risk.requires_confirmation
         return needs, self.risk_last
 
     def press_escape(self):
@@ -603,8 +677,7 @@ class Agent:
     def _release_held(self):
         try:
             self.d.release_all()
-        except Exception:
-            pass
+        except Exception as exc: log.warning('release held failed: %s',exc)
         self._held.clear()
 
     def feed_takeover_mouse(self, x, y, button=False, wheel=False):
@@ -721,8 +794,7 @@ class Agent:
         try:
             self.planner.extra_context = \
                 self._planner_extra_context(goal)
-        except Exception:
-            pass  # a planner without the attribute plans as before
+        except Exception as exc: log.warning("planner context not applied: %s",exc)
 
     def _vision_fallback(self, obs):
         """When the accessibility tree is empty, read the screen
@@ -731,6 +803,10 @@ class Agent:
         When OCR is unavailable the observation is returned as it
         was and the reason is logged; nothing is invented."""
         if not self.vision_enabled or getattr(obs, "elements", None):
+            return obs
+        if self._foreground_denied():
+            self._emit("vision_fallback_refused",
+                       reason="denied app in foreground")
             return obs
         from .vision import (VisionUnavailable, build_marks, run_ocr)
         shot = None
@@ -756,8 +832,7 @@ class Agent:
         obs.texts = dict(obs.texts or {})
         obs.texts["vision (OCR)"] = "\n".join(
             m.label for m in marks)
-        self._emit("vision_fallback", marks=len(marks),
-                   labels=[m.label for m in marks[:20]])
+        self._emit("vision_fallback", marks=len(marks))
         return obs
 
     @staticmethod
@@ -790,9 +865,17 @@ class Agent:
             def check(self, inner_step, description="",
                       requires_confirmation=None):
                 key = agent._approval_key(inner_step)
-                if key is not None and key in agent._preapproved:
-                    agent._preapproved.discard(key)
-                    return True
+                entry = agent._preapproved.pop(key, None) \
+                    if key is not None else None
+                if entry is not None:
+                    expiry, step_index, generation = entry
+                    if time.time() <= expiry and \
+                            step_index == agent._step_index and \
+                            generation == agent._run_generation and \
+                            step_denial_reason(inner_step) is None \
+                            and not agent.kill.is_tripped() \
+                            and not agent._is_cancelled():
+                        return True
                 return agent.gate.check(
                     inner_step, description,
                     requires_confirmation=requires_confirmation)
@@ -834,9 +917,7 @@ class Agent:
     def _observe_quiet(self):
         try:
             return self.d.observe()
-        except Exception:
-            return None
-
+        except Exception as exc: log.warning("quiet observe failed: %s",exc); return None
     def _record_demonstration(self, step, ok, detail, before, after,
                               confirmed=None):
         if self.demonstration_recorder is None:
@@ -882,6 +963,8 @@ class Agent:
         input_tokens = estimate_tokens(
             f"{effective_goal}\n{summary}\n{history or ''}")
         model = str(getattr(self.planner, "model", ""))
+        if (getattr(self.budget,"max_cost_usd",None) is not None or getattr(self.budget,"max_day_cost_usd",None) is not None) and getattr(self.planner,"cloud",False) and not self.budget.is_priced(model):
+            raise PlanError("a USD cost cap is set but no price is known for this model, so the cap cannot be enforced; refusing the paid call")
         try:
             self.budget.check(input_tokens=input_tokens,
                               output_tokens=1024, model=model)
@@ -953,7 +1036,8 @@ class Agent:
             base = self.plan_observation.elements[step["element"]]
             fresh = self.d.refind(base)
             if fresh is None:
-                raise StepFailure(f"element {step['element']} no longer present")
+                raise PreActionFailure(f"element {step['element']} no longer present")
+            self._check_element_safe(fresh, base)
             return fresh
         target = step.get("target")
         if target:
@@ -972,9 +1056,30 @@ class Agent:
                         f"({', '.join(self.denied_apps)}) are hidden "
                         "and the agent will not interact with them "
                         "(Settings, App permissions)")
-                raise StepFailure(f"no element matches target {target}")
+                raise PreActionFailure(f"no element matches target {target}")
+            self._check_element_safe(matches[nth])
             return matches[nth]
         return None
+
+    def _check_element_safe(self, el, base=None):
+        if el is None:
+            return
+        if is_denied_app(getattr(el, "app", "")) or \
+                is_denied_app(getattr(el, "window", "")):
+            raise StepFailure(
+                "DeskDora never operates a password manager or "
+                "secure prompt")
+        if is_secure_role(getattr(el, "role", "")):
+            raise StepFailure(
+                "DeskDora never reads or types into a password "
+                "field; enter the password yourself")
+        if base is not None:
+            base_app = str(getattr(base, "app", "") or "").lower()
+            fresh_app = str(getattr(el, "app", "") or "").lower()
+            if base_app and fresh_app and base_app != fresh_app:
+                raise StepFailure(
+                    "element re-resolution landed in a different "
+                    "app; refusing to act")
 
     # -- focus guard -----------------------------------------------------
     # Untargeted `type`/`key` steps deliver input to *whatever window
@@ -995,6 +1100,14 @@ class Agent:
     # focus query at all (Wayland), the guard degrades to the AT-SPI
     # focused-element check and logs when it cannot verify.
     def _pin_focus(self, app=None, window=None):
+        if app and is_denied_app(app):
+            raise StepFailure(
+                "DeskDora never operates a password manager or "
+                "secure prompt")
+        if window and is_denied_app(window):
+            raise StepFailure(
+                "DeskDora never operates a password manager or "
+                "secure prompt")
         if app:
             self.focus_app = app
         if window:
@@ -1036,10 +1149,13 @@ class Agent:
         hint = (self._launch_hint or "").lower()
         new = [e for e in obs.elements
                if e.window and e.window not in self._launch_snapshot
-               and not self._is_furniture(e)]
+               and not self._is_furniture(e)
+               and not is_denied_app(e.app)
+               and not is_denied_app(e.window)]
         hinted = [e for e in obs.elements
                   if hint and e.app and hint in e.app.lower()
-                  and not self._is_furniture(e)]
+                  and not self._is_furniture(e)
+                  and not is_denied_app(e.app)]
         focused = self._focused_element(obs)
         if focused is not None and self._is_furniture(focused):
             focused = None
@@ -1059,8 +1175,13 @@ class Agent:
         self._launch_hint = None
         return True
 
-    def _guard_focus(self):
+    def _guard_focus(self, strict=True):
         self._check_kill()
+        denied = self._foreground_denied()
+        if denied:
+            raise StepFailure(
+                "focus guard: a password manager or secure "
+                "prompt has focus; DeskDora never types there")
         # A launch since the last check may have brought up the window
         # subsequent input is meant for: adopt it before verifying.
         if self._launch_snapshot is not None:
@@ -1088,7 +1209,9 @@ class Agent:
                 # DeskDora's own window); proceed unpinned this once -
                 # the next untargeted step retries the adoption.
                 self._emit("focus_guard", result="awaiting-launch-window")
-                return
+                raise StepFailure(
+                    "focus guard: the launched app has not "
+                    "presented a window; refusing to type blind")
             # Nothing pinned yet: trust the current focus (this is the
             # state right after a launch + wait) and pin it.
             try:
@@ -1099,11 +1222,24 @@ class Agent:
             if focused is not None and self._is_furniture(focused):
                 focused = None
             if focused is not None:
+                if is_secure_role(getattr(focused, "role", "")):
+                    raise StepFailure(
+                        "focus guard: a secure field has focus; "
+                        "DeskDora never types there")
                 self._pin_focus(focused.app, focused.window)
             else:
                 title = self.d.active_window_title()
                 if title and title not in self.FURNITURE_WINDOWS:
                     self._pin_focus(window=title)
+                elif strict:
+                    raise StepFailure(
+                        "focus guard: focus cannot be verified; "
+                        "refusing to type blind")
+                else:
+                    # Ordinary shortcut keys only: denied and
+                    # secure focus were already refused above.
+                    self._emit("focus_guard",
+                               result="unverified-shortcut-key")
             return
         # Verify.  The window manager's active window is where X11
         # keystrokes actually land; an AT-SPI "focused" element can
@@ -1165,11 +1301,14 @@ class Agent:
                 f"focus guard: active window is {active!r}, expected "
                 f"{self.focus_window!r}; refusing to type blind")
         if focused is None and not active:
-            # The platform cannot tell us where focus is (e.g. Wayland
-            # without a focused AT-SPI element).  Proceed, but leave a
-            # trace that this step's focus was not verified.
+            # Unknown focus fails closed for typing and keys. It
+            # could be a secure prompt the observation filtered.
             self._emit("focus_guard", result="unverified",
                        app=self.focus_app, window=self.focus_window)
+            if strict:
+                raise StepFailure(
+                    "focus guard: focus cannot be verified; "
+                    "refusing to type blind")
 
     def _try_refocus(self):
         """Raise the intended window and give the desktop a moment
@@ -1226,6 +1365,10 @@ class Agent:
         this stated refusal, never a silent workaround."""
         if not app_name:
             return
+        if is_denied_app(str(app_name)):
+            raise StepFailure(
+                "DeskDora never operates a password manager or "
+                "secure prompt")
         low = str(app_name).lower()
         for denied in self.denied_apps:
             if denied in low:
@@ -1255,7 +1398,7 @@ class Agent:
             self._launch_hint = _launch_app_hint(step["command"])
             self._check_kill()
             self.d.launch(step["command"])
-            return f"launched {step['command']}"
+            return "launched the app"
         if action in ("click", "double_click"):
             el = self._resolve(step)
             self._check_app_allowed(getattr(el, "app", None))
@@ -1275,8 +1418,12 @@ class Agent:
                 self.d.click(cx, cy)
             else:
                 self.d.double_click(cx, cy)
-            return f"clicked {el.role} '{el.name}' at {cx},{cy}"
+            return f"clicked {el.role} at {cx},{cy}"
         if action == "click_at":
+            if self._foreground_denied():
+                raise StepFailure(
+                    "DeskDora never operates a password manager "
+                    "or secure prompt")
             x, y = int(step["x"]), int(step["y"])
             self.last_target = {"role": "point", "name": f"{x},{y}",
                                 "bounds": [x - 12, y - 12, 24, 24]}
@@ -1299,9 +1446,12 @@ class Agent:
                 self._guard_focus()
             self._check_kill()
             self.d.type_text(step["text"])
-            return f"typed {step['text'][:40]!r}"
+            return f"typed {len(step['text'])} chars"
         if action == "key":
-            self._guard_focus()
+            combo = str(step["key"]).lower()
+            self._guard_focus(strict=any(
+                k in combo for k in
+                ("return", "enter", "delete", "backspace")))
             self._check_kill()
             self.d.key(step["key"])
             return f"key {step['key']}"
@@ -1325,8 +1475,8 @@ class Agent:
             if m:
                 value = m.group(1) if m.groups() else m.group(0)
                 self.answers[step.get("name", "answer")] = value.strip()
-                return f"extracted {step.get('name')} = {value.strip()!r}"
-            raise StepFailure(f"extract pattern not found: {step['pattern']}")
+                return f"extracted {len(value.strip())} chars"
+            raise StepFailure("extract pattern not found")
         if action == "read_clipboard":
             try:
                 text = self.d.read_clipboard()
@@ -1335,7 +1485,10 @@ class Agent:
             if not text.strip():
                 raise StepFailure("clipboard is empty")
             cleaned, truncated = clean_clipboard_text(text)
-            self.answers[step.get("name", "clipboard")] = cleaned
+            # Memory only, for the immediate confirmed purpose
+            # (build_sheet). Never answers, log, status or export.
+            self._clipboard_memory = cleaned
+            self._clipboard_at = time.time()
             self._emit("clipboard", chars=len(cleaned),
                        truncated=truncated)
             return (f"read {len(cleaned)} chars from clipboard"
@@ -1352,20 +1505,24 @@ class Agent:
                 result = self.mcp_manager.call_tool(
                     step["server"], step["tool"],
                     step.get("arguments") or {},
-                    gate=self._gate_for(step))
+                    gate=self._gate_for(step),
+                    kill_check=lambda: self.kill.is_tripped()
+                    or self._is_cancelled())
             except McpError as exc:
                 raise StepFailure(f"MCP tool call failed: {exc}") \
                     from exc
+            result_text = str(result.get("text", ""))
             self._emit("mcp_tool_result", server=step["server"],
                        tool=step["tool"],
                        is_error=bool(result.get("is_error")),
-                       text=str(result.get("text", ""))[:2000])
+                       chars=len(result_text))
             if result.get("is_error"):
                 raise StepFailure(
-                    f"MCP tool {step['tool']} reported an error: "
-                    f"{str(result.get('text', ''))[:300]}")
+                    f"MCP tool {step['tool']} reported an error")
+            # Result text is untrusted and may carry secrets. It
+            # is kept only scrubbed, never raw in answers/status.
             self.answers[step.get("name") or "mcp_result"] = \
-                result.get("text", "")
+                scrub_secrets(result_text)[:4000]
             return (f"called MCP tool {step['tool']} on "
                     f"{step['server']}")
         if action == "browser_goto":
@@ -1391,9 +1548,8 @@ class Agent:
                     f"{describe_step(step)}")
             title = result.get("title", "") if isinstance(
                 result, dict) else ""
-            self._emit("browser_goto", url=step["url"], title=title)
-            return f"opened {step['url']} in the browser" + (
-                f" ({title})" if title else "")
+            self._emit("browser_goto", url=step["url"])
+            return f"opened {scrub_url(str(step['url']))} in the browser"
         if action == "build_sheet":
             return self._build_sheet(step)
         return self._exec_extended(step)
@@ -1480,18 +1636,38 @@ class Agent:
                     raise StepFailure(
                         f"task list update failed: {exc}") from exc
             self._emit("task", action_name=action, text=text)
-            return f"{action.replace('_', ' ')}: {text}"
+            return action.replace("_", " ")
         if action == "inspect":
             obs = self.d.observe()
             self.plan_observation = obs
             summary = obs.summary_for_planner()
-            self.answers[step.get("name", "inspect")] = summary
+            self.answers[step.get("name", "inspect")] = \
+                scrub_secrets(summary)[:4000]
             return f"inspected {len(obs.elements)} elements"
         if action == "copy_region":
+            if self._foreground_denied():
+                raise StepFailure(
+                    "DeskDora never captures a password manager "
+                    "or secure prompt")
             from . import actions as _actions
+            prior = None
+            try:
+                prior = self.d.read_clipboard()
+            except Exception:
+                prior = None
             _actions.copy_region_to_clipboard(
                 int(step.get("x", 0)), int(step.get("y", 0)),
                 int(step.get("w", 0)), int(step.get("h", 0)))
+            # The region was confirmed for immediate use. Restore
+            # the prior clipboard so a sensitive capture does not
+            # persist in clipboard history, when the driver can
+            # write it back.
+            writer = getattr(self.d, "write_clipboard", None)
+            if prior is not None and callable(writer):
+                try:
+                    writer(prior)
+                except Exception:
+                    pass
             return "copied the region to the clipboard"
         # Pointer verbs (drive mode).
         if action == "move":
@@ -1506,6 +1682,10 @@ class Agent:
                 self._check_app_allowed(getattr(el, "app", None))
                 x, y = el.center
             else:
+                if self._foreground_denied():
+                    raise StepFailure(
+                        "DeskDora never operates a password "
+                        "manager or secure prompt")
                 x, y = self._pointer_xy(step)
             self.last_target = {"role": "point", "name": f"{x},{y}",
                                 "bounds": [x - 12, y - 12, 24, 24]}
@@ -1521,6 +1701,10 @@ class Agent:
                     button=step.get("button", "left"))
             return f"{action.replace('_', ' ')} at {x},{y}"
         if action == "drag":
+            if self._foreground_denied():
+                raise StepFailure(
+                    "DeskDora never operates a password manager "
+                    "or secure prompt")
             self.d.drag(int(step["x1"]), int(step["y1"]),
                         int(step["x2"]), int(step["y2"]),
                         button=step.get("button", "left"),
@@ -1536,12 +1720,13 @@ class Agent:
                 self._held.discard(("key", step["key"]))
             elif action == "hold_button":
                 x, y = self._pointer_xy(step)
-                self.d.hold_button(x, y, step.get("button", "left"))
+                self.d.hold_button(button=step.get("button", "left"),
+                                   x=x, y=y)
                 self._held.add(("button", step.get("button", "left")))
             elif action == "release_button":
                 x, y = self._pointer_xy(step)
                 self.d.release_button(
-                    x, y, step.get("button", "left"))
+                    button=step.get("button", "left"), x=x, y=y)
                 self._held.discard(
                     ("button", step.get("button", "left")))
             else:
@@ -1557,14 +1742,13 @@ class Agent:
             if el is None:
                 raise StepFailure(f"{action} needs an element")
             self._check_app_allowed(getattr(el, "app", None))
-            if self.mode == "background" and self.bound_app \
-                    and str(getattr(el, "app", "")).lower() \
-                    not in str(self.bound_app).lower() \
-                    and str(self.bound_app).lower() \
-                    not in str(getattr(el, "app", "")).lower():
-                raise StepFailure(
-                    "that element belongs to a different app than "
-                    "the one bound for background mode")
+            if self.mode == "background":
+                from .modes import _same_app
+                if not self.bound_app or not _same_app(
+                        getattr(el, "app", None), self.bound_app):
+                    raise StepFailure(
+                        "that element belongs to a different app "
+                        "than the one bound for background mode")
             self.last_target = el.to_dict()
             self._emit("target", element=el.to_dict())
             self._check_kill()
@@ -1577,7 +1761,7 @@ class Agent:
                     self.d.activate_window(
                         getattr(el, "window", ""))
                     self.d.click(*el.center)
-                return f"pressed {el.role} '{el.name}'"
+                return f"pressed {el.role}"
             if action == "focus_element":
                 if background:
                     self.d.focus_element(el)
@@ -1587,7 +1771,7 @@ class Agent:
                     self.d.click(*el.center)
                 self._pin_focus(getattr(el, "app", None),
                                 getattr(el, "window", None))
-                return f"focused {el.role} '{el.name}'"
+                return f"focused {el.role}"
             if action in ("type_element", "set_value"):
                 if background or action == "set_value":
                     self.d.set_value(el, step.get("text", ""))
@@ -1597,7 +1781,7 @@ class Agent:
                     self.d.click(*el.center)
                     time.sleep(0.25)
                     self.d.type_text(step.get("text", ""))
-                return f"set text in {el.role} '{el.name}'"
+                return f"set text in {el.role}"
             if action == "scroll_element":
                 direction = step.get("direction", "down")
                 amount = step.get("amount", 3)
@@ -1613,13 +1797,16 @@ class Agent:
                 else:
                     self.d.scroll(el.center[0], el.center[1],
                                   direction)
-                return f"scrolled {direction} in '{el.name}'"
+                return f"scrolled {direction}"
         raise StepFailure(f"unhandled action {action}")
 
     def _build_sheet(self, step):
         """Macro: enter the clipboard table into a spreadsheet, cell by
         cell, with primitive logged sub-steps, then save via the GUI."""
-        raw = self.answers.get("table") or self.answers.get("clipboard") or ""
+        raw = self._clipboard_memory or ""
+        if raw and time.time() - self._clipboard_at > 600:
+            raw = ""
+            self._clipboard_memory = None
         rows = parse_table(raw)
         if not rows:
             raise StepFailure("no table rows found in clipboard text")
@@ -1637,7 +1824,7 @@ class Agent:
                 if value:
                     self.d.type_text(value)
                 self.d.key("Tab")
-                sub.append(f"{chr(65 + c)}{r + 1}={value}")
+                sub.append(f"{chr(65 + c)}{r + 1}")
                 self.executed += 1
                 self._check_kill()
             # End of row: Enter returns to the first tabbed column, next row
@@ -1686,12 +1873,36 @@ class Agent:
             replaces = obs.find(role="push button", name_contains="Replace")
             if replaces:
                 self._check_kill()
+                # Overwrite is its own confirmation, showing the
+                # save name and table size, never cell contents.
+                if not self.gate.check(
+                        {"action": "click",
+                         "target": {"name_contains": "Replace"}},
+                        f"Replace the existing file {save_as} "
+                        f"with a {len(rows)} row by {width} "
+                        "column table?",
+                        requires_confirmation=True):
+                    raise StepFailure(
+                        "confirmation denied for replacing "
+                        f"{save_as}")
                 self.d.click(*replaces[0].center)
                 time.sleep(0.8)
         else:
             replaces = obs.find(role="push button", name_contains="Replace")
             if replaces:
                 self._check_kill()
+                # Overwrite is its own confirmation, showing the
+                # save name and table size, never cell contents.
+                if not self.gate.check(
+                        {"action": "click",
+                         "target": {"name_contains": "Replace"}},
+                        f"Replace the existing file {save_as} "
+                        f"with a {len(rows)} row by {width} "
+                        "column table?",
+                        requires_confirmation=True):
+                    raise StepFailure(
+                        "confirmation denied for replacing "
+                        f"{save_as}")
                 self.d.click(*replaces[0].center)
                 time.sleep(0.8)
         # Verify the save actually produced the file - never assume.
@@ -1717,6 +1928,7 @@ class Agent:
                 f"spreadsheet save could not be verified: {save_as} "
                 "not found in cwd, home, or Downloads after the save "
                 "attempt")
+        self._clipboard_memory = None
         return (f"entered {len(rows)}x{width} table and saved as "
                 f"{save_as} (verified)")
 
@@ -1735,6 +1947,21 @@ class Agent:
         context before, so both rules were dead code on the live
         path (the C3 sub-gap)."""
         candidates = []
+        # Actual foreground first: plan signals cannot override
+        # where input will really land.
+        try:
+            obs = self.d.observe()
+            focused = self._focused_element(obs)
+            if focused is not None and getattr(focused, "app", ""):
+                candidates.append(str(focused.app))
+            title = self.d.active_window_title()
+            if title:
+                owner = self._window_owner(obs, title)
+                if owner:
+                    candidates.append(str(owner))
+                candidates.append(str(title))
+        except Exception:
+            pass
         target = step.get("target")
         if isinstance(target, dict) and target.get("app_contains"):
             candidates.append(str(target["app_contains"]))
@@ -1872,19 +2099,43 @@ class Agent:
                     self.d.scroll(cx, cy, "down")
                     self.d.scroll(cx, cy, "up")
                     strategy = "scroll into view + fresh match"
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log.warning('suppressed error in agent: %s',_exc)
         else:
             strategy = "retry after re-observing"
         try:
-            self.d.observe()
+            obs = self.d.observe()
+            confirmed = getattr(self, "_confirmed_target_name", "")
+            if confirmed and step.get("target"):
+                names = [(e.name or e.label or "")
+                         for e in getattr(obs, "elements", [])]
+                if confirmed not in names:
+                    return False, ("recovered target identity changed; "
+                                   "confirmation is required again"), strategy
+            # Recovery re-gates. A step that partly succeeded and
+            # then failed verification must not repeat a send,
+            # pay, delete or submit on the first approval.
+            from .safety import classify_step
+            if classify_step(step) == "destructive":
+                if not self.gate.check(
+                        step,
+                        "Retry this step? It may have partly "
+                        "succeeded before it failed: "
+                        + describe_step(step),
+                        requires_confirmation=True):
+                    return False, "recovery confirmation denied", \
+                        strategy
             detail = self._exec_and_verify(step)
             return True, detail, strategy
-        except StepFailure as exc2:
+        except Exception as exc2:
+            log.warning("recovery failed: %s", exc2)
             return False, f"{strategy} also failed: {exc2}", strategy
 
     def _exec_and_verify(self, step):
         self._check_kill()
+        if self.idempotency_ledger is None and is_write_step(step):
+            from .reflect import IdempotencyLedger
+            self.idempotency_ledger = IdempotencyLedger()
         if self.idempotency_ledger is not None \
                 and is_write_step(step):
             # Exactly-once writes: the intent is recorded before
@@ -1920,8 +2171,7 @@ class Agent:
             names = " ".join(e.name for e in obs2.elements)
             if step["expect_text"] not in joined \
                     and step["expect_text"] not in names:
-                raise StepFailure(
-                    f"expected to see {step['expect_text']!r} after step")
+                raise PostActionFailure(f"expected to see {step['expect_text']!r} after step; the action already ran and will not be repeated")
         return detail
 
     def run(self, goal):
@@ -1951,8 +2201,7 @@ class Agent:
                 return self.execute_plan(
                     goal, [step, {"action": "done",
                                   "answer": "Done."}])
-        if self.streaming and self.budget is None and hasattr(
-                self.planner, "plan_stream"):
+        if self.streaming and hasattr(self.planner,"plan_stream"):
             return self._run_streaming(goal)
         try:
             plan = self.build_plan(goal)
@@ -1970,60 +2219,48 @@ class Agent:
         self._emit("plan", steps=plan, planner_mode=self.planner_mode)
         return self.execute_plan(goal, plan)
 
-    def _run_streaming(self, goal):
-        """Execute validated steps as the planner streams them.
-        Each step goes through execute_plan, so mode, risk,
-        autonomy and confirmation checks are identical to the
-        whole-plan path; a refused or failed step stops the
-        stream instead of letting later steps run past it."""
+    def _run_streaming(self,goal):
         try:
-            obs = self._observe_for_plan(goal)
-        except StepFailure as exc:
-            status = "killed" if "stopped by user" in str(exc) \
-                else "failed"
-            self.log.finish(status, reason=str(exc))
-            return {"status": status, "reason": str(exc),
-                    "answers": {}, "steps_executed": 0}
-        self._emit("plan_stream_start",
-                   planner_mode=self.planner_mode, mode=self.mode)
-        index = 0
-        think_started = time.monotonic()
-        try:
-            for step in self.planner.plan_stream(goal, obs):
-                validate_plan([step],
-                              element_count=len(obs.elements)
-                              if hasattr(self.planner, "model")
-                              else None)
-                self.timing.record(
-                    f"step{index}",
-                    think=(time.monotonic() - think_started)
-                    * 1000)
-                think_started = time.monotonic()
-                if step["action"] == "done":
-                    return self.execute_plan(
-                        goal, [step], index_offset=index)
-                if step["action"] == "fail":
-                    return self.execute_plan(
-                        goal, [step], index_offset=index)
-                result = self.execute_plan(
-                    goal, [step], finalize=False,
-                    index_offset=index, allow_replan=False)
-                index += 1
-                if result["status"] != "success":
-                    return self.execute_plan(
-                        goal, [{"action": "fail",
-                                "reason": result.get("reason")
-                                or "step failed"}],
-                        index_offset=index)
+            obs=self._observe_for_plan(goal)
+            self._drain_steering(); self._apply_planner_context(goal)
+            # Charge the model call before streaming starts.
+            if self.budget is not None and hasattr(self.planner,"model"):
+                from .planning import BudgetExceeded
+                model=str(getattr(self.planner,"model",""))
+                if (getattr(self.budget,"max_cost_usd",None) is not None or getattr(self.budget,"max_day_cost_usd",None) is not None) and getattr(self.planner,"cloud",False) and not self.budget.is_priced(model):
+                    raise PlanError("a USD cost cap is set but no price is known for this model, so the cap cannot be enforced; refusing the paid call")
+                input_tokens=estimate_tokens(f"{goal}\n{obs.summary_for_planner() if obs else ''}")
+                try:
+                    self.budget.check(input_tokens=input_tokens,output_tokens=1024,model=model)
+                    charge=self.budget.charge(label="plan_stream",model=model,input_tokens=input_tokens,output_tokens=1024)
+                except BudgetExceeded as exc:
+                    self._emit("budget",decision="refused",error=str(exc)); raise PlanError(str(exc)) from exc
+                self._emit("budget",decision="charged",totals=charge["totals"])
         except PlanError as exc:
-            self._emit("plan_failed", error=str(exc))
-            return self.execute_plan(
-                goal, [{"action": "fail",
-                        "reason": f"planning failed: {exc}"}],
-                index_offset=index)
-        return self.execute_plan(
-            goal, [{"action": "done", "answer": "Done."}],
-            index_offset=index)
+            self._emit("plan_failed",error=str(exc)); self.log.finish("failed",reason=f"planning failed: {exc}")
+            return {"status":"failed","reason":f"planning failed: {exc}","answers":{},"steps_executed":0}
+        except StepFailure as exc:
+            status="killed" if "stopped by user" in str(exc) else "failed"; self.log.finish(status,reason=str(exc))
+            return {"status":status,"reason":str(exc),"answers":{},"steps_executed":0}
+        self._emit("plan_stream_start",planner_mode=self.planner_mode,mode=self.mode)
+        index=0; think_started=time.monotonic(); deadline=think_started+600; total_bytes=0
+        try:
+            with contextlib.closing(self.planner.plan_stream(goal,obs)) as stream:
+                for step in stream:
+                    if time.monotonic()>deadline: raise PlanError("planner stream timed out")
+                    total_bytes+=len(_json.dumps(step,default=str))
+                    if total_bytes>4*1024*1024 or index>self.max_steps: raise PlanError("planner stream too large")
+                    validate_plan([step],element_count=len(obs.elements) if hasattr(self.planner,"model") else None)
+                    self.timing.record(f"step{index}",think=(time.monotonic()-think_started)*1000); think_started=time.monotonic()
+                    if step["action"] in ("done","fail"):
+                        return self.execute_plan(goal,[step],index_offset=index)
+                    result=self.execute_plan(goal,[step],finalize=False,index_offset=index,allow_replan=False); index+=1
+                    if result["status"]!="success":
+                        return self.execute_plan(goal,[{"action":"fail","reason":result.get("reason") or "step failed"}],index_offset=index)
+        except PlanError as exc:
+            self._emit("plan_failed",error=str(exc))
+            return self.execute_plan(goal,[{"action":"fail","reason":f"planning failed: {exc}"}],index_offset=index)
+        return self.execute_plan(goal,[{"action":"done","answer":"Done."}],index_offset=index)
 
     def execute_plan(self, goal, plan, skip=frozenset(),
                      finalize=True, index_offset=0,
@@ -2034,6 +2271,8 @@ class Agent:
         engine, not in any UI."""
         status, answer, reason = "failed", None, ""
         self._recovered = set()
+        self._run_generation += 1
+        self._preapproved.clear()
         self._current_goal = goal
         try:
             replans = 1 if allow_replan and hasattr(
@@ -2041,6 +2280,7 @@ class Agent:
             i = 0
             while i < len(plan):
                 step = plan[i]
+                self._step_index = i + index_offset
                 self._check_kill()
                 self._drain_steering()
                 self._current_occurrence = sum(
@@ -2082,13 +2322,9 @@ class Agent:
                                error=str(exc))
                     status, reason = "blocked", str(exc)
                     break
-                # Safety gate: the per-category autonomy policy
-                # decides - deny (category set to never), confirm
-                # (ask the human through the gate), or allow (safe
-                # step, or a significant step in a free-run category,
-                # which is logged as an auto-approval).  With no
-                # policy configured this is exactly the pre-v3.0
-                # behaviour: destructive steps confirm, safe steps run.
+                # Safety gate: autonomy can only deny (never) or
+                # confirm. Significant steps always reach a human;
+                # there is no free-run level.
                 confirmed = None
                 decision, category, significant = autonomy_evaluate(
                     self.autonomy, step,
@@ -2114,17 +2350,25 @@ class Agent:
                         step, desc, requires_confirmation=True)
                     confirmed = bool(approved)
                     if approved:
-                        key = self._approval_key(step)
+                        self._confirmed_target_name=str((step.get("target") or {}).get("exact_name") or (step.get("target") or {}).get("name_contains") or "")
+                        key=self._approval_key(step)
                         if key is not None:
-                            self._preapproved.add(key)
+                            self._preapproved[key] = (
+                                time.time() + 120,
+                                self._step_index,
+                                self._run_generation)
                     self._emit("confirmation", step=step, approved=approved)
                     if not approved:
                         status = "blocked"
                         reason = f"confirmation denied for: {desc}"
                         break
                 elif significant:
-                    self._emit("autonomy", step=step, category=category,
-                               decision="auto-approved")
+                    # Unreachable by construction (significant
+                    # always confirms); fail closed if a future
+                    # policy change reopens it.
+                    raise StepFailure(
+                        "significant step reached execution "
+                        "without confirmation")
                 self._emit("step_start", index=i, step=step)
                 before_obs = self._observe_quiet() \
                     if self._needs_observation() else None
@@ -2153,10 +2397,8 @@ class Agent:
                             {"index": i, **verdict.to_dict()})
                         self._emit("reflection", index=i,
                                    **verdict.to_dict())
-                        if verdict.status == "failed":
-                            raise StepFailure(
-                                "reflection verdict failed: "
-                                + "; ".join(verdict.reasons))
+                        if verdict.status=="failed":
+                            raise PostActionFailure("reflection verdict failed: "+"; ".join(verdict.reasons)+"; the action already ran and will not be repeated")
                     self.executed += 1
                     shot = self._shot(f"step{i}")
                     self._emit("step_result", index=i, ok=True,
@@ -2178,14 +2420,12 @@ class Agent:
                             status, reason = "failed", str(exc)
                             break
                 except StepFailure as exc:
+                    self._preapproved.clear()
                     # Failure self-recovery: exactly ONE alternative
                     # attempt (re-observe + a different approach),
                     # logged in the open.  A second failure ends
                     # the step exactly as it always has.
-                    if self.recovery_enabled and i not in self._recovered \
-                            and not self._is_cancelled() \
-                            and not str(exc).startswith(
-                                "exactly-once ledger:"):
+                    if self.recovery_enabled and i not in self._recovered and getattr(exc,"recoverable",True) and not self._is_cancelled() and not str(exc).startswith("exactly-once ledger:") and not (is_write_step(step) and self.idempotency_ledger is None):
                         self._recovered.add(i)
                         ok, rdetail, strategy = \
                             self._attempt_recovery(step, exc)
@@ -2228,9 +2468,7 @@ class Agent:
                             self._emit("circuit_breaker", index=i,
                                        error=str(breaker_exc))
                             raise StepFailure(str(breaker_exc))
-                    if replans > 0 and not self._is_cancelled() \
-                            and not str(exc).startswith(
-                                "exactly-once ledger:"):
+                    if replans>0 and getattr(exc,"recoverable",True) and not self._is_cancelled() and not str(exc).startswith("exactly-once ledger:"):
                         replans -= 1
                         self._emit("replan", after_step=i, error=str(exc))
                         obs = self.d.observe()
@@ -2293,11 +2531,13 @@ class Agent:
                 and self.browser_session is not None:
             try:
                 self.browser_session.close()
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in agent: %s',_exc)
             self.browser_session = None
             self._browser_owned = False
         if finalize:
+            self._clipboard_memory = None
+            self._preapproved.clear()
             self._release_held()
             self.log.finish(status, answer=answer, reason=reason,
                             answers=self.answers,

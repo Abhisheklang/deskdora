@@ -426,12 +426,14 @@ class ElementTable:
     _next_version = 0
 
     def __init__(self, elements, frame_seq=None, limit=200,
-                 version=None):
+                 version=None, ttl_seconds=120):
         if version is None:
             ElementTable._next_version += 1
             version = ElementTable._next_version
         self.version = int(version)
         self.frame_seq = frame_seq
+        self.created_at = time.time()
+        self.ttl_seconds = float(ttl_seconds)
         self.limit = int(limit)
         self.redacted = 0
         kept = []
@@ -452,8 +454,15 @@ class ElementTable:
             get = el.get
         else:
             get = lambda name, default=None: getattr(el, name, default)  # noqa: E731
+        from .safety import is_denied_app, is_secure_role
         role = str(get("role", "") or "")
-        if role.lower() in SECURE_ROLES or get("secure"):
+        if is_secure_role(role) or get("secure"):
+            return None
+        # Denied-app rows never enter the table, whoever supplied
+        # them: a backend or client dict cannot smuggle vault
+        # item names through this choke point.
+        if is_denied_app(str(get("app", "") or "")) or \
+                is_denied_app(str(get("window", "") or "")):
             return None
         row = {
             "role": role,
@@ -466,13 +475,29 @@ class ElementTable:
             "editable": bool(get("editable", False)),
             "enabled": bool(get("sensitive", get("enabled", True))),
         }
-        text = get("text", "")
-        if text and role.lower() not in SECURE_ROLES:
-            row["text"] = str(text)[:200]
+        # Element text is content, not identity. It is not
+        # carried in the table at all.
         return row
 
-    def resolve(self, number, table_version=None, frame_seq=None):
-        """The element for a number, or StaleTargetError."""
+    def resolve(self, number, table_version=None, frame_seq=None,
+                mutating=True):
+        """The element for a number, or StaleTargetError.
+        Mutating refs must prove freshness: table version and
+        frame (when the table has one) are required, and the
+        table expires."""
+        if time.time() - self.created_at > self.ttl_seconds:
+            raise StaleTargetError(
+                "element table expired; observe again and use "
+                "the new numbers.")
+        if mutating and table_version is None:
+            raise StaleTargetError(
+                "mutating element refs need the table_version "
+                "from observe; stale numbers are refused.")
+        if mutating and self.frame_seq is not None and \
+                frame_seq is None:
+            raise StaleTargetError(
+                "mutating element refs need the frame_seq from "
+                "observe; stale numbers are refused.")
         if table_version is not None \
                 and int(table_version) != self.version:
             raise StaleTargetError(

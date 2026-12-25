@@ -28,11 +28,15 @@ import hashlib
 import json
 import os
 import threading
+import tempfile
+import logging
 import time
 from dataclasses import dataclass, field
 
 from .autonomy import categorise_step
 from .safety import classify_step
+
+log=logging.getLogger(__name__)
 
 MAX_CRITIC_ATTEMPTS = 5
 MAX_BEST_OF_N = 5
@@ -402,8 +406,8 @@ def score_plan(plan, denied_apps=()):
         if action == "wait":
             try:
                 waits += float(step.get("seconds", 1))
-            except (TypeError, ValueError):
-                pass
+            except (TypeError, ValueError) as _exc:
+                log.warning('suppressed error in reflect: %s',_exc)
         key = canonical_json(step)
         if key in seen and action not in ("wait",):
             duplicates += 1
@@ -580,15 +584,15 @@ class IdempotencyLedger:
             return
         directory = os.path.dirname(os.path.abspath(self.path))
         os.makedirs(directory, exist_ok=True)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w") as fh:
-            json.dump({"entries": self._entries}, fh, indent=1,
-                      sort_keys=True)
+        fd,tmp=tempfile.mkstemp(dir=directory,prefix=".ledger-",suffix=".tmp")
         try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
-        os.replace(tmp, self.path)
+            os.fchmod(fd,0o600)
+            with os.fdopen(fd,"w") as fh: json.dump({"entries":self._entries},fh,indent=1,sort_keys=True); fh.flush(); os.fsync(fh.fileno())
+            os.replace(tmp,self.path)
+        except BaseException:
+            try: os.unlink(tmp)
+            except OSError: pass
+            raise
 
     def status(self, key):
         with self._lock:
@@ -626,7 +630,17 @@ class IdempotencyLedger:
         try:
             result = write()
         except BaseException as exc:
+            if getattr(exc,"pre_action",False):
+                with self._lock:
+                    self._entries.pop(key,None); self._save()
+                raise
             with self._lock:
+                if getattr(exc, "not_performed", False):
+                    # Failed before acting: release the entry so
+                    # recovery can make the one real attempt.
+                    del self._entries[key]
+                    self._save()
+                    raise
                 entry = self._entries[key]
                 entry["status"] = "unknown"
                 entry["error"] = f"{type(exc).__name__}: {exc}"

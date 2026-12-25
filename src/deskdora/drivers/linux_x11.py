@@ -88,7 +88,7 @@ class LinuxX11Driver(DesktopDriver):
     def hold_button(self, button="left", x=None, y=None):
         actions.hold_button(button, x=x, y=y)
 
-    def release_button(self, button="left"):
+    def release_button(self, button="left", x=None, y=None):
         actions.release_button(button)
 
     def release_all(self):
@@ -107,11 +107,28 @@ class LinuxX11Driver(DesktopDriver):
         return actions.screenshot(path)
 
     def read_clipboard(self):
-        res = subprocess.run(["xclip", "-o", "-selection", "clipboard"],
-                             capture_output=True, text=True, timeout=15)
-        if res.returncode != 0:
-            raise DriverError(f"xclip failed: {res.stderr.strip()}")
-        return res.stdout
+        proc = subprocess.Popen(
+            ["xclip", "-o", "-selection", "clipboard"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True)
+        try:
+            out = proc.stdout.read(20001)
+            if len(out) > 20000:
+                proc.kill()
+                return out[:20000]
+            proc.wait(timeout=15)
+        except Exception as exc:
+            proc.kill()
+            raise DriverError(f"xclip failed: {exc}")
+        if proc.returncode != 0:
+            raise DriverError("xclip failed")
+        return out
+
+    def write_clipboard(self, text):
+        subprocess.run(
+            ["xclip", "-selection", "clipboard"],
+            input=str(text), text=True, timeout=15, check=True)
+        return True
 
     def active_window_title(self):
         return actions.active_window_title()

@@ -29,8 +29,13 @@ from deskdora.agent import Agent
 from deskdora.audit import RunLog
 from deskdora.drivers.base import DesktopDriver
 from deskdora.perception import Observation
-from deskdora.safety import AllowList, ConfirmationGate, KillSwitch, approve_all
+from deskdora.safety import AllowList, ConfirmationGate, KillSwitch
 
+
+
+def approve_all(step, description=""):
+    """Test-only human fake. Production has no approve-all."""
+    return True
 
 class FakeDriver(DesktopDriver):
     """Records every dispatch.  With block_first_key=True the first

@@ -1,11 +1,13 @@
 #!/bin/sh
-# DeskDora pre-removal: stop a running service so removal is clean.
 set -e
-
 case "$1" in
   remove|deconfigure)
-    pkill -f "deskdora.cli serve" 2>/dev/null || true
+    # Stop only this install's service: match the venv interpreter
+    # path, not any process whose command line contains a string.
+    pkill -f "^/opt/deskdora/venv/bin/python -m deskdora.cli serve" 2>/dev/null || true
+    pkill -f "^/usr/bin/deskdora serve" 2>/dev/null || true
+    ;;
+  upgrade)
     ;;
 esac
-
 exit 0

@@ -29,6 +29,8 @@ read (True → the event's default tone, False → "off"), so an
 existing user's choices survive the upgrade.
 """
 from __future__ import annotations
+import logging
+log=logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------
 # The tone library: id -> (label, [(freq_hz, start_s, dur_s), ...]).
@@ -67,8 +69,10 @@ OFF = "off"
 
 # event id -> (label, default tone).  The main events sound by
 # default at a quiet volume: app opened, task started, task
-# done, problem and confirmation needed.  The chatty companion
-# events stay off until the user picks a tone for them.
+# done, problem and confirmation needed.  Phone connected and
+# command sent from phone also sound by default (link and ping),
+# so a phone action is audible at the desk; command sent from
+# desktop stays off until the user picks a tone for it.
 SOUND_EVENTS = {
     "app_opened": ("App opened", "soft"),
     "run_started": ("Task started", "tap"),
@@ -120,8 +124,8 @@ def sounds_config(config):
     if "volume" in raw:
         try:
             merged["volume"] = max(0, min(100, int(raw["volume"])))
-        except (TypeError, ValueError):
-            pass
+        except (TypeError, ValueError) as _exc:
+            log.warning('suppressed error in sounds: %s',_exc)
     for event, value in (raw.get("events") or {}).items():
         if event in merged["events"]:
             merged["events"][event] = _migrate_value(event, value)

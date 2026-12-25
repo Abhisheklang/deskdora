@@ -276,8 +276,13 @@ def test_mode_gate_guide_drive_background():
     drive = modes.ModeGate(mode="drive")
     assert drive.authorize({"verb": "scroll"})["status"] == "allow"
     risky = {"verb": "click", "target_name": "Delete file"}
-    assert drive.authorize(risky)["status"] == "needs_confirmation"
-    assert drive.authorize(risky, confirmed=True)["status"] == "allow"
+    first = drive.authorize(risky)
+    assert first["status"] == "needs_confirmation"
+    assert drive.authorize(risky, confirmed=True)["status"] == \
+        "needs_confirmation"
+    assert drive.authorize(
+        risky, confirmed=first["confirmation_token"])["status"] == \
+        "allow"
     assert drive.authorize({"verb": "launch"})["status"] == \
         "needs_confirmation"
     assert drive.authorize({"verb": "frobnicate"})["status"] == \
@@ -369,6 +374,7 @@ def test_background_session_identity_pointer_password():
     moving = FakeBackend(app, move=True)
     session = modes.BackgroundSession(moving, app)
     out = session.perform({"verb": "press_element",
+                           "target_name": "Inbox",
                            "target_app": app})
     assert out["pointer_moved"] is True and session.paused
     assert session.perform({"verb": "press_element"})["status"] == \

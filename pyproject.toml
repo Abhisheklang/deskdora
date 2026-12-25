@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deskdora"
-version = "3.9.0"
+version = "3.9.1"
 description = "Desktop agent for Linux, Windows and macOS that operates your computer from tasks you describe in your own words: accessibility-tree grounding, Ollama-powered planning on your own machine, optional cloud planners via your own API key, a phone companion that controls the desktop over your local network, confirmation before actions such as deleting or sending, and an audit log of every action."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -15,6 +15,7 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
     "python-multipart>=0.0.9",
+    "segno>=1.6",  # QR code for the phone companion address
 ]
 
 [project.optional-dependencies]
@@ -40,6 +41,21 @@ deskdora-mcp = "deskdora.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+deskdora = ["static/*", "static/fonts/*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+
+[tool.coverage.run]
+branch = true
+source = ["src/deskdora"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

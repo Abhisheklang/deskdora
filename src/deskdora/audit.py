@@ -9,6 +9,8 @@ import json
 import os
 import re
 import time
+import logging
+log=logging.getLogger(__name__)
 
 
 def _slug(text, limit=40):
@@ -19,20 +21,32 @@ def _slug(text, limit=40):
 class RunLog:
     def __init__(self, root, goal, planner_mode, source="ui"):
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        self.dir = os.path.join(root, f"{stamp}-{_slug(goal)}")
+        import hashlib as _hl
+        self.dir = os.path.join(
+            root, f"{stamp}-" + _hl.sha256(
+                str(goal).encode()).hexdigest()[:10])
         os.makedirs(self.dir, exist_ok=True)
         self.path = os.path.join(self.dir, "log.jsonl")
         self.goal = goal
         self.planner_mode = planner_mode
         self._fh = open(self.path, "a", buffering=1)
-        self._step = 0
+        self._step=0; self.audit_error=''
         self.event("run_start", goal=goal, planner_mode=planner_mode,
                    source=source)
 
     def event(self, kind, **fields):
+        # Choke point: every event is scrubbed before it is
+        # written, whatever the caller passed. Free text becomes
+        # length and hash; credential shapes are redacted.
+        from .safety import scrub_for_log
         record = {"ts": time.time(), "kind": kind}
-        record.update(fields)
-        self._fh.write(json.dumps(record) + "\n")
+        record.update(scrub_for_log(fields))
+        try:
+            self._fh.write(json.dumps(record, default=str) + "\n")
+        except Exception as exc:
+            log.warning("audit log write failed: %s", exc)
+            self.audit_error = str(exc)
+            raise
         return record
 
     def screenshot(self, tag="step"):
@@ -41,7 +55,18 @@ class RunLog:
         path = os.path.join(self.dir, name)
         try:
             from .drivers import get_driver
-            get_driver().screenshot(path)
+            from .safety import is_denied_app
+            driver = get_driver()
+            title = ""
+            try:
+                title = driver.active_window_title() or ""
+            except Exception:
+                title = ""
+            if title and is_denied_app(title):
+                self.event("screenshot_refused",
+                           reason="denied app in foreground")
+                return None
+            driver.screenshot(path)
             # Choke point: whatever driver captured it, a kept
             # screenshot carries pixels only, no metadata.
             from .actions import strip_image_metadata
@@ -57,14 +82,10 @@ class RunLog:
         # (full disk, EPERM write block) must never raise here and
         # strand the run's state - the server's finally owns the
         # state, and this method must not fight it.
-        try:
-            self.event("run_end", status=status, **fields)
-        except Exception:
-            pass
-        try:
-            self._fh.close()
-        except Exception:
-            pass
+        try: self.event("run_end",status=status,audit_error=getattr(self,"audit_error",""),**fields)
+        except Exception as exc: log.warning("audit finish write failed: %s",exc)
+        try: self._fh.close()
+        except Exception as exc: log.warning("audit close failed: %s",exc)
 
 
 def read_log(path):

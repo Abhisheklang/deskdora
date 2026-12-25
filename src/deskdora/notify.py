@@ -16,10 +16,13 @@ That part is best-effort by nature - it depends on the desktop's
 notification server - and is reported as such.
 """
 from __future__ import annotations
+import logging
 
 import shutil
 import subprocess
 import threading
+
+log=logging.getLogger(__name__)
 
 DEFAULT_NOTIFICATIONS = {
     "events": {
@@ -80,8 +83,8 @@ def _notify_send(title, body, urgency="normal", focus_action=False,
                     if wmctrl:
                         subprocess.run([wmctrl, "-a", "DeskDora"],
                                        capture_output=True, timeout=5)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in notify: %s',_exc)
         threading.Thread(target=_run_and_maybe_focus,
                          daemon=True).start()
         return True

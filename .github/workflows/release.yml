@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag (for example v3.9.0)
+        description: Release tag (for example v3.9.1)
         required: true
         type: string
 
@@ -24,7 +24,31 @@ env:
   TAG: ${{ inputs.tag }}
 
 jobs:
+  verify:
+    name: Verify tag, version and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, ref: "${{ inputs.tag }}"}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12"}
+      - name: Tag must match package version everywhere
+        run: |
+          version="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          init_version="$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('src/deskdora/__init__.py').read()).group(1))")"
+          control_version="$(awk '/^Version:/ {print $2}' packaging/control)"
+          echo "tag=$TAG pyproject=$version init=$init_version control=$control_version"
+          test "$TAG" = "v$version"
+          test "$init_version" = "$version"
+          test "$control_version" = "$version"
+      - name: Tests gate the release
+        run: |
+          pip install --require-hashes -r requirements.lock
+          pip install -e . --no-deps
+          python -m pytest tests -q
   linux-deb:
+    needs: [verify]
     name: Linux .deb
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -32,6 +56,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.tag }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -44,6 +69,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    needs: [verify]
     name: Windows executable
     runs-on: windows-latest
     timeout-minutes: 40
@@ -51,6 +77,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.tag }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -71,6 +98,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    needs: [verify]
     name: macOS Apple silicon (zip and DMG)
     runs-on: macos-latest
     timeout-minutes: 40
@@ -78,6 +106,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.tag }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -101,6 +130,7 @@ jobs:
           if-no-files-found: error
 
   macos-intel:
+    needs: [verify]
     name: macOS Intel (zip and DMG)
     runs-on: macos-15-intel
     timeout-minutes: 40
@@ -110,6 +140,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.tag }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
@@ -135,7 +166,7 @@ jobs:
 
   publish:
     name: Checksums, SBOM, provenance, draft release
-    needs: [linux-deb, windows, macos, macos-intel]
+    needs: [verify, linux-deb, windows, macos, macos-intel]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -146,6 +177,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.tag }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -200,11 +232,11 @@ jobs:
           Linux install: sudo apt install ./<the .deb file>, then start DeskDora from the app grid or run: deskdora
           NOTES
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            IS_DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+            if [ "$IS_DRAFT" != "true" ]; then echo "release $TAG is already published; refusing to overwrite it"; exit 1; fi
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --title "DeskDora $TAG" \
-              --notes-file notes.md --draft
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "DeskDora $TAG" --notes-file notes.md --draft
           fi
           gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
           echo "Draft release $TAG updated. A human publishes it."

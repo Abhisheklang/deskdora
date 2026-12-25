@@ -6,6 +6,7 @@ measured - passes, failures, and the reasons - in BENCHMARK.md.
 Run with:  deskdora bench [--planner builtin] [--limit N]
 """
 from __future__ import annotations
+import logging
 
 import json
 import os
@@ -16,6 +17,8 @@ from pathlib import Path
 from . import tasks as _t
 from .cli import build_agent
 from .tasks import FIXTURES, Ctx, Task
+
+log=logging.getLogger(__name__)
 
 EVIDENCE = os.environ.get("DESKDORA_EVIDENCE_DIR",
                           os.path.join(os.getcwd(), "evidence", "benchmark"))
@@ -320,11 +323,16 @@ def goal_for(task, ctx):
     return task.goal
 
 
-def _clean_desktop():
+def _clean_desktop(isolated_desktop=False):
+    # Never kill user processes on a real desktop. Cleanup that
+    # closes apps runs only on an explicitly disposable desktop.
+    if not isolated_desktop:
+        return False
     for app in APPS_TO_CLOSE:
         subprocess.run(["pkill", "-f", app], capture_output=True)
     subprocess.run(["pkill", "-f", "chrome-linux64"], capture_output=True)
     time.sleep(1.0)
+    return True
 
 
 def _ensure_site():
@@ -334,8 +342,8 @@ def _ensure_site():
     try:
         urllib.request.urlopen(url, timeout=2)
         return
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in benchmark: %s',_exc)
     subprocess.Popen(
         ["python3", "-m", "http.server", str(SITE_PORT),
          "--directory", str(FIXTURES / "site")],
@@ -345,7 +353,7 @@ def _ensure_site():
 
 
 def run_benchmark(planner_mode="builtin", model="qwen2.5:1.5b", limit=None,
-                  out_dir=None):
+                  out_dir=None, isolated_desktop=False):
     out_dir = out_dir or EVIDENCE
     os.makedirs(out_dir, exist_ok=True)
     _ensure_site()
@@ -357,7 +365,7 @@ def run_benchmark(planner_mode="builtin", model="qwen2.5:1.5b", limit=None,
     for task in tasks:
         ctx = Ctx(f"bench-{task.id}")
         print(f"\n=== {task.id}: {task.title} ===", flush=True)
-        _clean_desktop()
+        _clean_desktop(isolated_desktop)
         try:
             task.setup(ctx)
         except Exception as exc:
@@ -368,8 +376,9 @@ def run_benchmark(planner_mode="builtin", model="qwen2.5:1.5b", limit=None,
             continue
         goal = goal_for(task, ctx)
         known = dict(ctx.data.get("apps", {}))
+        # Human gate, like every other run. The benchmark has
+        # no auto-approve path.
         agent = build_agent(goal, planner_mode=planner_mode, model=model,
-                            auto_approve=True,
                             runs_dir=os.path.join(out_dir, "runs"),
                             known_apps=known)
         os.chdir(ctx.dir)
@@ -386,13 +395,15 @@ def run_benchmark(planner_mode="builtin", model="qwen2.5:1.5b", limit=None,
         results.append({
             "id": task.id, "title": task.title, "goal": goal,
             "verdict": verdict, "run_status": run["status"],
-            "run_reason": run.get("reason", ""), "answers": run.get("answers"),
+            "run_reason": run.get("reason", ""),
+            "answers": {},  # answers may carry clipboard or tool
+            # content; benchmark results never store them
             "steps": run.get("steps_executed", 0), "seconds": elapsed,
             "assertion_detail": detail, "log_dir": agent.log.dir,
             "planner_mode": agent.planner_mode,
         })
         _save(results, results_path)
-        _clean_desktop()
+        _clean_desktop(isolated_desktop)
     passed = sum(1 for r in results if r["verdict"] == "PASS")
     print(f"\nBENCHMARK: {passed}/{len(results)} passed -> {results_path}")
     write_benchmark_md(results, os.path.join(out_dir, "BENCHMARK.md"))

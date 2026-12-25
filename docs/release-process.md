@@ -6,7 +6,7 @@ deliberate and does not change for a hotfix.
 ## What CI does
 
 The Release builds workflow (`.github/workflows/release.yml`) is
-manual: dispatch it with the tag, for example `v3.9.0`. It then:
+manual: dispatch it with the tag, for example `v3.9.1`. It then:
 
 1. Builds the four platform packages in parallel, read-only
    token, pinned actions, a timeout on every job:

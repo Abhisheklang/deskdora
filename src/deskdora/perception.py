@@ -6,11 +6,14 @@ browser-automation tools use with the DOM.  The planner picks an element
 guessing pixels, which is what makes the agent reliable.
 """
 from __future__ import annotations
+import logging
 
 import time
 from dataclasses import dataclass, field, asdict
 
 from .safety import is_denied_app, is_secure_role
+
+log=logging.getLogger(__name__)
 
 try:
     import pyatspi
@@ -69,10 +72,14 @@ class Element:
         # element was built, a secure field or a password-manager app
         # carries no value, no description and no editable flag out of
         # this constructor.  Observation then drops it from the list.
-        if is_secure_role(self.role) or is_denied_app(self.app):
+        if is_secure_role(self.role) or is_denied_app(self.app) \
+                or is_denied_app(self.window):
             self.text = ""
             self.description = ""
             self.editable = False
+            self.name = ""
+            self.label = ""
+            self.window = ""
 
     @property
     def center(self):
@@ -88,6 +95,9 @@ class Element:
             d["text"] = ""
             d["description"] = ""
             d["editable"] = False
+            d["name"] = ""
+            d["label"] = ""
+            d["window"] = ""
         return d
 
 
@@ -106,7 +116,8 @@ class Observation:
         kept = []
         for el in self.elements or []:
             if is_secure_role(getattr(el, "role", "")) \
-                    or is_denied_app(getattr(el, "app", "")):
+                    or is_denied_app(getattr(el, "app", "")) \
+                    or is_denied_app(getattr(el, "window", "")):
                 continue
             el.idx = len(kept)
             kept.append(el)
@@ -184,8 +195,8 @@ def _label_of(node):
                 tgt = rel.getTarget(0)
                 if tgt is not None and tgt.name:
                     return tgt.name
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in perception: %s',_exc)
     return ""
 
 
@@ -220,19 +231,26 @@ def observe(max_depth=14):
         if is_secure_role(role):
             # Never read the name, value or children of a secure field.
             return
+        try:
+            if node.getState().contains(pyatspi.STATE_PROTECTED):
+                return
+        except Exception:
+            pass
         name = ""
         try:
             name = node.name or ""
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in perception: %s',_exc)
         if role in ("frame", "dialog", "alert", "window") and name:
             window_title = name
             if name not in windows:
                 windows.append(name)
         x, y, w, h = _extents(node)
         # Collect readable text for extraction (documents, pages, labels).
+        # Terminal content is never collected: it carries
+        # commands and secrets to the planner.
         if role in ("text", "paragraph", "document", "document frame",
-                    "heading", "static", "label", "terminal"):
+                    "heading", "static", "label"):
             t = _own_text(node, cap=4000) if role != "label" else name
             if t:
                 key = window_title or app_name
@@ -252,8 +270,8 @@ def observe(max_depth=14):
             try:
                 qa = node.queryAction()
                 acts = [qa.getName(i) for i in range(qa.nActions)]
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in perception: %s',_exc)
             elements.append(Element(
                 idx=len(elements), app=app_name, window=window_title,
                 role=role, name=name, label=_label_of(node),
@@ -267,8 +285,8 @@ def observe(max_depth=14):
             for i in range(node.childCount):
                 walk(node.getChildAtIndex(i), app_name, window_title,
                      path + [i], depth + 1)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in perception: %s',_exc)
         # Some GtkTreeViews (settings lists, spreadsheets) expose their
         # rows ONLY through the Table interface, not as tree children.
         # Enumerate cells so the planner can see and click them.
@@ -289,8 +307,8 @@ def observe(max_depth=14):
                         seen_ids.add(id(cell))
                         walk(cell, app_name, window_title,
                              path + [("cell", r, c)], depth + 1)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in perception: %s',_exc)
 
     for i in range(desktop.childCount):
         app = desktop.getChildAtIndex(i)
@@ -329,11 +347,23 @@ def refind(element):
                 ok = False
                 break
         if ok and node is not None:
+            # Ancestry: the app at path[0] must be the same app,
+            # never a denied one, whatever shifted.
+            try:
+                app_node = desktop.getChildAtIndex(element.path[0]) \
+                    if element.path else None
+                app_name = app_node.name if app_node else ""
+            except Exception:
+                return None
+            if not app_name or is_denied_app(app_name) or \
+                    app_name != element.app:
+                return None
             role = node.getRoleName()
             if is_secure_role(role):
                 return None
             name = node.name or ""
-            if role == element.role and name == element.name:
+            if role == element.role and name == element.name and \
+                    _label_of(node) == element.label:
                 x, y, w, h = _extents(node)
                 if _valid(x, y, w, h):
                     try:
@@ -347,15 +377,17 @@ def refind(element):
                                     sensitive=sens,
                                     path=element.path)
                     return fresh
-    except Exception:
-        pass
+    except Exception as _exc:
+        log.warning('suppressed error in perception: %s',_exc)
     obs = observe()
-    for cand in obs.find(role=element.role, exact_name=element.name,
-                         app_contains=element.app):
-        if cand.label == element.label:
+    for cand in obs.elements:
+        if cand.app == element.app and cand.role == element.role \
+                and cand.name == element.name \
+                and cand.label == element.label:
             return cand
-    matches = obs.find(role=element.role, exact_name=element.name)
-    return matches[0] if matches else None
+    # No cross-app fallback. A same-name element in another app,
+    # including a password manager, is not this element.
+    return None
 
 
 def _node_for(element):
@@ -367,6 +399,12 @@ def _node_for(element):
     desktop = pyatspi.Registry.getDesktop(0)
     node = desktop
     try:
+        if not element.path:
+            return None
+        app_node = desktop.getChildAtIndex(element.path[0])
+        if app_node is None or is_denied_app(app_node.name) or \
+                app_node.name != element.app:
+            return None
         for seg in element.path:
             if isinstance(seg, tuple) and len(seg) == 3 \
                     and seg[0] == "cell":
@@ -378,7 +416,11 @@ def _node_for(element):
                 return None
         if is_secure_role(node.getRoleName()):
             return None
+        if node.getRoleName() != element.role:
+            return None
         if (node.name or "") != element.name:
+            return None
+        if _label_of(node) != element.label:
             return None
     except Exception:
         return None
@@ -407,6 +449,8 @@ def set_element_value(element, text):
     if node is None:
         return False
     try:
+        if not node.getState().contains(pyatspi.STATE_EDITABLE):
+            return False
         editable = node.queryEditableText()
         return bool(editable.setTextContents(str(text)))
     except Exception:

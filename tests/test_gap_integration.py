@@ -29,8 +29,7 @@ def test_new_step_actions_validate_and_confirm():
     # Money floor: a payment tool can never be free-run.
     money = {"action": "mcp_tool", "server": "s", "tool": "pay_invoice",
              "arguments": {}}
-    decision, category, _ = evaluate(
-        AutonomyPolicy({"messages": "free", "web": "free"}), money)
+    decision, category, _ = evaluate(AutonomyPolicy(), money)
     assert category == "money" and decision == "confirm"
     with pytest.raises(PlanError):
         validate_plan([{"action": "browser_goto",
@@ -88,7 +87,8 @@ def test_mcp_step_asks_once_through_real_gate():
         return True
 
     class Manager:
-        def call_tool(self, server_name, tool, arguments, gate=None):
+        def call_tool(self, server_name, tool, arguments, gate=None,
+                      **kw):
             # The MCP layer checks its own gate for mutating tools.
             step = {"action": "mcp_tool_call", "server": server_name,
                     "tool": tool, "arguments": arguments}
@@ -199,7 +199,7 @@ def _signed(secret, payload):
 
 
 def test_inbound_webhook_endpoint(monkeypatch):
-    monkeypatch.setenv("DESKDORA_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setenv("DESKDORA_WEBHOOK_SECRET", "test-secret-test-secret")
     server._inbound_trigger = None
     started = []
     monkeypatch.setattr(
@@ -207,7 +207,7 @@ def test_inbound_webhook_endpoint(monkeypatch):
         lambda goal, planner=None, source="ui", dry_run=None:
         started.append((goal, source)) or {"ok": True, "goal": goal})
     client = TestClient(server.app)
-    body, headers = _signed("test-secret",
+    body, headers = _signed("test-secret-test-secret",
                             {"action": "run_task", "goal": "tidy up"})
     resp = client.post("/api/webhooks/inbound", content=body,
                        headers=headers)
@@ -223,7 +223,7 @@ def test_inbound_webhook_endpoint(monkeypatch):
                        headers=headers)
     assert resp.status_code == 401
     # Status action answers without starting a run.
-    body, headers = _signed("test-secret", {"action": "status"})
+    body, headers = _signed("test-secret-test-secret", {"action": "status"})
     resp = client.post("/api/webhooks/inbound", content=body,
                        headers=headers)
     assert resp.status_code == 202
@@ -254,7 +254,7 @@ def test_outbound_webhook_and_hook_delivery(tmp_path, monkeypatch):
     monkeypatch.setattr(webhooks, "_default_opener",
                         lambda: opener)
     (tmp_path / "webhooks.json").write_text(json.dumps({"targets": [
-        {"url": "https://example.com/hook", "secret": "s",
+        {"url": "https://example.com/hook", "secret": "s"*20,
          "events": ["run_finished"], "enabled": True}]}))
     hook_dir = tmp_path / "plugins" / "log-runs"
     hook_dir.mkdir(parents=True)
@@ -284,7 +284,7 @@ def test_pyproject_optional_extras():
     assert any("comtypes" in d for d in extras["windows"])
     assert any("pyobjc" in d for d in extras["macos"])
     assert any("Pillow" in d for d in extras["vision"])
-    assert data["project"]["version"] == "3.9.0"
+    assert data["project"]["version"] == "3.9.1"
 
 
 def test_web_search_endpoint_must_be_http():

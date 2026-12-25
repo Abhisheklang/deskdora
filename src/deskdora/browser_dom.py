@@ -18,6 +18,7 @@ or no browser can launch, every entry point raises
 BrowserUnavailable with the reason instead of pretending.
 """
 from __future__ import annotations
+import logging
 
 import hashlib
 import re
@@ -26,6 +27,8 @@ from dataclasses import asdict, dataclass
 from urllib.parse import urlparse
 
 from . import safety
+
+log=logging.getLogger(__name__)
 
 
 class BrowserUnavailable(RuntimeError):
@@ -137,16 +140,27 @@ def distill_dom(raw_elements, limit=200):
         input_type = _clean(raw.get("type"), 30).lower() \
             if tag == "input" else ""
         role = _clean(raw.get("role"), 40).lower()
-        # Password fields are excluded entirely: not listed, not
-        # named, not numbered. The person types their own password.
-        if input_type == "password" or role in (
-                "password text", "password", "secure text field"):
+        # Secure fields are excluded entirely: password type,
+        # secure role, credential autocomplete, CSS masking, or
+        # a credential-looking name/label on a text field.
+        autocomplete = _clean(raw.get("autocomplete"), 40).lower()
+        raw_name = _clean(raw.get("name"))
+        if input_type == "password" or safety.is_secure_role(role) \
+                or autocomplete in ("current-password",
+                                    "new-password", "one-time-code",
+                                    "cc-number", "cc-csc") \
+                or raw.get("secure") is True \
+                or (tag in ("input", "textarea")
+                    and any(word in raw_name.lower() for word in
+                            ("password", "passcode", "one-time",
+                             "otp", "pin code", "secret"))):
             continue
         if not role:
             role = _INPUT_ROLES.get(input_type) or \
                 _ROLE_BY_TAG.get(tag, tag or "element")
         name = _clean(raw.get("name"))
-        href = _clean(raw.get("href"), 300)
+        href = safety.scrub_url(_clean(raw.get("href"), 300)) \
+            if raw.get("href") else ""
         rows.append((y, x, tag, role, name, input_type, href, w, h,
                      raw.get("enabled") is not False))
     rows.sort(key=lambda r: (r[0], r[1]))
@@ -189,8 +203,14 @@ _DISTILL_JS = """
     '[contenteditable="true"]';
   const out = [];
   for (const el of document.querySelectorAll(selector)) {
-    // Password fields are never read: no name, no label, no rect.
-    if ((el.getAttribute('type') || '').toLowerCase() === 'password') {
+    // Secure fields are never read: no name, no label, no rect.
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    const style0 = window.getComputedStyle(el);
+    if ((el.getAttribute('type') || '').toLowerCase() === 'password' ||
+        ['current-password','new-password','one-time-code',
+         'cc-number','cc-csc'].includes(ac) ||
+        style0.webkitTextSecurity === 'disc' ||
+        style0.webkitTextSecurity === 'circle') {
       continue;
     }
     const rect = el.getBoundingClientRect();
@@ -202,7 +222,8 @@ _DISTILL_JS = """
     if (!name && el.labels && el.labels.length) {
       name = el.labels[0].innerText || '';
     }
-    if (!name) name = el.innerText || '';
+    if (!name && el.tagName !== 'TEXTAREA' &&
+        !el.isContentEditable) name = el.innerText || '';
     if (!name) name = el.getAttribute('placeholder') ||
       el.getAttribute('title') || el.getAttribute('alt') || '';
     if (!name && (el.type === 'submit' || el.type === 'button')) {
@@ -213,6 +234,7 @@ _DISTILL_JS = """
       role: el.getAttribute('role') || '',
       name: name,
       type: el.getAttribute('type') || '',
+      autocomplete: el.getAttribute('autocomplete') || '',
       href: el.href || '',
       x: Math.round(rect.x), y: Math.round(rect.y),
       w: Math.round(rect.width), h: Math.round(rect.height),
@@ -263,6 +285,22 @@ _DRAIN_MUTATIONS_JS = """
 }
 """
 
+_FOCUSED_JS = """
+() => {
+  const el = document.activeElement;
+  if (!el) return null;
+  const style = window.getComputedStyle(el);
+  return {
+    tag: el.tagName.toLowerCase(),
+    type: (el.getAttribute('type') || '').toLowerCase(),
+    autocomplete: (el.getAttribute('autocomplete') || '').toLowerCase(),
+    role: el.getAttribute('role') || '',
+    secure: style.webkitTextSecurity === 'disc' ||
+            style.webkitTextSecurity === 'circle'
+  };
+}
+"""
+
 _ALLOWED_SCHEMES = {"http", "https", "file", "data", "about"}
 
 
@@ -272,7 +310,18 @@ def _check_url(url):
         raise ValueError(
             f"refusing to open {scheme or 'schemeless'} URL; "
             "http, https, file and data pages only")
+    denial = safety.url_denial_reason(url)
+    if denial:
+        raise ValueError(denial)
     return url
+
+
+def _origin(url):
+    parts = urlparse(url or "")
+    if parts.scheme and parts.hostname:
+        port = f":{parts.port}" if parts.port else ""
+        return f"{parts.scheme}://{parts.hostname}{port}"
+    return parts.scheme or "unknown origin"
 
 
 def _check_cdp_url(url):
@@ -347,19 +396,26 @@ class BrowserSession:
             self.close()
             raise BrowserUnavailable(
                 f"browser could not start: {exc}") from exc
+        if self.cdp_url and self._page is not None:
+            # Attaching to a logged-in browser that is sitting on
+            # a vault is operating the vault. Refuse the session.
+            denial = safety.url_denial_reason(self._page.url)
+            if denial:
+                self.close()
+                raise BrowserUnavailable(denial)
         return self
 
     def close(self):
         try:
             if self._browser is not None and self._owns_browser:
                 self._browser.close()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in browser_dom: %s',_exc)
         try:
             if self._playwright is not None:
                 self._playwright.stop()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in browser_dom: %s',_exc)
         self._browser = None
         self._page = None
         self._playwright = None
@@ -378,12 +434,29 @@ class BrowserSession:
         on the user's behalf pass the real ConfirmationGate."""
         page = self._require_page()
         _check_url(url)
+        if safety.url_is_local_or_file(url) and gate is None:
+            raise ValueError(
+                "local file and local network pages need a "
+                "confirmation gate showing the full address")
         if gate is not None:
-            step = {"action": "browser_goto", "url": url}
-            if not gate.check(step, f"Open {url} in the browser",
-                              requires_confirmation=True):
-                return {"ok": False, "declined": True, "url": page.url}
+            step = {"action": "browser_goto", "url": url,
+                    "origin": _origin(url)}
+            if not gate.check(
+                    step,
+                    f"Open {url} in the browser "
+                    f"(origin {_origin(url)})",
+                    requires_confirmation=True):
+                return {"ok": False, "declined": True,
+                        "url": safety.scrub_url(page.url)}
         page.goto(url, timeout=timeout_ms)
+        # Redirects re-checked: landing on a vault refuses.
+        denial = safety.url_denial_reason(page.url)
+        if denial:
+            try:
+                page.goto("about:blank", timeout=5000)
+            except Exception:
+                pass
+            raise ValueError(denial)
         page.evaluate(_INSTALL_MUTATIONS_JS)
         return self.snapshot()
 
@@ -391,11 +464,16 @@ class BrowserSession:
         """Current page as distilled elements plus any DOM changes
         recorded since the last snapshot or action."""
         page = self._require_page()
+        denial = safety.url_denial_reason(page.url)
+        if denial or safety.is_denied_app(page.title()):
+            raise ValueError(
+                denial or "DeskDora never operates a password "
+                          "manager or secure prompt")
         page.evaluate(_INSTALL_MUTATIONS_JS)
         raw = page.evaluate(_DISTILL_JS)
         mutations = page.evaluate(_DRAIN_MUTATIONS_JS)
         return {
-            "url": page.url,
+            "url": safety.scrub_url(page.url),
             "title": page.title(),
             "elements": [el.to_dict() for el in distill_dom(raw)],
             "mutations": summarize_mutations(mutations),
@@ -449,12 +527,28 @@ class BrowserSession:
         element = self._find(element_id)
         if not element.enabled:
             raise LookupError(f"'{element.name}' is disabled")
+        if safety.url_denial_reason(page.url):
+            raise ValueError(safety.url_denial_reason(page.url))
+        origin = _origin(page.url)
         step = self.click_proposal(element)
-        description = f"Click '{element.name or element.role}' " \
-                      f"in the browser"
-        if not gate.check(step, description):
+        step["origin"] = origin
+        step["url"] = page.url
+        description = (f"Click '{element.name or element.role}' "
+                       f"at {origin}")
+        if not gate.check(step, description,
+                          requires_confirmation=True):
             return {"ok": False, "declined": True, "element": element.id}
+        before = element
         element = self._scroll_into_view(element)
+        # TOCTOU revalidation immediately before the click.
+        if _origin(page.url) != origin or \
+                element.name != before.name or \
+                element.role != before.role or \
+                element.input_type != before.input_type or \
+                not element.enabled:
+            raise LookupError(
+                "the page changed after confirmation; refusing "
+                "to click a different element")
         page.evaluate(_INSTALL_MUTATIONS_JS)
         page.evaluate(_DRAIN_MUTATIONS_JS)
         cx, cy = element.center
@@ -472,22 +566,46 @@ class BrowserSession:
             raise ValueError(
                 "DeskDora does not type into password fields; "
                 "enter the password yourself")
-        step = {"action": "type", "text": text,
+        if safety.url_denial_reason(page.url):
+            raise ValueError(safety.url_denial_reason(page.url))
+        origin = _origin(page.url)
+        step = {"action": "browser_type", "text": text,
+                "origin": origin, "url": page.url,
                 "target": {"role": element.role,
                            "name_contains": element.name},
                 "browser_element": element.id}
-        # A type step into a named field is classified by the same
-        # rules as the desktop; the gate decides.
-        assert safety.classify_step(step) in ("safe", "destructive")
-        description = f"Type into '{element.name or element.role}' " \
-                      "in the browser"
-        if not gate.check(step, description):
+        description = (f"Type {len(text)} chars into "
+                       f"'{element.name or element.role}' "
+                       f"at {origin}: {text!r}")
+        if not gate.check(step, description,
+                          requires_confirmation=True):
             return {"ok": False, "declined": True, "element": element.id}
+        before = element
         element = self._scroll_into_view(element)
+        if _origin(page.url) != origin or \
+                element.name != before.name or \
+                element.role != before.role or \
+                element.input_type in ("password",) or \
+                not element.enabled:
+            raise LookupError(
+                "the page changed after confirmation; refusing "
+                "to type into a different field")
         page.evaluate(_INSTALL_MUTATIONS_JS)
         page.evaluate(_DRAIN_MUTATIONS_JS)
         cx, cy = element.center
         page.mouse.click(cx, cy)
+        # Verify focus is still the target and not a secure field
+        # after page script had its chance to move it.
+        focused = page.evaluate(_FOCUSED_JS)
+        if focused and (focused.get("type") == "password" or
+                        focused.get("secure") or
+                        focused.get("autocomplete") in (
+                            "current-password", "new-password",
+                            "one-time-code") or
+                        safety.is_secure_role(
+                            focused.get("role"))):
+            raise ValueError(
+                "focus moved to a secure field; nothing was typed")
         page.keyboard.type(text)
         page.wait_for_timeout(200)
         return self._result(element)
@@ -500,7 +618,7 @@ class BrowserSession:
             "ok": True,
             "declined": False,
             "element": element.id,
-            "url": page.url,
+            "url": safety.scrub_url(page.url),
             "title": page.title(),
             "mutations": summarize_mutations(mutations),
             "elements": [el.to_dict() for el in distill_dom(raw)],

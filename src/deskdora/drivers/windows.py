@@ -13,6 +13,7 @@ CapabilityError with the reason. The constructor never raises, so
 the registry and capability reports work on any machine.
 """
 from __future__ import annotations
+import logging
 
 import os
 import subprocess
@@ -22,6 +23,8 @@ import time
 from ..perception import Element, Observation
 from ..safety import app_denial_reason, is_denied_app, shell_denial_reason
 from .base import ALL_METHODS, CapabilityError, DesktopDriver, DriverError
+
+log=logging.getLogger(__name__)
 
 # UIA control type ids mapped to the role names the planner already
 # knows from the accessibility tree on Linux.
@@ -46,7 +49,7 @@ CONTROL_TYPE_ROLES = {
     50017: "status bar",
     50018: "page tab",
     50019: "tab list",
-    50020: "text",          # Text
+    50020: "label",         # Text (static, not editable)
     50021: "tool bar",
     50022: "tool tip",
     50023: "tree",
@@ -155,6 +158,27 @@ class WindowsDriver(DesktopDriver):
         self._uia = (automation, uia)
         return self._uia
 
+    def _process_executable(self, pid):
+        """Executable basename for a pid, or "". App identity is
+        the process, never the window title."""
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.OpenProcess(0x1000, False, int(pid))
+            if not handle:
+                return ""
+            try:
+                size = ctypes.c_ulong(1024)
+                buffer = ctypes.create_unicode_buffer(1024)
+                if kernel32.QueryFullProcessImageNameW(
+                        handle, 0, buffer, ctypes.byref(size)):
+                    return os.path.basename(buffer.value)
+                return ""
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            return ""
+
     # -- observation ---------------------------------------------------
     def observe(self):
         automation, uia = self._automation()
@@ -169,11 +193,13 @@ class WindowsDriver(DesktopDriver):
                 return
             try:
                 # Secure field: skip before reading its name, and
-                # never walk anything under it.
+                # never walk anything under it. Fail closed: if
+                # the secure check itself fails, skip the subtree.
                 if node.CurrentIsPassword:
                     return
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('secure check failed, skipping subtree: %s', _exc)
+                return
             try:
                 role = role_for_control_type(node.CurrentControlType)
                 name = node.CurrentName or ""
@@ -191,12 +217,17 @@ class WindowsDriver(DesktopDriver):
             h = int(rect.bottom - rect.top)
             if role in ACTIONABLE_ROLES and not offscreen \
                     and w > 0 and h > 0:
+                try:
+                    focused = bool(node.CurrentHasKeyboardFocus)
+                except Exception:
+                    focused = False
                 elements.append(Element(
                     idx=len(elements), app=app or window,
                     window=window,
                     role=role,
                     name=name, x=x, y=y, w=w, h=h,
-                    editable=role == "text", sensitive=enabled,
+                    editable=(role == "text"),
+                    focused=focused, sensitive=enabled,
                     path=tuple(path)))
             child = walker.GetFirstChildElement(node)
             index = 0
@@ -209,10 +240,13 @@ class WindowsDriver(DesktopDriver):
         index = 0
         while child is not None:
             try:
-                app = child.CurrentName or f"app{index}"
+                title = child.CurrentName or ""
+                exe = self._process_executable(
+                    child.CurrentProcessId)
+                app = exe or title or f"app{index}"
             except Exception:
-                app = f"app{index}"
-            if not is_denied_app(app):
+                title, app = "", f"app{index}"
+            if not is_denied_app(app) and not is_denied_app(title):
                 # Password managers are not observed at all.
                 walk(child, app, "", [index], 0)
             child = walker.GetNextSiblingElement(child)
@@ -222,12 +256,13 @@ class WindowsDriver(DesktopDriver):
 
     def refind(self, element):
         obs = self.observe()
-        for cand in obs.find(role=element.role,
-                             exact_name=element.name,
-                             app_contains=element.app):
-            return cand
-        matches = obs.find(role=element.role, exact_name=element.name)
-        return matches[0] if matches else None
+        for cand in obs.elements:
+            if cand.app == element.app and \
+                    cand.role == element.role and \
+                    cand.name == element.name and \
+                    cand.label == element.label:
+                return cand
+        return None
 
     # -- background element actions (UIA patterns, pointer put) --------
     def _node_at_path(self, element):
@@ -245,13 +280,38 @@ class WindowsDriver(DesktopDriver):
             if child is None:
                 return None, uia
             node = child
+        # Ancestry: top-level app identity must match exactly.
+        try:
+            top = automation.GetRootElement()
+            child = walker.GetFirstChildElement(top)
+            step = 0
+            target_index = list(element.path)[0] if element.path else -1
+            while child is not None and step < target_index:
+                child = walker.GetNextSiblingElement(child)
+                step += 1
+            if child is None:
+                return None, uia
+            exe = self._process_executable(child.CurrentProcessId)
+            identity = exe or (child.CurrentName or "")
+            if is_denied_app(identity) or \
+                    is_denied_app(child.CurrentName or "") or \
+                    identity != element.app:
+                return None, uia
+        except Exception:
+            return None, uia
         try:
             if node.CurrentIsPassword:
                 return None, uia
-            if element.name and (node.CurrentName or "") != element.name:
+            if not element.name and not element.label:
                 return None, uia
-        except Exception:
-            pass
+            if (node.CurrentName or "") != element.name:
+                return None, uia
+            if role_for_control_type(
+                    node.CurrentControlType) != element.role:
+                return None, uia
+        except Exception as _exc:
+            log.warning('element re-resolution failed: %s', _exc)
+            return None, uia
         return node, uia
 
     def _pattern(self, node, uia, pattern_id, interface_name):
@@ -351,8 +411,10 @@ class WindowsDriver(DesktopDriver):
     def _mouse(self, x, y, clicks, button="left"):
         self._modifier_guard()
         user32 = self._user32()
-        down, up = self._BUTTON_FLAGS.get(
-            str(button).lower(), self._BUTTON_FLAGS["left"])
+        flags = self._BUTTON_FLAGS.get(str(button).lower())
+        if flags is None:
+            raise DriverError(f"unknown mouse button: {button!r}")
+        down, up = flags
         if not user32.SetCursorPos(int(x), int(y)):
             raise DriverError(f"windows driver: cannot move to {x},{y}")
         for _ in range(clicks):
@@ -361,19 +423,24 @@ class WindowsDriver(DesktopDriver):
             time.sleep(0.05)
 
     def hold_button(self, button="left", x=None, y=None):
+        self._modifier_guard()
         user32 = self._user32()
         if x is not None and y is not None:
             self.move(x, y)
-        down, _up = self._BUTTON_FLAGS.get(
-            str(button).lower(), self._BUTTON_FLAGS["left"])
+        flags = self._BUTTON_FLAGS.get(str(button).lower())
+        if flags is None:
+            raise DriverError(f"unknown mouse button: {button!r}")
+        down, _up = flags
         user32.mouse_event(down, 0, 0, 0, 0)
         self._held_buttons = getattr(self, "_held_buttons", set())
         self._held_buttons.add(str(button).lower())
 
-    def release_button(self, button="left"):
+    def release_button(self, button="left", x=None, y=None):
         user32 = self._user32()
-        _down, up = self._BUTTON_FLAGS.get(
-            str(button).lower(), self._BUTTON_FLAGS["left"])
+        flags = self._BUTTON_FLAGS.get(str(button).lower())
+        if flags is None:
+            raise DriverError(f"unknown mouse button: {button!r}")
+        _down, up = flags
         user32.mouse_event(up, 0, 0, 0, 0)
         getattr(self, "_held_buttons", set()).discard(
             str(button).lower())
@@ -400,13 +467,13 @@ class WindowsDriver(DesktopDriver):
         for name in list(held["keys"]):
             try:
                 self.release_key(name)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in windows: %s',_exc)
         for button in list(held["buttons"]):
             try:
                 self.release_button(button)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in windows: %s',_exc)
         return held
 
     def pointer_position(self):
@@ -418,8 +485,8 @@ class WindowsDriver(DesktopDriver):
             point = wintypes.POINT()
             if self._user32().GetCursorPos(ctypes.byref(point)):
                 return int(point.x), int(point.y)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log.warning('suppressed error in windows: %s',_exc)
         return None
 
     def scroll(self, x, y, direction="down"):
@@ -428,6 +495,7 @@ class WindowsDriver(DesktopDriver):
         self.scroll_axes(x, y, dx=dx, dy=dy)
 
     def scroll_axes(self, x, y, dx=0, dy=0):
+        self._modifier_guard()
         user32 = self._user32()
         user32.SetCursorPos(int(x), int(y))
         if dy:
@@ -441,6 +509,7 @@ class WindowsDriver(DesktopDriver):
                                int(dx) & 0xFFFFFFFF, 0)
 
     def type_text(self, text):
+        self._modifier_guard()
         self._require_windows()
         import ctypes
         from ctypes import wintypes
@@ -463,19 +532,29 @@ class WindowsDriver(DesktopDriver):
             _fields_ = [("type", wintypes.DWORD), ("u", _Union)]
 
         user32 = self._user32()
-        for char in str(text):
-            for flags in (0x0004, 0x0004 | 0x0002):  # unicode, then up
+        # Prevalidate and build every event first, including
+        # surrogate pairs for astral characters, then send once.
+        units = str(text).encode("utf-16-le", "surrogatepass")
+        codes = [int.from_bytes(units[i:i + 2], "little")
+                 for i in range(0, len(units), 2)]
+        events = []
+        for code in codes:
+            for flags in (0x0004, 0x0004 | 0x0002):
                 event = Input(type=1)
-                event.ki = KeybdInput(wVk=0, wScan=ord(char),
+                event.ki = KeybdInput(wVk=0, wScan=code,
                                       dwFlags=flags, time=0,
                                       dwExtraInfo=None)
-                sent = user32.SendInput(1, ctypes.byref(event),
-                                        ctypes.sizeof(Input))
-                if sent != 1:
-                    raise DriverError(
-                        "windows driver: SendInput was refused")
+                events.append(event)
+        if events:
+            array = (Input * len(events))(*events)
+            sent = user32.SendInput(len(events), array,
+                                    ctypes.sizeof(Input))
+            if sent != len(events):
+                raise DriverError(
+                    "windows driver: SendInput was refused")
 
     def key(self, combo):
+        self._modifier_guard()
         user32 = self._user32()
         codes = parse_combo(combo)
         for code in codes:
@@ -488,13 +567,24 @@ class WindowsDriver(DesktopDriver):
         self._require_windows()
         if not str(command).strip():
             raise ValueError("launch needs a non-empty command")
-        reason = app_denial_reason(str(command).strip()) \
+        from ..safety import _command_app_denial
+        reason = _command_app_denial(str(command)) \
             or shell_denial_reason(str(command))
         if reason:
             raise DriverError(reason)
-        # A single string is the native Windows form; CreateProcess
-        # parses it, no shell is started.
-        subprocess.Popen(str(command), shell=False,
+        import shlex
+        argv = shlex.split(str(command), posix=False)
+        argv = [a.strip('"') for a in argv]
+        if not argv:
+            raise ValueError("launch needs a non-empty command")
+        if is_denied_app(os.path.basename(argv[0])):
+            raise DriverError(app_denial_reason(argv[0]) or
+                              "denied app")
+        _keep = ("PATH", "SystemRoot", "WINDIR", "TEMP", "TMP",
+                 "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+                 "PROGRAMFILES", "PROGRAMDATA", "LANG", "TZ")
+        env = {k: os.environ[k] for k in _keep if k in os.environ}
+        subprocess.Popen(argv, shell=False, env=env,
                          stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,
                          creationflags=getattr(
@@ -503,6 +593,10 @@ class WindowsDriver(DesktopDriver):
 
     def screenshot(self, path):
         self._require_windows()
+        if is_denied_app(self.active_window_title()):
+            raise DriverError(
+                "DeskDora never captures a password manager or "
+                "secure prompt")
         try:
             from PIL import ImageGrab
         except ImportError as exc:
@@ -528,7 +622,9 @@ class WindowsDriver(DesktopDriver):
                 return ""
             locked = kernel32.GlobalLock(handle)
             try:
-                return ctypes.wstring_at(locked)
+                size = kernel32.GlobalSize(handle)
+                text = ctypes.wstring_at(locked)
+                return text[:20000]
             finally:
                 kernel32.GlobalUnlock(handle)
         finally:
@@ -548,7 +644,8 @@ class WindowsDriver(DesktopDriver):
         return buffer.value
 
     def activate_window(self, title):
-        if self._platform != "win32" or not title:
+        if self._platform != "win32" or not title or \
+                is_denied_app(title):
             return False
         import ctypes
         user32 = self._user32()

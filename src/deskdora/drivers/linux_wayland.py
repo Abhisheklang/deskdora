@@ -26,6 +26,7 @@ screenshot granted, input devices granted - and reports it verbatim.
 Nothing in this module claims more than a probe has shown.
 """
 from __future__ import annotations
+import logging
 
 import os
 import shutil
@@ -37,6 +38,8 @@ import uuid
 
 from .. import actions, perception
 from .base import CapabilityError, DesktopDriver, DriverError
+
+log=logging.getLogger(__name__)
 
 PORTAL_BUS = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
@@ -358,7 +361,7 @@ class LinuxWaylandDriver(DesktopDriver):
                              capture_output=True, text=True, timeout=15)
         if res.returncode != 0:
             raise DriverError(f"wl-paste failed: {res.stderr.strip()}")
-        return res.stdout
+        return res.stdout[:20000]
 
     # -- screenshot: Screenshot portal, ScreenCast fallback ------------------
     def screenshot(self, path):
@@ -388,6 +391,10 @@ class LinuxWaylandDriver(DesktopDriver):
         src = urllib.request.url2pathname(urllib.parse.urlparse(uri).path)
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         shutil.copyfile(src, path)
+        try:
+            os.unlink(src)
+        except OSError:
+            pass
         actions.strip_image_metadata(path)
         self.last_screenshot_via = "Screenshot portal"
         return path
@@ -431,8 +438,10 @@ class LinuxWaylandDriver(DesktopDriver):
                 f"ScreenCast capture needs GStreamer (gir1.2-gstreamer): "
                 f"{exc}")
         Gst.init(None)
-        desc = (f"pipewiresrc fd={fd} path={node} num-buffers=1 "
-                f"! videoconvert ! pngenc ! filesink location={path}")
+        import shlex
+        desc = (f"pipewiresrc fd={int(fd)} path={int(node)} "
+                f"num-buffers=1 ! videoconvert ! pngenc ! "
+                f"filesink location={shlex.quote(str(path))}")
         pipe = Gst.parse_launch(desc)
         pipe.set_state(Gst.State.PLAYING)
         try:
@@ -531,7 +540,7 @@ class LinuxWaylandDriver(DesktopDriver):
         self._held_buttons = getattr(self, "_held_buttons", set())
         self._held_buttons.add(code)
 
-    def release_button(self, button="left"):
+    def release_button(self, button="left", x=None, y=None):
         code = self._BUTTONS.get(button)
         if code is None:
             raise CapabilityError(f"unknown mouse button: {button!r}")
@@ -539,15 +548,30 @@ class LinuxWaylandDriver(DesktopDriver):
         getattr(self, "_held_buttons", set()).discard(code)
 
     def hold_key(self, combo):
-        for part in [p.strip().lower() for p in combo.split("+")
-                     if p.strip()]:
+        parts = [p.strip().lower() for p in combo.split("+")
+                 if p.strip()]
+        codes = []
+        for part in parts:
             code = KEYCODES.get(part)
             if code is None:
                 raise CapabilityError(
                     f"no evdev keycode mapping for key {part!r}")
-            self._key_event(code, True)
-            self._held_keys = getattr(self, "_held_keys", set())
-            self._held_keys.add(code)
+            codes.append(code)
+        pressed = []
+        try:
+            for code in codes:
+                self._key_event(code, True)
+                pressed.append(code)
+                self._held_keys = getattr(self, "_held_keys", set())
+                self._held_keys.add(code)
+        except Exception:
+            for code in reversed(pressed):
+                try:
+                    self._key_event(code, False)
+                except Exception:
+                    pass
+                getattr(self, "_held_keys", set()).discard(code)
+            raise
 
     def release_key(self, combo):
         for part in reversed([p.strip().lower()
@@ -567,15 +591,24 @@ class LinuxWaylandDriver(DesktopDriver):
         for code in list(held["keys"]):
             try:
                 self._key_event(code, False)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log.warning('suppressed error in linux_wayland: %s',_exc)
         for code in list(held["buttons"]):
             try:
                 self._notify("NotifyPointerButton",
                              "(oa{sv}iu)", code, 0)
+            except Exception as _exc:
+                log.warning('suppressed error in linux_wayland: %s',_exc)
+        self._held_keys, self._held_buttons = set(), set()
+        # Close the RemoteDesktop session on release/kill.
+        if self._session is not None:
+            try:
+                self.bus().call(
+                    "org.freedesktop.portal.Session", "Close",
+                    "()", ())
             except Exception:
                 pass
-        self._held_keys, self._held_buttons = set(), set()
+            self._session = None
         return held
 
     def _key_event(self, keycode, pressed):
@@ -592,26 +625,41 @@ class LinuxWaylandDriver(DesktopDriver):
                     f"no evdev keycode mapping for key {part!r} "
                     f"(combo {combo!r})")
             codes.append(code)
-        for code in codes:
-            self._key_event(code, True)
-        for code in reversed(codes):
-            self._key_event(code, False)
+        pressed = []
+        try:
+            for code in codes:
+                self._key_event(code, True)
+                pressed.append(code)
+        finally:
+            for code in reversed(pressed):
+                try:
+                    self._key_event(code, False)
+                except Exception:
+                    pass
 
     def type_text(self, text):
+        # Prevalidate every character before typing any of it.
+        entries = []
         for ch in text:
             entry = _TYPEABLE.get(ch)
             if entry is None:
                 raise CapabilityError(
-                    f"character {ch!r} cannot be typed via portal "
+                    "a character cannot be typed via portal "
                     "keycodes (no Unicode text injection in the "
-                    "RemoteDesktop portal)")
-            code, shift = entry
+                    "RemoteDesktop portal); nothing was typed")
+            entries.append(entry)
+        for code, shift in entries:
             if shift:
                 self._key_event(KEYCODES["shift"], True)
-            self._key_event(code, True)
-            self._key_event(code, False)
-            if shift:
-                self._key_event(KEYCODES["shift"], False)
+            try:
+                self._key_event(code, True)
+                self._key_event(code, False)
+            finally:
+                if shift:
+                    try:
+                        self._key_event(KEYCODES["shift"], False)
+                    except Exception:
+                        pass
 
     # -- focus: no Wayland API exists; say so --------------------------------
     def active_window_title(self):

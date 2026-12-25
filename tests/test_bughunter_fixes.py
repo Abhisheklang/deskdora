@@ -1,7 +1,8 @@
 """Regression tests for the BugHunter audit fixes (2026-11-26).
 
-One section per confirmed bug, in audit order.  PINs used here are
-6+ characters so they stay valid under the C5 minimum-length rule.
+One section per confirmed bug, in audit order.  PINs set through the config file here are legacy-length on
+purpose: they keep working until changed, while new PINs set
+through the API need 8+ characters.
 """
 import pytest
 from fastapi.testclient import TestClient
@@ -15,10 +16,11 @@ PIN = "654321"
 def pin_set():
     """Set a known companion PIN through the config file, restore
     the previous value afterwards."""
-    original = server.load_config().get("companion_pin", "")
+    original = dict(server.load_config())
     server.save_config({**server.load_config(), "companion_pin": PIN})
     yield PIN
-    server.save_config({**server.load_config(), "companion_pin": original})
+    server.save_config(original)
+    server._clear_companion_sessions()
 
 
 def _remote():
@@ -42,9 +44,9 @@ def test_c1_config_and_status_hide_pin_for_remote_and_loopback(pin_set):
         cfg = body["config"] if path == "/api/status" else body
         assert "companion_pin" not in cfg
         assert cfg["has_pin"] is True
-    # Remote: status answers scrubbed; config is behind companion
-    # auth since the C4 fix (401 without credentials) and scrubbed
-    # when authenticated.  Either way the PIN never appears.
+    # Remote: status answers scrubbed.  Config is outside the
+    # companion scope, so the PIN gets a 403 there, not the
+    # settings document.  Either way the PIN never appears.
     res = _remote().get("/api/status")
     assert res.status_code == 200
     assert PIN not in res.text
@@ -52,23 +54,27 @@ def test_c1_config_and_status_hide_pin_for_remote_and_loopback(pin_set):
     res = _remote().get("/api/config")
     assert PIN not in res.text
     res = _remote().get("/api/config", headers={"x-companion-pin": PIN})
-    assert res.status_code == 200
+    assert res.status_code == 403
     assert PIN not in res.text
-    assert "companion_pin" not in res.json()
 
 
 def test_c1_pin_still_settable_and_blank_keeps_current(pin_set):
     local = _local()
     # Setting a new PIN via POST still works.
-    res = local.post("/api/config", json={"companion_pin": "987654"})
+    res = local.post("/api/config", json={"companion_pin": "98765432"})
     assert res.status_code == 200
-    assert server.load_config()["companion_pin"] == "987654"
-    assert "987654" not in res.text
+    cfg = server.load_config()
+    assert cfg["companion_pin"] == ""  # hash only, never plaintext
+    assert cfg.get("companion_pin_hash")
+    assert server.verify_companion_pin(cfg, "98765432")
+    assert "98765432" not in res.text
     assert res.json()["has_pin"] is True
     # A blank PIN field on save means keep the current PIN.
     res = local.post("/api/config", json={"companion_pin": ""})
     assert res.status_code == 200
-    assert server.load_config()["companion_pin"] == "987654"
+    assert server.load_config().get("companion_pin_hash")
+    assert server.verify_companion_pin(
+        server.load_config(), "98765432")
 
 
 # ---------------------------------------------------------------- C2
@@ -89,9 +95,11 @@ def test_c2_unnamed_clicks_are_destructive():
 def test_c2_named_clicks_unchanged():
     from deskdora.safety import classify_step
     assert classify_step({"action": "click",
-                          "target": {"name_contains": "Save"}}) == "safe"
+                          "target": {"name_contains": "Details"}}) == "safe"
+    # Save writes; it confirms.
     assert classify_step({"action": "click",
-                          "target": {"label_contains": "Open"}}) == "safe"
+                          "target": {"name_contains": "Save"}}) == \
+        "destructive"
     assert classify_step({"action": "click",
                           "target": {"name_contains": "Delete"}}) == \
         "destructive"
@@ -107,7 +115,8 @@ def test_c2_unnamed_clicks_require_confirmation_by_default():
         assert significant is True, step
     # A named safe click still runs without confirmation.
     decision, _category, significant = evaluate(
-        None, {"action": "click", "target": {"name_contains": "Save"}})
+        None, {"action": "click",
+               "target": {"name_contains": "Details"}})
     assert decision == "allow" and significant is False
 
 
@@ -195,7 +204,10 @@ def test_c4_remote_gets_work_with_pin_header(pin_set):
         if path == "/api/diagnostics":
             continue
         res = remote.get(path, headers={"x-companion-pin": PIN})
-        assert res.status_code == 200, path
+        # Only companion-scope reads answer to the PIN; memory,
+        # backup, access and config are desktop/API-key scope.
+        expected = 200 if path == "/api/runs" else 403
+        assert res.status_code == expected, path
 
 
 def test_c4_remote_run_detail_and_report_require_auth(pin_set):
@@ -234,14 +246,16 @@ def throttle_reset():
 
 def test_c5_short_pin_rejected_by_config_post(pin_set):
     local = _local()
-    for short in ("7", "12345", "abc"):
+    for short in ("7", "12345", "abc", "1234567"):
         res = local.post("/api/config", json={"companion_pin": short})
         assert res.status_code == 400, short
     # The previously set PIN is untouched by the refused saves.
-    assert server.load_config()["companion_pin"] == PIN
-    res = local.post("/api/config", json={"companion_pin": "123456"})
+    assert server.verify_companion_pin(server.load_config(), PIN)
+    res = local.post("/api/config", json={"companion_pin": "12345678"})
     assert res.status_code == 200
-    assert server.load_config()["companion_pin"] == "123456"
+    assert server.load_config().get("companion_pin_hash")
+    assert server.verify_companion_pin(
+        server.load_config(), "12345678")
 
 
 def test_c5_correct_pin_still_works(pin_set, throttle_reset):
