@@ -158,7 +158,8 @@ class _EncryptedFileBackend:
         os.makedirs(directory, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=directory, prefix=".credentials-", suffix=".tmp")
         try:
-            if hasattr(os, "fchmod"): os.fchmod(fd, 0o600)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, 0o600)
             with os.fdopen(fd, "w") as fh:
                 json.dump(data, fh, indent=2)
                 fh.flush()
@@ -262,7 +263,8 @@ def _machine_passphrase(path):
     value = secrets.token_urlsafe(48)
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=".cred-key-", suffix=".tmp")
     try:
-        if hasattr(os, "fchmod"): os.fchmod(fd, 0o600)
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w") as fh:
             fh.write(value)
             fh.flush()

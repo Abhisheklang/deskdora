@@ -262,7 +262,8 @@ def test_apikey_corrupt_quarantine_and_atomic(tmp_path):
     assert list(tmp_path.glob("api-key.json.corrupt-*"))
     key = store.generate()
     assert store.verify(key)
-    assert oct(os.stat(path).st_mode)[-3:] == "600"
+    if os.name != "nt":  # Windows uses ACLs, not POSIX modes
+        assert oct(os.stat(path).st_mode)[-3:] == "600"
 
 
 def test_sdk_guards():

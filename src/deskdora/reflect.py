@@ -586,7 +586,8 @@ class IdempotencyLedger:
         os.makedirs(directory, exist_ok=True)
         fd,tmp=tempfile.mkstemp(dir=directory,prefix=".ledger-",suffix=".tmp")
         try:
-            if hasattr(os, "fchmod"): os.fchmod(fd, 0o600)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, 0o600)
             with os.fdopen(fd,"w") as fh: json.dump({"entries":self._entries},fh,indent=1,sort_keys=True); fh.flush(); os.fsync(fh.fileno())
             os.replace(tmp,self.path)
         except BaseException:

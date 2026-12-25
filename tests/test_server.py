@@ -139,11 +139,11 @@ def test_memory_api(tmp_path, monkeypatch):
     monkeypatch.setattr(server.MANAGER, "memory",
                         MemoryStore(str(tmp_path / "memory.json")))
     res = client.post("/api/memory/places",
-                      json={"alias": "invoices", "path": "/tmp"})
+                      json={"alias": "invoices", "path": str(tmp_path)})
     assert res.status_code == 200
     assert res.json()["exists"] is True
     body = client.get("/api/memory").json()
-    assert body["places"]["invoices"]["path"] == "/tmp"
+    assert body["places"]["invoices"]["path"] == str(tmp_path)
     res = client.post("/api/memory/forget",
                       json={"kind": "places", "key": "invoices"})
     assert res.status_code == 200

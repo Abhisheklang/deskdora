@@ -501,7 +501,8 @@ def save_config(cfg):
     config_dir=os.path.dirname(CONFIG_PATH) or "."; os.makedirs(config_dir,exist_ok=True)
     fd,tmp_path=tempfile.mkstemp(dir=config_dir,prefix="config-",suffix=".tmp")
     try:
-        if hasattr(os, "fchmod"): os.fchmod(fd, 0o600)
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
         with os.fdopen(fd,"w") as fh: json.dump(stored,fh,indent=2); fh.flush(); os.fsync(fh.fileno())
         os.replace(tmp_path,CONFIG_PATH)
     except BaseException:
