@@ -11,6 +11,7 @@ import logging
 import hashlib
 import os
 import re
+import tempfile
 import threading
 import time
 import unicodedata
@@ -819,11 +820,15 @@ class KillSwitch:
         # would let trip/reset truncate or unlink a user file.
         allowed_roots = [os.path.expanduser("~/.local/share/deskdora"),
                          os.path.expanduser("~/.deskdora"),
-                         "/tmp", os.environ.get("TMPDIR") or "/tmp"]
-        real = os.path.realpath(os.path.expanduser(str(candidate)))
-        if not any(real == os.path.realpath(root) or
-                   real.startswith(os.path.realpath(root) + os.sep)
-                   for root in allowed_roots):
+                         tempfile.gettempdir(),
+                         os.environ.get("TMPDIR") or tempfile.gettempdir(),
+                         os.environ.get("DESKDORA_DATA_DIR") or ""]
+        real = os.path.normcase(
+            os.path.realpath(os.path.expanduser(str(candidate))))
+        if not any(root and (real == os.path.normcase(
+                os.path.realpath(root)) or real.startswith(
+                os.path.normcase(os.path.realpath(root)) + os.sep))
+                for root in allowed_roots):
             candidate = default
         self.stop_file = candidate
         self._tripped = threading.Event()

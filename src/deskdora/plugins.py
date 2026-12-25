@@ -261,7 +261,7 @@ class PluginRegistry:
         os.makedirs(self.dir, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".plugins-state-", suffix=".tmp")
         try:
-            os.fchmod(fd, 0o600)
+            if hasattr(os, "fchmod"): os.fchmod(fd, 0o600)
             with os.fdopen(fd, "w") as fh:
                 json.dump(state, fh, indent=2)
                 fh.flush()
