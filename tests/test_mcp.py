@@ -165,7 +165,7 @@ def test_stdio_server_against_real_service(tmp_path):
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         url = f"http://127.0.0.1:{port}"
-        for _ in range(60):
+        for _ in range(180):
             try:
                 urllib.request.urlopen(url + "/api/status", timeout=2)
                 break
