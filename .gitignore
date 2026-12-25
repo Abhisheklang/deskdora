@@ -9,3 +9,5 @@ evidence/
 runs/
 *.gnumeric
 deskdora-tasks/
+
+.coverage
