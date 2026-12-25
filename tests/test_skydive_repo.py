@@ -29,9 +29,7 @@ def _read(*parts):
 
 def _load_script(name):
     path = os.path.join(ROOT, ".github", "scripts", name)
-    spec = importlib.util.spec_from_file_location(
-        name.replace("-", "_").replace(".py", ""), path
-    )
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_").replace(".py", ""), path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -74,16 +72,12 @@ def test_recipient_cloud_names_provider_and_host():
     recipient = disclosure.recipient_for("anthropic", model="claude-sonnet-4-5")
     assert recipient["scope"] == "internet"
     assert recipient["host"] == "api.anthropic.com"
-    assert recipient["indicator"] == (
-        "Sending to Anthropic Claude (api.anthropic.com)."
-    )
+    assert recipient["indicator"] == ("Sending to Anthropic Claude (api.anthropic.com).")
     assert "over the internet" in disclosure.recipient_line(recipient)
 
 
 def test_recipient_base_url_wins_over_preset():
-    proxied = disclosure.recipient_for(
-        "openai", base_url="https://gateway.example.com/v1"
-    )
+    proxied = disclosure.recipient_for("openai", base_url="https://gateway.example.com/v1")
     assert proxied["host"] == "gateway.example.com"
     lan = disclosure.recipient_for("lmstudio", base_url="http://192.168.1.20:1234/v1")
     assert lan["scope"] == "local-network"
@@ -172,9 +166,7 @@ def test_daily_check_is_opt_in_and_daily():
     state = updater.mark_checked(state, {"latest": "9.9.9"}, now=10**9)
     assert state["last_seen_version"] == "9.9.9"
     assert not updater.due_for_update_check(state, now=10**9 + 3600)
-    assert updater.due_for_update_check(
-        state, now=10**9 + updater.CHECK_INTERVAL_SECONDS
-    )
+    assert updater.due_for_update_check(state, now=10**9 + updater.CHECK_INTERVAL_SECONDS)
 
 
 def test_checksums_round_trip(tmp_path):
@@ -471,10 +463,7 @@ def _palette():
 def _ratio(foreground, background):
     def luminance(hex_colour):
         channels = [int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
-        linear = [
-            c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-            for c in channels
-        ]
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
         return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 
     high, low = sorted([luminance(foreground), luminance(background)], reverse=True)

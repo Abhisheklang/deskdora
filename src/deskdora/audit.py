@@ -107,7 +107,7 @@ def read_log(path):
     return events
 
 
-_summary_cache = {}
+_summary_cache: dict = {}
 
 
 def _summarise_log(path):

@@ -164,8 +164,8 @@ def scroll_axes(x, y, dx=0, dy=0, app=None):
 # that ends or dies must not leave a key or button down: everything held
 # through here is tracked and released by release_all(), which also runs
 # at interpreter exit.
-_held_keys = set()
-_held_buttons = set()
+_held_keys: set[str] = set()
+_held_buttons: set[int] = set()
 
 
 def hold_key(combo, app=None, role=None):

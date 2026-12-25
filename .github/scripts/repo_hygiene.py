@@ -65,9 +65,7 @@ def workflow_problems(path, text):
     # that carry runs-on or uses at job level.
     job_blocks = re.split(r"^  (?=[\w-]+:\s*$)", text, flags=re.MULTILINE)[1:]
     real_jobs = [
-        block
-        for block in job_blocks
-        if re.search(r"^    (runs-on|uses):", block, re.MULTILINE)
+        block for block in job_blocks if re.search(r"^    (runs-on|uses):", block, re.MULTILINE)
     ]
     if len(real_jobs) > timeouts:
         problems.append(
@@ -87,8 +85,7 @@ def workflow_problems(path, text):
                 problems.append(f"{name}: pinned action needs a version comment: {ref}")
         if re.search(r"run:.*\$\{\{\s*secrets\.", line):
             problems.append(
-                f"{name}: secret interpolated into a run step; "
-                "pass it through env instead"
+                f"{name}: secret interpolated into a run step; pass it through env instead"
             )
     return problems
 

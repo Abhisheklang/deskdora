@@ -156,8 +156,7 @@ KNOWN_PROVIDER_LABELS = {
 }
 
 _SUBSCRIPTION_INDICATORS = {
-    "codex-plan": "Sending to OpenAI through your signed-in "
-    "Codex CLI. No API key is used.",
+    "codex-plan": "Sending to OpenAI through your signed-in Codex CLI. No API key is used.",
     "claude-plan": "Sending to Anthropic through your signed-in "
     "Claude Code CLI. No API key is used.",
 }
@@ -271,14 +270,10 @@ def recipient_line(recipient):
     if recipient["scope"] == "local-network":
         where = recipient["host"] or "another machine"
         return (
-            f"Sends your screen and task to {recipient['label']} "
-            f"at {where} on your local network."
+            f"Sends your screen and task to {recipient['label']} at {where} on your local network."
         )
     where = recipient["host"] or "the provider"
-    return (
-        f"Sends your screen and task to {recipient['label']} "
-        f"({where}) over the internet."
-    )
+    return f"Sends your screen and task to {recipient['label']} ({where}) over the internet."
 
 
 def indicator_state(recipient, active=False):
@@ -399,8 +394,7 @@ def onboarding_gate(config, recipient):
         "indicator": indicator_state(recipient),
         "reason": ""
         if allowed
-        else "Consent to the disclosure is required before "
-        "DeskDora can use this planner.",
+        else "Consent to the disclosure is required before DeskDora can use this planner.",
     }
 
 

@@ -44,6 +44,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install package with test dependencies
+        shell: bash
         run: |
           python -m pip install --upgrade pip
           if [ "$RUNNER_OS" = "Linux" ] && [ "${{ matrix.python }}" = "3.12" ]; then pip install --require-hashes -r requirements.lock; pip install -e . --no-deps; else pip install -e ".[dev]"; fi
@@ -64,7 +65,7 @@ jobs:
       - name: Install package with test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock && pip install -e . --no-deps "pytest-cov==7.1.0"
+          pip install --require-hashes -r requirements.lock && pip install -e . --no-deps && pip install "pytest-cov==7.1.0"
       # Measured coverage sits near 70 percent; the floor is set
       # below it so the gate catches real regressions, not noise.
       # Raise it as coverage rises, never lower it to pass.
