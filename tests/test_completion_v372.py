@@ -273,9 +273,15 @@ def test_queue_advance_replaces_completion(rig, monkeypatch):
     mgr.queue.add("queued second", "builtin")
     mgr.queue.start()
     try:
+        # Completion publishes from the run thread; the queue marks
+        # the item terminal only after join() returns.  Wait for
+        # both, or the snapshot below races the queue worker.
         assert wait_until(
             lambda: mgr.state["completion"] is not None
-            and mgr.state["completion"]["goal"] == "queued second",
+            and mgr.state["completion"]["goal"] == "queued second"
+            and [it["status"]
+                 for it in mgr.queue.snapshot()["items"]]
+            == ["success", "success"],
             timeout=30)
     finally:
         mgr.queue.stop()

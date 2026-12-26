@@ -2348,20 +2348,41 @@ def permission_state():
     return value
 
 
-_ollama_probe_cache = {"ts": 0.0, "available": False}
+_ollama_probe_cache = {"ts": 0.0, "available": False,
+                       "refreshing": False}
+_ollama_probe_lock = threading.Lock()
 
 
 def _ollama_available(model):
-    """Ollama reachability, cached for 10 s: /api/status is polled
-    every 2.5 s and the probe is a synchronous HTTP call with a 3 s
-    timeout, so an uncached probe stalls a worker on every poll
-    exactly when Ollama is down (vibe CR3)."""
+    """Ollama reachability for /api/status, never blocking the poll.
+
+    The probe is a synchronous HTTP call with a 3 s timeout and
+    /api/status is polled every 1.2-2.5 s.  Probing inline meant
+    every poll slower than the probe timeout started another probe
+    before the cache landed, so status never answered at all on a
+    slow loopback (Windows CI, 2026-12-26).  Serve the last known
+    value and refresh it single-flight in the background; the next
+    poll, a second or two later, carries the fresh answer."""
     now = time.time()
-    if now - _ollama_probe_cache["ts"] < 10:
-        return _ollama_probe_cache["available"]
-    available = OllamaPlanner(model=model).available()
-    _ollama_probe_cache.update(ts=now, available=available)
-    return available
+    with _ollama_probe_lock:
+        fresh = now - _ollama_probe_cache["ts"] < 10
+        if fresh or _ollama_probe_cache["refreshing"]:
+            return _ollama_probe_cache["available"]
+        _ollama_probe_cache["refreshing"] = True
+
+    def refresh():
+        try:
+            available = OllamaPlanner(model=model).available()
+        except Exception:
+            available = False
+        with _ollama_probe_lock:
+            _ollama_probe_cache.update(
+                ts=time.time(), available=available,
+                refreshing=False)
+
+    threading.Thread(target=refresh, daemon=True,
+                     name="deskdora-ollama-probe").start()
+    return _ollama_probe_cache["available"]
 
 
 def _platform_name():

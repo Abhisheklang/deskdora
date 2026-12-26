@@ -159,20 +159,38 @@ def test_stdio_server_against_real_service(tmp_path):
     env = dict(os.environ)
     env["PYTHONPATH"] = os.path.join(root, "src") + os.pathsep + env.get("PYTHONPATH", "")
     env["DESKDORA_DATA_DIR"] = str(tmp_path)
+    log_path = tmp_path / "service.log"
+    log_fh = open(log_path, "wb")
     service = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "deskdora.server:app",
          "--host", "127.0.0.1", "--port", str(port)],
-        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        env=env, stdout=log_fh, stderr=subprocess.STDOUT)
     try:
         url = f"http://127.0.0.1:{port}"
-        for _ in range(180):
+        # Deadline, not attempt count, and a per-request timeout
+        # longer than any single status probe: a 2 s client timeout
+        # against a slower status handler retries into the same
+        # stall forever and reports nothing about why.
+        deadline = time.time() + 120
+        while True:
+            if service.poll() is not None:
+                log_fh.flush()
+                pytest.fail(
+                    "service exited with code "
+                    f"{service.returncode}:\n"
+                    + log_path.read_text(errors="replace")[-2000:])
             try:
-                urllib.request.urlopen(url + "/api/status", timeout=2)
+                urllib.request.urlopen(url + "/api/status",
+                                       timeout=10)
                 break
             except Exception:
+                if time.time() > deadline:
+                    log_fh.flush()
+                    pytest.fail(
+                        "service did not come up in 120 s:\n"
+                        + log_path.read_text(
+                            errors="replace")[-2000:])
                 time.sleep(0.5)
-        else:
-            pytest.fail("service did not come up")
 
         env["DESKDORA_URL"] = url
         proc = subprocess.Popen(
@@ -209,3 +227,4 @@ def test_stdio_server_against_real_service(tmp_path):
     finally:
         service.terminate()
         service.wait(timeout=10)
+        log_fh.close()
