@@ -6,7 +6,7 @@
 
 DeskDora is an open-source agent for Linux, Windows and macOS desktops. You type what you want done, for example *"Organise folder ~/Downloads by type"* or *"Fill the form: name=..., email=..., city=... and submit"*, and it does the work itself: opening apps, pressing buttons, filling fields, reading the screen back to you. There are no scripts to write and no macros to record. The accessibility tree is the first source it reads; when a surface exposes no elements, a local OCR fallback reads text from a screenshot on the same machine.
 
-Planning runs on your machine by default, with a local model via Ollama or the built-in planner, which needs no model at all, and nothing leaves the machine by default. Two paths are optional and run online. The first is cloud planners (v3.1): if you add your own API key for a provider and select it, your goal and a text summary of your screen go to that provider, and not otherwise. The phone companion (v3.0) reaches DeskDora over your local network only, behind a pairing PIN, with no cloud relay. That traffic is not encrypted, so it belongs on a trusted home network only. Either way it is the same app, with the same confirmation rules.
+Planning runs on your machine by default, with a local model via Ollama or the built-in planner, which needs no model at all, and nothing leaves the machine by default. Two paths are optional and run online. The first is cloud planners (v3.1): if you add your own API key for a provider and select it, your goal and a text summary of your screen go to that provider, and not otherwise. The phone companion (v3.0) reaches DeskDora over your local network only, behind a pairing PIN, with no cloud relay. That traffic is not encrypted, so it belongs on a trusted home network only.
 
 DeskDora supports Linux, Windows and macOS. The Linux .deb, the Windows zip and the macOS builds (a .dmg and a zip each for Intel and Apple silicon) are attached to the current release on the [Releases page](https://github.com/Abhisheklang/deskdora/releases); the Intel build targets macOS 12 Monterey and later. The same agent and interface run on each platform, with a driver per operating system: AT-SPI on Linux, UI Automation on Windows, and Accessibility on macOS. Each driver reports its platform status in Diagnostics. The phone companion controls the desktop from a phone on your local network. If the operating system has not granted accessibility or input permission, DeskDora shows a banner with the exact settings steps for that platform before a task starts, with an option to continue on the vision fallback instead.
 
@@ -50,10 +50,9 @@ When it cannot proceed, the run stops and says why: element not found, a goal it
 
 DeskDora asks before it deletes, sends, submits, or installs anything, and you stay in control of each run:
 
-- **Confirmation**: before an action that deletes, sends, submits, or installs, a dialog shows the step and waits for your answer.
+- **Confirmation**: a dialog shows the step and waits for your answer.
 - **Application list**: choose which apps the agent may launch.
 - **Stop control**: an always-visible stop button (plus a stop file and signal) that stops the agent before its next step.
-- **Audit log**: every run recorded as structured JSONL with a screenshot per step, replayable in the UI.
 - **Sandbox mode**: you can run it inside a VM first. That is how it is tested.
 
 ## Install DeskDora
@@ -160,7 +159,7 @@ To pair a phone: in Settings, under Proactive & Companion, set a companion PIN (
 - **Risk verdicts**: every step is scored before it runs. A risky target such as Delete, Send, Submit or Pay always asks, even in a free-run autonomy category, and hard-denied steps never run
 - **Takeover and Esc**: moving the pointer further than the tolerance you set pauses a run until you resume it. Esc once dismisses drawings and answer cards; Esc twice stops the run and releases held keys and buttons
 - **Per-category autonomy** (v3.0): files / apps / web / messages / money, each set to run, ask first, or not run, applied to every action. Money actions always ask first
-- **Features panel** (v3.2): Settings → Features has a master switch for every major feature: floating window, edge light, companion, screen share, voice, proposals, MCP, API access, UI animations. Off stops the machinery, not just the UI. Confirmation before deleting, sending, submitting or installing, and before money actions, always stays on
+- **Features panel** (v3.2): Settings → Features has a master switch for every major feature: floating window, edge light, companion, screen share, voice, proposals, MCP, API access, UI animations. Off stops the machinery, not just the UI
 - **Per-app permissions** (v3.3): a list in Settings → App permissions of apps the agent should not use. Steps targeting a listed app are skipped, with the reason in the log. Password managers are offered as suggestions, never imposed
 - **Dry-run plan approval** (v3.3): tick *Review plan first* (or set it as the default) and the plan appears as readable steps before anything runs. Untick steps and the engine skips them; the log records them as skipped by you
 - **Undo for file actions** (v3.3): file moves are journaled with hashes; History → *Undo file changes* puts everything back. Files that changed since the run are reported as conflicts, never overwritten
@@ -242,11 +241,8 @@ Those agents run in the cloud and steer a browser or a virtual machine by guessi
 **Can I control DeskDora from my phone?**
 Yes. The phone companion controls the desktop from your phone. It is a web page served on your local network, no app to install, no cloud relay. Pair it with a PIN and you get live progress, history, screen share, and the full remote: start or queue tasks, freeze, resume, reset, stop, and answer confirmations from the phone. Settings, providers, backups and API keys stay on the desktop. Companion traffic is not encrypted, so keep it on a trusted home network.
 
-**What stops it from deleting or sending something by mistake?**
-DeskDora asks for confirmation before it deletes, sends, submits or installs anything. Autonomy rules per category (files, apps, web, messages, money) apply to every action, and money actions always ask. A stop control and a complete audit log let you stop a run and review every action, and file moves can be undone.
-
 **Which AI models can DeskDora use?**
-Any Ollama model locally (the default is `qwen2.5:1.5b`), LM Studio, 19 cloud providers with your own API key, a ChatGPT or Claude plan through its signed-in CLI, or a custom endpoint speaking an OpenAI-compatible, Anthropic or Gemini-style protocol. Or no model at all: the built-in planner handles a defined set of everyday tasks deterministically.
+Local, cloud, plan or custom planners, or no model at all with the built-in planner. See [Planners](#planners-ollama-built-in-or-cloud).
 
 ## Development
 

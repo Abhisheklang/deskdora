@@ -23,6 +23,3 @@ Report task status, steps completed, confirmation state and remaining work.
 
 - Bypassing confirmation or autonomy limits.
 - Sending secrets, passwords or API keys through task text or logs.
-
-Profile: https://github.com/Abhisheklang
-Repository: https://github.com/Abhisheklang/deskdora
