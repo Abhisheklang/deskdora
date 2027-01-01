@@ -256,3 +256,7 @@ deskdora bench          # full benchmark (needs a live X session)
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+## Contact
+
+AbhishekAI0202@gmail.com
